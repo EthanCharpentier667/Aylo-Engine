@@ -81,6 +81,7 @@ void buildDefaultLayout(ImGuiID dockspace) {
     ImGui::DockBuilderDockWindow("Assets", bottom);
     ImGui::DockBuilderDockWindow("Stats", bottom);
     ImGui::DockBuilderDockWindow("Plugins", bottom);
+    ImGui::DockBuilderDockWindow("Behaviours", bottom);
     ImGui::DockBuilderDockWindow("Particles", bottom);
     ImGui::DockBuilderDockWindow("Console", bottom);
     ImGui::DockBuilderDockWindow("Server", bottom);
@@ -183,6 +184,7 @@ void runFrame(EditorState& state, contract::platform::IPlatform& platform, contr
     panels::drawConsolePanel(state);
     panels::drawServerPanel(state);
     panels::drawPluginsPanel(state);
+    panels::drawBehavioursPanel(state);
     panels::drawExportPanel(state);
     state.session->online.update(*state.supervisor);
     ImGui::Render();
@@ -230,6 +232,7 @@ void EditorPlugin::build(ecs::App& app) {
     state->windowTitle =
         _options.gameTitle.empty() ? "AYLO Editor" : std::format("AYLO Editor - {}", _options.gameTitle);
     state->textEditor = _options.textEditor.empty() ? shell::defaultTextEditor() : _options.textEditor;
+    state->scriptEntries = _options.scriptEntries;
     ecs::Resources& resources = app.getWorld().getResources();
     // The graphics plugin, which this one requires, inserted both hooks; they live and die with this App.
     resources.getMut<plugins::graphics::PlatformEventFilter>()->filter =

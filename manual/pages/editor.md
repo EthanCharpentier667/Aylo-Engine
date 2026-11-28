@@ -41,10 +41,11 @@ An `.actor` named there opens alone (see below).
 | **Scene** | The world seen from the editor's own camera, to look around, select and move things (see [The Scene panel](#the-scene-panel)). Docked with the Game panel |
 | **Hierarchy** | While editing, the tree of the scene's nodes. While playing, the entities of the game, by their parents |
 | **Inspector** | The components of what the Hierarchy selected, to change, add and remove |
-| **Assets** | An explorer for your `assets/` folder: the folders in a small tree on the left, the current folder as big icons on the right (one icon and color per kind of file). Double-click a folder to enter it, right-click to make a scene, an actor, a material, a folder or a [Behaviour](#behaviours), rename, delete, or drag a file. Click a `.material` to edit it in the Inspector (see [Materials](materials.md#in-the-editor)) |
+| **Assets** | An explorer for your `assets/` and `scripts/` folders: the folders in a small tree on the left, the current folder as big icons on the right (one icon and color per kind of file). Double-click a folder to enter it, right-click to make a scene, an actor, a material, a folder or a [Behaviour](#behaviours), rename, delete, or drag a file. Click a `.material` to edit it in the Inspector (see [Materials](materials.md#in-the-editor)). In `scripts/`, see [Scripts](#scripts) |
 | **Particles** | Your particle effects, to tune and preview |
 | **Console** | What your game writes: your scripts' `print`, the engine's errors and warnings |
 | **Stats** | The frame rate, the last frame times, and what the frame drew |
+| **Behaviours** | Every [Behaviour](#behaviours) of your game: its hooks, its script, the capsule nodes that carry it, how many entities have it now |
 | **Plugins** | The plugins your game loaded, in build order, each with its kind (engine or game), the plugins it needs and those that need it; a filter; and the plugins available but not loaded |
 | **Export** | Opened by **File**, **Export...**: exports your game as a player gets it, as `tools/aylo-export` does (see [Shipping your game](shipping.md)) |
 
@@ -138,6 +139,21 @@ cannot be found, the status line says so. Name another editor in `project.luau`:
 engine.settings.editor.textEditor = "subl"  -- any command: it gets the file's path
 ```
 
+### Scripts
+
+The tree of the Assets panel has a second root, `scripts`: the Luau your game runs. Each file's icon says what it is
+to the game, so you know where the code that runs comes from:
+
+| Icon | Kind | What runs it |
+|---|---|---|
+| Play, yellow | Entry point | `project.luau` names it (`scripts.main`, `server`, `client`): it runs at start |
+| Puzzle piece, green | Behaviour | a file of `scripts/behaviours/`: its hooks run only on the entities that carry its component |
+| `</>`, blue | Module | runs when another file `require`s it |
+| Tags, grey | Type definitions | a `.d.luau`, read by your editor's luau-lsp, never run |
+
+Double-click a script to open it in your text editor; hover it to see its kind. Right-click a folder of `scripts/` to
+make a **New script** (a module, `return Module`), a folder or a Behaviour; rename and delete work as in `assets/`.
+
 ### Behaviours
 
 A [Behaviour](behaviours.md) is a script you attach to nodes. To make one, right-click in the Assets panel, **New
@@ -148,6 +164,15 @@ one field, `speed`, and the hooks `onStart` and `onFixedUpdate`, on the server; 
 The file runs without a `require`, and [hot reload](hot-reload.md) runs it as soon as you save it. Then select a node,
 **Add component**: `game.Spinner` is under **Behaviours**. Its fields show in the Inspector like any component's, and the
 scene saves them. Right-click the header of a Behaviour, **Open script**, to open its file again.
+
+The **Behaviours** panel lists every Behaviour of your game:
+
+- its hooks, and **Open script**;
+- **Carried by**: the scenes and actors whose nodes have it, a click opens the capsule on that node;
+- how many entities have it now; while playing, **Show in Hierarchy** lists them.
+
+A Behaviour's code runs only on the entities that carry it, so this panel says where it runs. One that no capsule
+carries runs only on the entities a script gives it (`ctx.commands:add`), and the panel says so.
 
 A name is letters, digits and `_`, not starting with a digit: `Spinner`, `EnemyTurret`. A file of that name that exists
 already is kept, and the status line says so. A Behaviour shows under **Behaviours** once it has a hook; the tags it keeps
@@ -171,6 +196,10 @@ its lifecycle in (`game.Spinner.Started`, `game.Spinner.Active`) never show.
 | **Pause** / **Resume** | Freezes the gameplay, or lets it go on |
 | **Step** | While paused: one frame, with one fixed tick |
 | **Stop** | Back to editing: everything spawned since Play goes, and the scene is spawned again as you left it |
+
+While editing, and while paused, the gameplay waits: `FixedUpdate` and `Update` do not run, nor do the hooks of the
+[Behaviours](behaviours.md#while-the-game-is-paused). An actor with a Behaviour stays as you wrote it until you press
+Play.
 
 While playing, the Hierarchy shows every entity of the game, and the Inspector changes them as they run. Those changes
 are lost at Stop: they are for trying things. Click in the Game panel before you press the game's keys, or the keys go to
