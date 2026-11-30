@@ -360,5 +360,15 @@ sides. A networked game runs there **unchanged**; the engine plays the server wi
 
 ## Not available yet
 
-*Planned:* a player name sent at connection, and prediction helpers. Until then, send a name in a packet of your
-own (the Haxball example's `game.Join`).
+- **Smoothing of remote entities.** A client shows each replicated value as the last snapshot gave it: what the server
+  moves jumps from one snapshot to the next. `aylo.TransformInterpolation` smooths only the fixed ticks of this
+  machine (see [Smooth movement](systems.md#smooth-movement)).
+- **Prediction.** A client does not predict for you: the player's own ship moves when the server's snapshot comes
+  back. You can predict your own movement on the client with the physics' move-and-slide calls, which give the same
+  result on both sides (see [Physics](physics.md)), but no helper corrects it from the server yet.
+- **Connecting from a script.** A client connects once, when it starts, to `network.host` and `network.port`. A menu
+  cannot choose when to connect, connect again after the server went away, or read why it is not connected.
+- **Whole snapshots.** The server sends the whole replicated world every snapshot, not what changed: keep replicated
+  components small, and few.
+- A player name sent at connection. Until then, send a name in a packet of your own (the Haxball example's
+  `game.Join`).
