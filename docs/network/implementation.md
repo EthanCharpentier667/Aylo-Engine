@@ -22,7 +22,8 @@ code away.
 > **Review status: only M1 is reviewed.** The M1 tasks (NET-01 to NET-18) are reviewed and ready to be filed as
 > issues. The tasks of M2 to M8 (NET-19 to NET-45) are a draft kept for later: they give the direction and the
 > order, but they have not been reviewed and will change, in content and in detail, once M1 is built. Do not file
-> them as issues before they are reviewed.
+> them as issues before they are reviewed. The tasks of the engine's V1 are reviewed again in
+> [Network V1](#18-network-v1), which replaces their sections below where the two differ.
 
 > **Based on the state of the code on 2026-10-19** (`main` at `2649ee9`): the ECS then had its world, components,
 > resources, events, change ticks, queries, commands, systems, scheduler and the `App` with its plugins, but no
@@ -55,6 +56,7 @@ code away.
 15. [M8: Protocol document, docs and tuning](#15-m8-protocol-document-docs-and-tuning)
 16. [External blockers](#16-external-blockers)
 17. [Filing the issues](#17-filing-the-issues)
+18. [Network V1](#18-network-v1)
 
 ## 1. Starting point
 
@@ -3266,3 +3268,68 @@ check.
 - Copy the task's Summary, API, Tasks and Acceptance into the template's fields; link back to the task's section
   of this document in *References*.
 - Branches: `feat/network/<task-name>` (e.g. `feat/network/connection-acks`), per `CLAUDE.md`.
+
+## 18. Network V1
+
+Reviewed on 2026-11-30 for the engine's V1. The V1 is one server running one match, smooth and robust for its
+players; everything a game needs from it is reachable from Luau and written in the manual (`manual/pages/networking.md`,
+whose "Not available yet" section shrinks with each task). Epic: `[Network] Network V1`.
+
+| Order | Task | Replaces | Blocked by | Size |
+|---|---|---|---|---|
+| 1 | NET-20 · Delta snapshots by byte comparison | NET-19, NET-20 | none | L |
+| 2 | NET-21 · Convergence tests and a bandwidth benchmark | NET-21, part of NET-45 | NET-20 | M |
+| 3 | NET-22 · Interpolation of remote entities | NET-22 | none | M |
+| 4 | NET-36 · Prediction of the local player | NET-36 | NET-22 | L |
+| 5 | NET-31 · Client connection from a script (issue #35) | NET-31 | none | M |
+| 6 | NET-27 · Rate limits and error budget | NET-27 | none | M |
+
+**Out of the V1**: the I/O thread, rooms and a lobby (NET-24 to NET-26: one server process is one match; run several
+on several ports), correction smoothing (NET-37), quantization (NET-42, only if the benchmark of NET-21 asks for it),
+the listen server (NET-40).
+
+### NET-20 (V1) · Delta snapshots by byte comparison
+
+Replaces the per-entity ECS-tick bookkeeping of NET-19 and NET-20 with the simpler scheme of the Colony server
+(`Colony.Room.Delta`): compare **encoded bytes**, not change ticks.
+
+- Every snapshot, the server already encodes each `(NetworkId, component)` of the replicated world once, for every
+  client. Keep that table for the last 64 server ticks (about one second at 60 Hz): one copy shared by all clients.
+- Per client, the base is the snapshot tick it last confirmed (`last applied snapshot` of `kInput`, already sent).
+  The snapshot for that client holds: spawns (entities absent from the base), updates (components whose bytes differ
+  or that are new), removals (components in the base, absent now) and despawns (entities in the base, absent now).
+- No base (a new client, a confirmation older than the ring, or never confirmed): a complete snapshot (`kComplete`),
+  as today. A client that loses snapshots keeps confirming the last one it applied, and converges.
+- `kSpawnOnly` components: in spawns only. A `Parent` whose target the client does not hold yet stays in the
+  delta until the parent's spawn is in the base.
+- Size budget unchanged: parts (`kPart`) when a tick does not fit in one message, an entity whole or not at all.
+- No change to the ECS, nor to scripts: the comparison is generic, for C++ and Luau components alike.
+- Tests: each case above, a stale or unknown confirmation falls back to a complete snapshot, the ring wraps.
+
+### NET-21 (V1) · Convergence tests and a bandwidth benchmark
+
+NET-21 as written, plus a reproducible benchmark (like Colony's `docs/benchmarks/room-state-bandwidth.md`): bytes per
+client per second for complete snapshots and for deltas, on a scripted match, in `docs/benchmarks/`. Its numbers
+decide whether quantization (NET-42) and the default `snapshotRate` change.
+
+### NET-22 (V1) · Interpolation of remote entities
+
+NET-22 as written, made reachable from scripts: a replicated component says it is interpolated where it is declared
+(for example `interpolate = true` next to `replication = "everyChange"`); its numeric and vector fields are blended,
+the others snap. `aylo.Transform2D` and `aylo.Transform3D` copied from a replicated component, as the quickstart does,
+are smoothed by interpolating that component. The manual's "Smoothing of remote entities" limit goes away.
+
+### NET-36 (V1) · Prediction of the local player
+
+NET-36 as written, with the step written in Luau: the system that moves a player from its input on the server also
+runs on the client for the entity this client owns, and the engine replays the unconfirmed inputs on each snapshot.
+The form a script uses to say so (a system flag, a component on the owned entity) is decided in the issue, with a
+script test. Correction smoothing (NET-37) is not in the V1: a correction snaps.
+
+### NET-31 (V1) · Client connection from a script
+
+Issue #35: NET-31 plus the Luau calls to connect, reconnect and read why a client is not connected.
+
+### NET-27 (V1) · Rate limits and error budget
+
+NET-27 as written. Nothing a script sees, except the disconnect reason a client reads (NET-31).
