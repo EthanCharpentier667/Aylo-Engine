@@ -19,7 +19,7 @@ A process runs `main`, then every file of `scripts/behaviours/`, then `server` i
 a client (a standalone process is both).
 Without any of the three, the entry is `scripts/main.luau`. An entry is an ordinary module that returns nothing, and it
 requires the files of its side. See [Project settings](project-settings.md#scripts) for the rules, and
-[Getting started](getting-started.md#your-scripts) for a layout.
+[Running a game](getting-started.md#your-scripts) for a layout.
 
 A file that no entry requires, directly or not, never runs. If you forget to require a file, nothing complains: the
 components and systems it declares are simply missing.

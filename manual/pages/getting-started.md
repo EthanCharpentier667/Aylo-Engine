@@ -1,4 +1,7 @@
-# Getting started
+# Running a game
+
+This page is about the command line: running a game, its flags, which scripts run where, and stopping it. To make your
+first game step by step, follow the [Quickstart](quickstart.md).
 
 ## Run a game
 
@@ -51,9 +54,10 @@ A process runs the scripts of its own side only: the server runs the `server` en
 both run the shared `main` entry first (see [Your scripts](#your-scripts)). So a server file never needs a test of
 `engine.isServer`: the client does not load it.
 
-## Your first game
+## The smallest game
 
-Create `hello/game/project.luau`:
+The [Quickstart](quickstart.md) builds a whole game step by step. The smallest one is two files. Create
+`hello/game/project.luau`:
 
 ```luau
 engine.settings.network.port = engine.args.port or 4242

@@ -23,7 +23,7 @@ that cannot name a folder stops the start with `Invalid setting 'name'`.
 |---|---|
 | `engine.isClient`, `engine.isServer` | Where this file runs |
 | `engine.isDebug` | A debug build; always `true` in the [editor](editor.md) |
-| `engine.args` | The command line flags, typed (see [Getting started](getting-started.md)); `engine.args.editor` is `true` in the [editor](editor.md) |
+| `engine.args` | The command line flags, typed (see [Running a game](getting-started.md)); `engine.args.editor` is `true` in the [editor](editor.md) |
 
 ## Hot reload
 
