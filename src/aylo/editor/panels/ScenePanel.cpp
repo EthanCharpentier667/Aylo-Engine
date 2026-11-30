@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <glm/ext/vector_float2.hpp>
 #include <glm/ext/vector_float3.hpp>
 #include <glm/ext/vector_uint2.hpp>
@@ -23,6 +24,7 @@
 #include <utility>
 #include <vector>
 
+#include "FieldEditor.hpp"
 #include "Panels.hpp"
 #include "aylo/contract/renderer/IRenderer.hpp"
 #include "aylo/contract/renderer/drawing/Lines3D.hpp"
@@ -30,10 +32,12 @@
 #include "aylo/contract/renderer/view/CameraView.hpp"
 #include "aylo/contract/renderer/view/CameraView3D.hpp"
 #include "aylo/contract/renderer/view/ScenePreview.hpp"
+#include "aylo/contract/renderer/view/View3D.hpp"
 #include "aylo/ecs/component/Components.hpp"
 #include "aylo/ecs/entity/Entity.hpp"
 #include "aylo/ecs/resource/Resources.hpp"
 #include "aylo/ecs/world/World.hpp"
+#include "core/asset/AssetFiles.hpp"
 #include "editor/EditorState.hpp"
 #include "editor/gui/GuiMesh.hpp"
 #include "editor/gui/Text.hpp"
@@ -45,6 +49,7 @@
 #include "plugins/capsule/Capsule.hpp"
 #include "plugins/capsule/Capsules.hpp"
 #include "plugins/capsule/ComponentValues.hpp"
+#include "plugins/capsule/format/CapsuleText.hpp"
 #include "plugins/transform/Transform.hpp"
 
 namespace aylo::editor::panels {
@@ -359,6 +364,54 @@ void useGizmo(EditorState& state, const Picture& picture, bool hovered) {
     }
 }
 
+/// @return The point of the ground (y = 0) under @p ray; when the ray never meets it ahead, the point as far along it
+/// as the camera is from its pivot.
+glm::vec3 groundUnder(const contract::renderer::Ray3D& ray, const scene::SceneCamera& camera) {
+    constexpr float kFlat = 1.0e-4F;  ///< Below this, the ray runs along the ground.
+    if (std::abs(ray.direction.y) > kFlat) {
+        const float along = -ray.origin.y / ray.direction.y;
+        if (along > 0.0F) {
+            return ray.origin + (ray.direction * along);
+        }
+    }
+    return ray.origin + (ray.direction * camera.distance);
+}
+
+/// @brief A capsule file dropped from the Assets panel on the picture: an instance of it under the root of the scene
+/// being edited, at the point under the mouse, selected.
+void acceptCapsuleDrop(EditorState& state, const Picture& picture) {
+    if (state.play.isPlaying() || !ImGui::BeginDragDropTarget()) {
+        return;
+    }
+    const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(kAssetPayload);
+    const plugins::capsule::Capsule* edited = editedCapsule(state);
+    const auto* capsules = state.world->getResources().get<plugins::capsule::Capsules>();
+    if (payload == nullptr || edited == nullptr || capsules == nullptr) {
+        ImGui::EndDragDropTarget();
+        return;
+    }
+    const std::string path = core::asset::normalizePath(std::filesystem::path{
+        std::string{static_cast<const char*>(payload->Data), static_cast<std::size_t>(payload->DataSize)}});
+    ImGui::EndDragDropTarget();
+    if (!plugins::capsule::format::isCapsuleFile(path) || path == edited->getPath()) {
+        return;
+    }
+    const glm::vec2 pixels = picture.toPixels(ImGui::GetIO().MousePos);
+    scene::Placement where;
+    if (picture.view3D) {
+        where.at3D = groundUnder(picture.view3D->screenToRay(pixels), state.sceneCamera);
+    } else if (picture.view2D) {
+        where.at2D = picture.view2D->screenToWorld(pixels);
+    }
+    ecs::Components& components = state.world->getComponents();
+    plugins::capsule::Capsule changed = scene::copyCapsule(*edited, components);
+    const std::uint32_t added = scene::placeInstance(changed, *capsules, components, 0, path, where);
+    scene::commit(*state.world, std::move(changed));
+    state.selectedNode = added;
+    state.inspectedMaterial.clear();
+    state.markEditedUnsaved();
+}
+
 /// @brief W, E, R pick the tool and F frames the selection, while the panel has the keyboard.
 void useKeys(EditorState& state, bool flying) {
     if (flying || !ImGui::IsWindowFocused() || ImGui::GetIO().WantTextInput) {
@@ -476,6 +529,7 @@ void drawScenePanel(EditorState& state, contract::renderer::IRenderer& renderer)
     if (hovered && (ImGui::IsMouseClicked(ImGuiMouseButton_Right) || ImGui::IsMouseClicked(ImGuiMouseButton_Middle))) {
         ImGui::SetWindowFocus();  // the keys (WASD, F, W/E/R) then reach this panel
     }
+    acceptCapsuleDrop(state, picture);
     const bool flying = moveCamera(state, picture, hovered);
     useKeys(state, flying);
     useGizmo(state, picture, hovered);

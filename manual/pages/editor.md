@@ -101,6 +101,7 @@ scene looks as it will.
 | Delete a node | Right-click it, **Delete** (with what is below it) |
 | Move a node | Drag it onto its new parent |
 | Place a prefab | Drag an `.actor` (or any capsule file) from the Assets onto a node: it becomes an instance of it |
+| Place a prefab where you look | Drag a capsule file from the Assets onto the **Scene** view: it goes under the root of the scene, at the point under the mouse (in 3D, on the ground, `y = 0`). Only its position changes: its rotation and scale stay the capsule's |
 | Rename a node | Type its name in the Inspector, then Enter |
 | Spawn it on one side | Pick **Side** in the Inspector: `server` (the default), `client` or `both` |
 | Change a component | Drag a number, tick a box, type a text |

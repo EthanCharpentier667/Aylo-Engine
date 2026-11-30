@@ -9,6 +9,8 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <glm/ext/vector_float2.hpp>
+#include <glm/ext/vector_float3.hpp>
 #include <optional>
 #include <span>
 #include <string>
@@ -18,6 +20,10 @@
 
 #include "editor/Export.hpp"
 #include "plugins/capsule/Capsule.hpp"
+
+namespace aylo::plugins::capsule {
+class Capsules;
+}  // namespace aylo::plugins::capsule
 
 namespace aylo::ecs {
 class Components;
@@ -63,6 +69,22 @@ struct TreeEdit {
 /// @return Its index.
 AYLO_EDITOR_API std::uint32_t addChild(plugins::capsule::Capsule& capsule, std::uint32_t parent, std::string_view name,
                                        std::optional<plugins::capsule::CapsuleRef> instance = std::nullopt);
+
+/// @brief Where placeInstance() puts a capsule: a point of the 2D or of the 3D world, in the parent's axes.
+struct Placement {
+    std::optional<glm::vec2> at2D;  ///< Sets the position of the instance's Transform2D.
+    std::optional<glm::vec3> at3D;  ///< Sets the position of the instance's Transform3D.
+};
+
+/// @brief Adds to @p parent a node instancing the capsule file @p path, named after the file (uniqueChildName()), at
+/// @p where: what the Scene panel does with a capsule dropped on it.
+/// @details The instance's transform starts from the one the placed capsule's root has, so only its position changes.
+/// A point of the other dimension than the capsule's root (a 2D point for a root with a Transform3D only) is ignored:
+/// the instance stays where the capsule puts it.
+/// @return The new node's index.
+AYLO_EDITOR_API std::uint32_t placeInstance(plugins::capsule::Capsule& capsule,
+                                            const plugins::capsule::Capsules& capsules, ecs::Components& components,
+                                            std::uint32_t parent, std::string_view path, const Placement& where);
 
 /// @brief Renames @p node, not the root.
 /// @return False, renaming nothing, if @p name is not valid or a sibling has it.

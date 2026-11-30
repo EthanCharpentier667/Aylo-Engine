@@ -33,10 +33,12 @@
 #include "plugins/capsule/CapsuleFiles.hpp"
 #include "plugins/capsule/CapsuleSpawn.hpp"
 #include "plugins/capsule/Capsules.hpp"
+#include "plugins/capsule/ComponentValues.hpp"
 #include "plugins/capsule/LoadedCapsule.hpp"
 #include "plugins/capsule/ReloadedCapsules.hpp"
 #include "plugins/capsule/exceptions/CapsuleException.hpp"
 #include "plugins/capsule/format/CapsuleText.hpp"
+#include "plugins/transform/Transform.hpp"
 
 namespace aylo::editor::scene {
 
@@ -145,6 +147,31 @@ std::uint32_t addChild(capsule::Capsule& capsule, std::uint32_t parent, std::str
                        std::optional<capsule::CapsuleRef> instance) {
     const std::uint32_t added = capsule.addNode(uniqueChildName(capsule, parent, name), parent);
     capsule.editNode(added).instance = std::move(instance);
+    return added;
+}
+
+std::uint32_t placeInstance(capsule::Capsule& capsule, const capsule::Capsules& capsules, ecs::Components& components,
+                            std::uint32_t parent, std::string_view path, const Placement& where) {
+    namespace transform = plugins::transform;
+    const std::string file{path};
+    const std::uint32_t added = addChild(capsule, parent, std::filesystem::path{file}.stem().string(),
+                                         capsule::CapsuleRef{.id = capsule::CapsuleId::fromPath(file), .path = file});
+    const capsule::Capsule* placed = capsules.find(path);
+    const auto* root2D =
+        placed != nullptr ? placed->getNodes().front().values.get<transform::Transform2D>(components) : nullptr;
+    const auto* root3D =
+        placed != nullptr ? placed->getNodes().front().values.get<transform::Transform3D>(components) : nullptr;
+    capsule::ComponentValues& values = capsule.editNode(added).values;
+    if (where.at2D && (root2D != nullptr || root3D == nullptr)) {
+        transform::Transform2D moved = root2D != nullptr ? *root2D : transform::Transform2D{};
+        moved.position = *where.at2D;
+        values.set(components, moved);
+    }
+    if (where.at3D && (root3D != nullptr || root2D == nullptr)) {
+        transform::Transform3D moved = root3D != nullptr ? *root3D : transform::Transform3D{};
+        moved.position = *where.at3D;
+        values.set(components, moved);
+    }
     return added;
 }
 
