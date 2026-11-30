@@ -74,12 +74,12 @@ the token protects against other users' programs reaching the port, not against 
 | `aylo-editor` (`src/aylo/editor/app/`) | `kStandalone`, `EngineConfig::debug` true | as the client, plus `aylo.Editor` (`EngineConfig::addPlugins`) | `game/` only, both sides in one world, with a local client 1 (`docs/Editor.md`) |
 | `aylo-export` (`src/aylo/tools/export/`) | none: it runs no game | nothing: it loads the libraries to read what they bring (`exporting::selectLibraries()`) | copies `game/` into an export (`exporting::exportGame()`, `../release/export.md`) |
 | `aylo_duel` (example) | `server` or `client`, the first argument | as the client, on the client side | its `game/` only (Luau) |
-| `ethan_game(bestoftheworld)` (example) | `kStandalone` | as the client | `setup` |
 
 A game written entirely in Luau (SCR-10 in `../scripting/plan.md`) needs no `main` of its own: the generic
 runtime runs it (`./aylo-runtime --server examples/games/aylo_duel/game`). `aylo_duel` is one: its `main` only picks
 the side from its first argument, to show that one binary can run both sides, and registers the client's backends.
-`ethan_game` shows the step before: its gameplay is still C++, given to the `Engine` as `EngineConfig::setup`.
+A game whose gameplay is still C++ would give it to the `Engine` as `EngineConfig::setup`, the step before a
+Luau game; no example does any more.
 
 The runtime takes `--server` for itself (it is not in `engine.args`); every other flag goes to the game. The build copies
 `aylo-runtime` to the repository root (rule `aylo.copy_to_root` in the root `xmake.lua`). The copy finds the project's shared libraries in the build folder through a relative rpath on Linux and

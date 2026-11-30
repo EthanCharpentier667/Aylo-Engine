@@ -93,14 +93,14 @@ architecture rules, and this file keeps the detail, which changes with every fea
   sees), `GameViewport` and `GuiMesh` (ImGui's draw data and textures as a `contract::renderer::Mesh`). `play/` holds
   `PlaySession` (Play, Pause, Step, Stop), `scene/` holds `SceneEdit` (the capsule changes, open, save, new files) and
   `Isolation` (a capsule shown alone, prefab mode), `console/` holds `ConsoleLog` and `OutputCapture` (the program's
-  output, for the Console), `shell/` holds `TextEditor` (a file opened in an external editor), all without ImGui. `panels/` holds the Game, Hierarchy, Inspector, Assets, Particles, Console and Stats panels and the toolbar,
+  output, for the Console), `shell/` holds `TextEditor` (a file opened in an external editor), all without ImGui. `panels/` holds the Game, Scene, Actor (prefab mode), Hierarchy, Inspector (with `MaterialInspector`), Assets, Behaviours, Particles, Plugins, Server, Export, Console and Stats panels and the toolbar,
   `FieldEditor` (the widgets of a reflected value, assets dropped on fields) and `WorldView`. Dear ImGui (docking
   branch) is a private package: no header of the editor includes it. Design in `docs/Editor.md`.
 - `src/aylo/runtime/` — the generic executable `aylo-runtime`: a `main` that runs an `Engine` on `game/` as a client, or
   as the server with `--server`, which loads the plugins and backends from their libraries (the executables link none). The build copies them to the repository root
-  (rule `aylo.copy_to_root`). Games whose gameplay is still C++ (`ethan_game(bestoftheworld)`) keep their own `main`
-  and give it to the `Engine` as `EngineConfig::setup`. `aylo_duel` is written in Luau (`game/scripts/`); its own `main`
-  only picks the side from its first argument.
+  (rule `aylo.copy_to_root`). A game whose gameplay would still be C++ keeps its own `main` and gives it to the
+  `Engine` as `EngineConfig::setup`; no example does any more. `aylo_duel` is written in Luau (`game/scripts/`); its own
+  `main` only picks the side from its first argument.
 - `src/aylo/contract/` — the contracts, one shared library per interface (`contract-platform`, `contract-renderer`,
   `contract-audiodevice`, `aylo-contract-<name>`): what the implementations fulfil and the plugins use, with the
   vocabulary they speak, included as `aylo/contract/<name>/<File>.hpp`, namespace `aylo::contract::<name>`, exported
@@ -219,6 +219,8 @@ architecture rules, and this file keeps the detail, which changes with every fea
       mesh (`.gltf`, `.glb`, `.fbx`, `.obj`), shader (`.material`), graphics (images), sprite (`.atlas`), text (`.json`, a font) and
       audio (`.wav`, `.mp3`, `.ogg`, `.flac`) plugins add theirs when they are built; the capsule plugin loads through it the assets its files name, knowing none of them.
 - `src/aylo/tools/sign/` — `aylo-sign`: the keys and signatures of the game plugins (`docs/Plugins.md`).
+- `src/aylo/tools/export/` — `aylo-export`: packs a game folder into an export with the libraries it needs
+  (`engine/exporting/`, `docs/release/export.md`); the editor's File > Export does the same.
 - `src/aylo/interop/` — header-only targets, one per graphics API (`interop-vulkan`,
   `aylo::interop::vulkan`): the interfaces a platform implements to serve the renderers of that API
   (`IVulkanSurfaceSource`). See `docs/Backend.md`.
@@ -228,6 +230,14 @@ architecture rules, and this file keeps the detail, which changes with every fea
       exceptions in `platform/glfw/exceptions/`), registered as `"glfw"` by `registerPlatform()`
       (`Registration.hpp`). The only module that includes GLFW: it translates every GLFW callback and the
       gamepad state into `aylo::contract::platform::Event`s.
+    - `platform/sdl/` — `platform-sdl` target, shared library (`aylo-platform-sdl`): `SdlPlatform`, the SDL
+      implementation of `IPlatform` and `IVulkanSurfaceSource` (`aylo::platform::sdl`), registered as `"sdl"`.
+- `src/aylo/backend/<name>/` — backends that fulfil the platform and the renderer contracts in one library, named
+  `backend-<name>`.
+    - `backend/raylib/` — `backend-raylib` target (`aylo-backend-raylib`): a raylib window and renderer, 2D and 3D,
+      registered as `"raylib"` for both (settings section `raylib`: `virtualResolution`). raylib never leaves it.
+    - `backend/null/` — `backend-null` target (`aylo-backend-null`): a `null` platform and a `null` renderer, no
+      window and nothing drawn, for servers and tests (`docs/Backend.md`).
 - `src/aylo/render/<api>/` — one target per renderer, named `render-<api>`, implementing `contract-renderer`.
     - `render/vulkan/` — `render-vulkan` target, shared library (`aylo-render-vulkan`): `VulkanRenderer`,
       the Vulkan implementation of `IRenderer` (`aylo::render::vulkan`), registered as `"vulkan"` by
