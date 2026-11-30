@@ -1,0 +1,8 @@
+[capsule format=1]
+
+# A star to catch. The server spawns it; every client draws it, spinning.
+[node path="."]
+game.Star = {}
+game.Spin = {}
+aylo.Transform2D = {}
+aylo.ShapeRenderer = { size = (16, 16), fillColor = (1, 0.85, 0.3, 1) }

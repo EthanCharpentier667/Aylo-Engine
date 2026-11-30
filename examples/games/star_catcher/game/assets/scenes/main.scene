@@ -1,0 +1,23 @@
+[capsule format=1]
+
+# The screen: a camera, a frame, the title and the score. Only the players see them (side=client).
+[node path="."]
+aylo.Transform2D = {}
+
+[node path="Camera" side=client]
+aylo.Transform2D = { position = (400, 300) }
+aylo.Camera2D = {}
+aylo.AudioListener = {}
+
+[node path="Frame" side=client]
+aylo.Transform2D = { position = (400, 300) }
+aylo.ShapeRenderer = { size = (796, 596), fillColor = (0, 0, 0, 0), outlineColor = (0.4, 0.45, 0.6, 1), outlineThickness = 2 }
+
+[node path="Title" side=client]
+aylo.Transform2D = { position = (400, 16) }
+aylo.TextRenderer = { text = "Star Catcher", font = "fonts/orbitron.json", size = 28, anchor = (0.5, 0) }
+
+[node path="Score" side=client]
+game.ScoreText = {}
+aylo.Transform2D = { position = (16, 16) }
+aylo.TextRenderer = { text = "Stars: 0", font = "fonts/orbitron.json", size = 22, color = (1, 0.85, 0.3, 1) }
