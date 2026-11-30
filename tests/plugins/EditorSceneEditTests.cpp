@@ -10,6 +10,8 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <glm/ext/vector_float2.hpp>
+#include <glm/ext/vector_float3.hpp>
 #include <iterator>
 #include <sstream>
 #include <string>
@@ -31,6 +33,7 @@
 #include "plugins/capsule/Capsules.hpp"
 #include "plugins/capsule/LoadedCapsule.hpp"
 #include "plugins/capsule/exceptions/CapsuleException.hpp"
+#include "plugins/transform/Transform.hpp"
 
 namespace aylo::test::scene_edit {
 struct Health {
@@ -223,4 +226,38 @@ TEST_F(SceneEditTest, RefusesToCreateAFileThatIsNotACapsuleOrThatExists) {
     EXPECT_NE(scene::createCapsuleFile(app.getWorld(), _assets, "notes.txt"), std::nullopt);
     ASSERT_EQ(scene::createCapsuleFile(app.getWorld(), _assets, "a.scene"), std::nullopt);
     EXPECT_NE(scene::createCapsuleFile(app.getWorld(), _assets, "a.scene"), std::nullopt);
+}
+
+TEST_F(SceneEditTest, PlacesACapsuleAtAPointKeepingTheRestOfItsTransform) {
+    namespace transform = aylo::plugins::transform;
+    auto& components = app.getWorld().getComponents();
+    capsule::Capsule ship{"actors/ship.actor"};
+    ship.editNode(0).values.set(
+        components, transform::Transform2D{.position = {5.0F, 5.0F}, .rotation = 1.0F, .scale = {2.0F, 2.0F}});
+    capsules().define(std::move(ship));
+    capsules().define(capsule::Capsule{"actors/marker.actor"});  // no transform at all
+    capsule::Capsule arena{"scenes/arena.scene"};
+
+    const std::uint32_t first =
+        scene::placeInstance(arena, capsules(), components, 0, "actors/ship.actor", {.at2D = glm::vec2{30.0F, 40.0F}});
+    const std::uint32_t second = scene::placeInstance(arena, capsules(), components, 0, "actors/ship.actor",
+                                                      {.at3D = glm::vec3{1.0F, 0.0F, 2.0F}});
+    const std::uint32_t marker = scene::placeInstance(arena, capsules(), components, 0, "actors/marker.actor",
+                                                      {.at3D = glm::vec3{1.0F, 0.0F, 2.0F}});
+
+    const capsule::CapsuleNode& placed = arena.getNodes()[first];
+    EXPECT_EQ(placed.name, "ship");
+    ASSERT_TRUE(placed.instance);
+    EXPECT_EQ(placed.instance->path, "actors/ship.actor");
+    const auto* moved = placed.values.get<transform::Transform2D>(components);
+    ASSERT_NE(moved, nullptr);
+    EXPECT_EQ(moved->position, glm::vec2(30.0F, 40.0F));
+    EXPECT_EQ(moved->rotation, 1.0F) << "only the position changes";
+    EXPECT_EQ(moved->scale, glm::vec2(2.0F, 2.0F));
+
+    EXPECT_EQ(arena.getNodes()[second].name, "ship2");
+    EXPECT_EQ(arena.getNodes()[second].values.getCount(), 0U) << "a 3D point does not move a 2D capsule";
+    const auto* grounded = arena.getNodes()[marker].values.get<transform::Transform3D>(components);
+    ASSERT_NE(grounded, nullptr) << "a capsule with no transform takes the one of the view";
+    EXPECT_EQ(grounded->position, glm::vec3(1.0F, 0.0F, 2.0F));
 }
