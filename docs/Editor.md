@@ -341,10 +341,14 @@ The window is titled `AYLO Editor - <Game>`, where `<Game>` is the game's `windo
 ## Limits
 
 - One window: no ImGui viewports outside it. A renderer without the tool calls of `IRenderer` shows no panel.
-- No undo yet. The gizmos are in the Scene panel only, along the world's axes (not the parent's turned ones).
-- Entity fields are shown and not edited; neither are lists. An entity with no component is not listed.
-- Particle effects are edited in memory only (Copy as Luau to keep them).
+- No undo yet (ED-01, #191). The gizmos are in the Scene panel only, along the world's axes (not the parent's turned
+  ones).
+- Entity fields are shown and not edited; neither are lists (ED-02, #192). An entity with no component is not listed.
+- No duplicate and no multiple selection: one node at a time (ED-03, #193).
+- Particle effects are edited in memory only (Copy as Luau to keep them; ED-05, #195).
 - The App is built again on `Engine::requestReload()`: the editor is too, with its ImGui context, and loses its
   selection and the open scene (Play online and Stop bring the scene back; a hot reload does not). The child server and
-  the Console survive: they are in the `EditorSession`.
+  the Console survive: they are in the `EditorSession` (ED-04, #194).
+
+The tasks ED-01 to ED-05 lift these limits for the V1; the epic is #190.
 - Online, edits are limited to the Server panel's World tab, and Play online needs a debug run (the admin channel).

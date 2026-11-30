@@ -37,6 +37,7 @@ aylo-engine-<version>-<os>-<arch>/
   tools/aylo-export       exports your game: what you ship (aylo-export.exe on Windows)
   tools/aylo-sign         makes the signatures of native plugins
   templates/game/         a small game to start from
+  templates/star_catcher/ the game the Quickstart builds, finished
   manual/                 this manual, to read offline
   README.md  LICENSE  VERSION
   manifest.json           the version, and the checksum of every file
@@ -57,7 +58,7 @@ cp -r aylo-engine-0.3.0-linux-x86_64/templates/game my_game/game
 ./aylo-engine-0.3.0-linux-x86_64/runtime/aylo-runtime my_game/game
 ```
 
-The first argument is the folder with your `project.luau`, `scripts/` and `assets/`. [Getting started](getting-started.md)
+The first argument is the folder with your `project.luau`, `scripts/` and `assets/`. [Running a game](getting-started.md)
 explains the command line, and [Project settings](project-settings.md) the file. With
 [hot reload](hot-reload.md) you can change scripts while the game runs.
 
@@ -221,6 +222,6 @@ once through before you ship.
 
 ## See also
 
-- [Getting started](getting-started.md): the command line and the folder of a game.
+- [Running a game](getting-started.md): the command line and the folder of a game.
 - [Project settings](project-settings.md): the plugins and backends your game chooses, which the export keeps.
 - [Native plugins](native-plugins.md): the C++ plugins a game can ship, and their signatures.

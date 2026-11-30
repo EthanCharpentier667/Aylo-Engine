@@ -19,35 +19,49 @@ markdown_extensions:
 
 nav:
   - Home: index.md
-  - Getting started: getting-started.md
-  - Project settings: project-settings.md
-  - Modules and require: modules.md
-  - Hot reload: hot-reload.md
-  - Components: components.md
-  - 2D and 3D: 3d.md
-  - Systems: systems.md
-  - Behaviours: behaviours.md
-  - States: states.md
-  - Engine calls: engine-calls.md
-  - Setup forms: setup-forms.md
-  - Networking: networking.md
-  - Physics: physics.md
-  - Capsules: capsules.md
-  - Capsule file format: capsule-format.md
-  - Reading and writing capsule files: capsule-files.md
-  - Particles: particles.md
-  - Post-processing: post-processing.md
-  - Standard screen effects: screen-effects.md
-  - Materials: materials.md
-  - Lights: lights.md
-  - Lit materials: lighting.md
-  - Shader libraries: shader-libraries.md
-  - User interface: ui.md
-  - HTTP: http.md
-  - JSON: json.md
-  - Persistence: persistence.md
-  - Editor: editor.md
-  - Native plugins: native-plugins.md
-  - Shipping your game: shipping.md
-  - Accessibility: accessibility.md
-  - Walkthrough, AYLO Duel: duel-walkthrough.md
+  - Start here:
+      - Quickstart, your first game: quickstart.md
+      - Running a game: getting-started.md
+      - Walkthrough, AYLO Duel: duel-walkthrough.md
+  - The basics:
+      - Project settings: project-settings.md
+      - Modules and require: modules.md
+      - Components: components.md
+      - Systems: systems.md
+      - Behaviours: behaviours.md
+      - States: states.md
+      - Engine calls: engine-calls.md
+      - Setup forms: setup-forms.md
+      - Hot reload: hot-reload.md
+      - Assets: assets.md
+      - Input: input.md
+  - Scenes and the editor:
+      - Capsules: capsules.md
+      - Capsule file format: capsule-format.md
+      - Reading and writing capsule files: capsule-files.md
+      - Editor: editor.md
+  - Graphics:
+      - Drawing in 2D: drawing-2d.md
+      - Text and fonts: text.md
+      - Tilemaps and parallax: tilemap.md
+      - 2D and 3D: 3d.md
+      - User interface: ui.md
+      - Particles: particles.md
+      - Materials: materials.md
+      - Lights: lights.md
+      - Lit materials: lighting.md
+      - Shader libraries: shader-libraries.md
+      - Post-processing: post-processing.md
+      - Standard screen effects: screen-effects.md
+  - Gameplay and multiplayer:
+      - Physics: physics.md
+      - Audio: audio.md
+      - Networking: networking.md
+  - Data and web:
+      - Persistence: persistence.md
+      - JSON: json.md
+      - HTTP: http.md
+  - Shipping:
+      - Shipping your game: shipping.md
+      - Accessibility: accessibility.md
+      - Native plugins: native-plugins.md

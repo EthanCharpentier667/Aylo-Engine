@@ -20,6 +20,7 @@ aylo-engine-<version>-<os>-<arch>/
 ├── editor/                  aylo-editor(.exe) next to a copy of runtime/ (its own lib/, plugins/, licenses/)
 ├── tools/aylo-sign(.exe)   aylo-export(.exe): signs the game plugins, exports a game ([`export.md`](export.md))
 ├── templates/game/          a game that runs, from examples/games/template/game/
+├── templates/star_catcher/  the manual's Quickstart game, from examples/games/star_catcher/game/
 ├── manual/                  the manual, built for offline reading
 ├── README.md  LICENSE  VERSION
 └── manifest.json

@@ -8,18 +8,24 @@
 a Vulkan renderer, Luau scripting, physics, audio and an authoritative client/server network model over UDP. It does
 not contain a game: it runs one. A game is a folder of Luau scripts and assets (see `examples/games/`).
 
-It is made for every kind of game, not one genre: 2D today, 3D next.
+It is made for every kind of game, not one genre, in 2D and in 3D.
 
 ## Features
 
 - **Entity Component System** on paged sparse sets, with change detection, events, hierarchy and scenes (capsules).
 - **Plugins**: every feature (sprites, text, tilemaps, UI, particles, audio, physics, saves, HTTP...) is a shared
   library a game lists by name in `project.luau`.
-- **Luau scripting** with hot reload: components, systems, inputs and network packets are declared in scripts.
-- **Networking**: a binary protocol over UDP with its own reliability layer, snapshots, client prediction and
-  reconnection ([protocol](docs/network/protocol.md)).
-- **Vulkan renderer** with GPU particles and user shaders; **Jolt** physics; **miniaudio** sound.
-- **Editor** (`aylo-editor`): scenes in docked panels, with the game playing inside.
+- **Luau scripting** with hot reload: components, systems, Behaviours (scripts on entities), inputs and network
+  packets are declared in scripts, with generated types for luau-lsp.
+- **Networking**: an authoritative server and a binary protocol over UDP with its own reliability layer, encrypted
+  and authenticated, sending snapshots of the replicated world and the players' inputs
+  ([protocol](docs/network/protocol.md)). Not there yet: delta snapshots, interpolation of remote entities, and a
+  prediction framework (a game predicts its own movement with the move-and-slide calls).
+- **Vulkan renderer**: sprites, text, tilemaps, UI and GPU particles in 2D; models (glTF, FBX, OBJ), lights, shadows,
+  physically based materials and image-based lighting in 3D; game shaders and screen effects. A raylib backend too.
+- **Jolt** physics in 2D and 3D; **miniaudio** sound, in 2D and 3D.
+- **Editor** (`aylo-editor`): scenes and actors (capsules) edited in docked panels, with the game playing inside,
+  alone or online; it exports the game.
 
 ## Requirements
 
@@ -47,7 +53,8 @@ xmake build -y             # build: copies aylo-runtime and aylo-editor to the r
 The server listens on UDP port 4242. Other flags (`--port <port>`, `--host <address>`...) reach the game's
 `project.luau` as `engine.args`, which decides what to do with them.
 
-Example games are in [`examples/games/`](examples/games/): `aylo_duel` is a complete two-player game.
+Example games are in [`examples/games/`](examples/games/): `star_catcher` is the game the manual's quickstart builds,
+`aylo_duel` a complete two-player networked game, `template` the starter folder of the release zip.
 
 ```sh
 ./aylo-runtime --server examples/games/aylo_duel/game

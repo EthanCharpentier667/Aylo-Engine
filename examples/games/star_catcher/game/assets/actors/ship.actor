@@ -1,0 +1,7 @@
+[capsule format=1]
+
+# A player's ship. The server spawns it and moves it; every client draws it.
+[node path="."]
+game.Player = {}
+aylo.Transform2D = {}
+aylo.ShapeRenderer = { kind = "circle", radius = 16, fillColor = (0.3, 0.7, 1, 1), outlineColor = (1, 1, 1, 1), outlineThickness = 2 }

@@ -1,5 +1,9 @@
 # AYLO Engine Manual
 
+!!! tip "New here?"
+    Follow the [Quickstart](quickstart.md): in nine steps you make a small multiplayer game, and learn where each
+    part of the engine is explained.
+
 The AYLO Engine runs games written entirely in Luau, of every kind: it is not made for one genre. You do not need to
 know anything about the engine's C++ code to make one.
 
@@ -23,11 +27,17 @@ your game never needs a program of its own.
 - **Entry points and modules**: the scripts you name in `project.luau` run, and every other file runs when one
   `require`s it. Each file has its own variables. See [Modules and `require`](modules.md).
 - **Components** are the data of your game. See [Components](components.md); an entity is 2D or 3D by its
-  components, see [2D and 3D](3d.md).
+  components, see [2D and 3D](3d.md), and draws by them too, see [Drawing in 2D](drawing-2d.md).
 - **Systems** are the rules that run on that data every tick or frame. See [Systems](systems.md), and
   [States](states.md) for the phases of a game (menu, match, game over).
 - **Behaviours** attach a script to entities, Unity style: fields, `onStart`, `onUpdate`. They are written as
   components and systems underneath. See [Behaviours](behaviours.md).
+- **Assets** are the files your game loads, named by their path under `assets/`. See [Assets](assets.md).
+- **Input** comes as actions your game names (`move`, `jump`), bound to keys, the mouse and a gamepad. See
+  [Input](input.md).
+- **Sound and music** play from a call, a component or an event, in 2D and in 3D. See [Audio](audio.md).
+- **Text** draws from font atlases, sharp at any size. See [Text and fonts](text.md); levels and backgrounds made in
+  Tiled are in [Tilemaps and parallax](tilemap.md).
 - **Engine calls** let scripts use what plain data cannot express: loading an asset, playing a sound, asking the
   physics. See [Engine calls](engine-calls.md) and [Setup forms](setup-forms.md).
 - **Capsules** are entity trees (an enemy, a boss and its turrets, a level) described in files under `assets/` and
@@ -49,12 +59,17 @@ clients draw it and send their inputs. The same scripts load on both sides, and 
 
 ## Where to start
 
-1. [Getting started](getting-started.md) runs an example game.
-2. [The AYLO Duel walkthrough](duel-walkthrough.md) reads a complete two-player game, file by file.
-3. The reference pages answer "what can I write here".
-4. [Shipping your game](shipping.md) explains how to download the engine and what to hand to your players.
-5. [Accessibility](accessibility.md) shows how to make your game playable by everyone.
+1. **[Quickstart](quickstart.md)**: build a small multiplayer game step by step, with links to the pages that go
+   further at each step. Start here.
+2. [Running a game](getting-started.md): the command line, the entries of your scripts, stopping a game and running a
+   test.
+3. [The AYLO Duel walkthrough](duel-walkthrough.md) reads a complete two-player game, file by file.
+4. The reference pages, grouped in the menu, answer "what can I write here": the basics (components, systems,
+   behaviours), scenes and the editor, graphics, gameplay and multiplayer, data and web.
+5. [Shipping your game](shipping.md) explains how to download the engine and what to hand to your players.
+6. [Accessibility](accessibility.md) shows how to make your game playable by everyone.
 
-!!! note "Planned"
-    Parts of the engine are still being built. Pages mark what does not exist yet as *planned*: do not rely on it.
-    Game states and a way for scripts to send their own network messages are planned.
+!!! note "Not there yet"
+    Parts of the engine are still being built. Pages say what does not exist yet: do not rely on it. In a networked
+    game, remote entities are not smoothed between snapshots and a client cannot reconnect from a script yet
+    (see [Networking](networking.md)).

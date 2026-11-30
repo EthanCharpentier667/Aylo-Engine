@@ -10,6 +10,15 @@ The plan is cut so that a **working prototype** (a server and several clients pl
 can be built in **one to two days** with the ECS as it is today (its `App` and plugins included), then grown into the full design without throwing
 code away.
 
+> **Status (2026-11-30).** M1 (NET-01 to NET-18) is built, and so are parts of later milestones: the encrypted
+> transport, the server clock and RTT on clients (#68), custom packets and their Luau calls (NET-33 to NET-35:
+> `aylo.net.*`), the session resume of the handshake (the server side of NET-30), the engine library and the generic
+> executables (NET-39), and capsules in replication (NET-41: `SpawnedCapsule`, #175). Not built: delta
+> snapshots (NET-20, the server sends whole snapshots), interpolation of remote entities (NET-22), client reconnection
+> from a script (NET-31, issue #35), rooms and a lobby (NET-24 to NET-26), rate limits (NET-27), prediction and
+> reconciliation (NET-36, NET-37) and quantization (NET-42). The unchecked boxes below are acceptance criteria kept for
+> history; `design.md` and `protocol.md` describe what the code does.
+
 > **Review status: only M1 is reviewed.** The M1 tasks (NET-01 to NET-18) are reviewed and ready to be filed as
 > issues. The tasks of M2 to M8 (NET-19 to NET-45) are a draft kept for later: they give the direction and the
 > order, but they have not been reviewed and will change, in content and in detail, once M1 is built. Do not file

@@ -17,7 +17,7 @@ void spawnLevel(ecs::ResMut<TilemapAssets> maps, ecs::Commands& commands) {
 - **`TilemapAssets`** (the resource `aylo.TilemapAssets`) keeps the maps by `AssetId`, as `TextureAssets` keeps the
   textures. `load()` reads a map at once, on every side; one that cannot be read is recorded as failed, with the reason,
   which is printed: a missing map does not stop the game. Its images are handed to `TextureAssets` by the client.
-- **`spawnTilemap()`** spawns one entity per layer, bottom first: a `Transform` (the map's position plus the layer's
+- **`spawnTilemap()`** spawns one entity per layer, bottom first: a `Transform2D` (the map's position plus the layer's
   offset), a `TilemapLayer` (the map, the layer's index and its draw layer, `firstDrawLayer` plus its index) and a
   `Parallax`. Draw layers are the `SpriteRenderer::layer` of sprites: a map at -100 is under every sprite at 0.
 
@@ -50,15 +50,15 @@ needs, and the texture, asked for with `TextureDesc::repeat`, tiles them.
 ## Parallax
 
 `Parallax` moves an entity slower or faster than the camera, and scrolls it on its own. Each frame, the Render system
-`aylo.Tilemap.Parallax` (before the camera) sets the entity's `GlobalTransform` to its `Transform` plus:
+`aylo.Tilemap.Parallax` (before the camera) sets the entity's `GlobalTransform2D` to its `Transform2D` plus:
 
 - `(camera - origin) * (1 - factor)`: a factor of 0 stays on screen with the camera, 1 moves with the world, between
   the two moves slower (far away), above 1 faster (a foreground). `origin` is where the camera sees the entity at its
-  `Transform`; `spawnTilemap()` puts it at the map's parallax origin.
+  `Transform2D`; `spawnTilemap()` puts it at the map's parallax origin.
 - `scrolled`, which grows by `scroll` units per second.
 
 It works on any entity, a sprite as well as a tilemap layer. It is a visual effect: it runs on the client only, after
-gameplay and the PostUpdate systems, so physics and audio see the entity at its `Transform`.
+gameplay and the PostUpdate systems, so physics and audio see the entity at its `Transform2D`.
 
 ## From scripts
 

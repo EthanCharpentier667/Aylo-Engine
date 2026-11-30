@@ -23,7 +23,7 @@ that cannot name a folder stops the start with `Invalid setting 'name'`.
 |---|---|
 | `engine.isClient`, `engine.isServer` | Where this file runs |
 | `engine.isDebug` | A debug build; always `true` in the [editor](editor.md) |
-| `engine.args` | The command line flags, typed (see [Getting started](getting-started.md)); `engine.args.editor` is `true` in the [editor](editor.md) |
+| `engine.args` | The command line flags, typed (see [Running a game](getting-started.md)); `engine.args.editor` is `true` in the [editor](editor.md) |
 
 ## Hot reload
 
@@ -153,19 +153,19 @@ end
 
 | Name | What it adds | Side |
 |---|---|---|
-| `aylo.Input` | Input actions and the keyboard, mouse and gamepad | client |
+| `aylo.Input`, see [Input](input.md) | Input actions and the keyboard, mouse and gamepad | client |
 | `aylo.graphics` | The window and the renderer, cameras and textures | client |
 | `aylo.Shader` | Shaders and materials | client |
 | `aylo.Sprite` | Sprites, atlases and animations | both |
 | `aylo.SpriteDraw` | Draws the sprites | client |
 | `aylo.Shape` | Draws filled and outlined shapes | client |
-| `aylo.Tilemap` | Tiled maps and parallax backgrounds | client |
-| `aylo.Text` | Text from font atlases | client |
+| `aylo.Tilemap`, see [Tilemaps](tilemap.md) | Tiled maps and parallax backgrounds | client |
+| `aylo.Text`, see [Text and fonts](text.md) | Text from font atlases | client |
 | `aylo.Ui`, see [User interface](ui.md) | Menus and HUDs: layout, buttons, sliders, text fields | client |
 | `aylo.Editor`, see [Editor](editor.md) | Your scenes edited in a window of panels, and the game played there. Do not list it: `aylo-editor` adds it | both, in one process |
 | `aylo.Particle`, see [Particles](particles.md) | Particle emitters and effects | client |
 | `aylo.Mesh`, see [2D and 3D](3d.md#models-aylomeshrenderer) | 3D models from glTF, FBX and OBJ files | client |
-| `aylo.audio` | Sounds, music and the listener | client |
+| `aylo.audio`, see [Audio](audio.md) | Sounds, music and the listener | client |
 | `aylo.Physics`, see [Physics](physics.md) | 2D and 3D physics | both |
 | `aylo.PhysicsDebug` | Draws the colliders and velocities | client |
 | `aylo.Capsule`, see [Capsules](capsules.md) | Actors and levels from capsule files | both |
@@ -234,7 +234,7 @@ end
 |---|---|
 | `platform`, `renderer` | the backends by name; required on a client. Platforms: `"glfw"`, `"sdl"` (SDL3) or `"raylib"`. Renderers: `"vulkan"` or `"raylib"`. `"raylib"` goes with `"raylib"` only: its window and its drawing come together. `"sdl"` and `"glfw"` both work with `"vulkan"` |
 | `window.size`, `window.title`, `window.resizable`, `window.fullscreen` | the window |
-| `window.captureCursor` | `true` captures the cursor from the start, for mouse-look (default `false`), see [Capture the cursor](engine-calls.md#capture-the-cursor-mouse-look) |
+| `window.captureCursor` | `true` captures the cursor from the start, for mouse-look (default `false`), see [Capture the cursor](input.md#capture-the-cursor-mouse-look) |
 | `window.system` | Linux only: `"auto"` (default: Wayland in a Wayland session, X11 otherwise or if Wayland fails), `"x11"` or `"wayland"` |
 | `audio.backend` | `"miniaudio"` or `"null"` (silent) |
 | `audio.required` | if the device cannot open: `false` falls back to `"null"`, `true` is an error |
