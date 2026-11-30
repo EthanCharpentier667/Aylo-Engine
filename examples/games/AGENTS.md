@@ -7,8 +7,8 @@ the assets of a `game/` folder. It is not for engine work (that is `src/`).
 
 - You write Luau and `project.luau`, and add assets. A game is the folder `game/` with `project.luau`, `scripts/` and
   `assets/`, run by the generic executables: `./aylo-runtime --server <dir>` and `./aylo-runtime <dir>`.
-- You never read or change C++ (`src/`, a game's own `src/` or `main`). The C++ parts of `aylo_duel` and of
-  `ethan_game(bestoftheworld)` are a temporary step, not a model. Do not copy them.
+- You never read or change C++ (`src/`, a game's own `src/` or `main`). The C++ `main` of `aylo_duel` is a
+  temporary step, not a model. Do not copy it.
 - Learn the API from the game developer manual in `manual/`. Until it covers a topic, `docs/scripting/plan.md` and
   `docs/engine/design.md` hold the details, and `docs/luau/type-definitions.md` the Luau types. Never guess an API: if
   neither says it exists, it does not.
