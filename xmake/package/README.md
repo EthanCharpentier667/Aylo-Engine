@@ -11,6 +11,7 @@ to be installed, apart from the graphics driver of the machine (Vulkan) for a ga
 | `editor/` | The editor, `aylo-editor`, with its own copy of the engine. **Never ship it.** |
 | `tools/aylo-sign` | Makes the keys and signatures of the native plugins of a game |
 | `templates/game/` | A game that runs: copy it to start yours |
+| `templates/star_catcher/` | The game the manual's Quickstart builds, finished, with the font and the sound it uses |
 | `manual/` | The manual, to read offline: open `manual/index.html` |
 | `manifest.json` | The version of this package, and the hash of every file in it |
 | `VERSION`, `LICENSE` | |
@@ -32,7 +33,8 @@ quarantined: run `xattr -dr com.apple.quarantine .` in this folder once.
 ## Make a game
 
 A game is a folder with `project.luau`, `scripts/` and `assets/`, written in Luau only. Copy `templates/game/` to
-`my_game/game/`, edit it, and run it with `my_game/game`. The manual explains the rest.
+`my_game/game/`, edit it, and run it with `my_game/game`. The manual explains the rest: start with its Quickstart,
+which builds `templates/star_catcher/` step by step.
 
 ## Ship it
 

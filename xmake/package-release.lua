@@ -301,6 +301,9 @@ task("package-release")
 
         -- The starting game.
         os.cp(path.join(rootdir, "examples", "games", "template", "game"), path.join(stage, "templates", "game"))
+        -- The game the manual's Quickstart builds, finished.
+        os.cp(path.join(rootdir, "examples", "games", "star_catcher", "game"),
+              path.join(stage, "templates", "star_catcher"))
 
         -- The text files of the zip.
         local readme = io.readfile(path.join(rootdir, "xmake", "package", "README.md"))
