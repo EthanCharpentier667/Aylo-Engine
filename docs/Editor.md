@@ -214,6 +214,12 @@ The panel asks for the renderer's preview (`ScenePreview`) with the camera's `vi
 (`scene::respawn()`), marked unsaved. The preview is one per frame: the Actor tabs are drawn first and keep it
 (`EditorState::previewUsed`), and the frame clears it when no panel asked.
 
+The picture is also a drop target of the Assets panel, while editing: a capsule file dropped on it becomes an instance
+under the root of the edited capsule (`scene::placeInstance()`), at the world point under the mouse (2D: the view's
+`screenToWorld()`; 3D: where the ray meets the ground, `y = 0`, else as far as the camera is from its pivot). The
+instance's transform is the placed capsule's root one with only its position changed; a point of the other dimension
+than that root's transform is ignored. The new node is selected and the scene committed, marked unsaved.
+
 ## Console
 
 `console::OutputCapture` points the process's standard output and error (file descriptors 1 and 2) at a pipe a thread
