@@ -163,12 +163,12 @@ which overlapping sprites and texts are drawn is in [Draw order](components.md#d
 
 ### Animations: `aylo.SpriteAnimator`
 
-An animator plays an animation of an [atlas](setup-forms.md#atlases): each frame, it writes the frame's `texture`,
+An animator plays an animation of an [atlas](assets.md#atlases): each frame, it writes the frame's `texture`,
 `source` and `origin` into the entity's `aylo.SpriteRenderer`, so you leave those out.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `atlas` | asset | none | The atlas: an [atlas file](setup-forms.md#atlas-files) (`"atlases/ship.atlas"`) or the `name` given to `engine.assets.atlas` |
+| `atlas` | asset | none | The atlas: an [atlas file](assets.md#atlas-files) (`"atlases/ship.atlas"`) or the `name` given to `engine.assets.atlas` |
 | `animation` | asset | none | The animation's name in the atlas (`"fly"`) |
 | `time` | `f32` | `0` | Seconds since the animation started, at speed 1 |
 | `speed` | `f32` | `1` | Multiplies the time: `2` plays twice as fast, `0` freezes it |

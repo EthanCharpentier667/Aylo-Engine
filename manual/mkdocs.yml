@@ -33,6 +33,8 @@ nav:
       - Engine calls: engine-calls.md
       - Setup forms: setup-forms.md
       - Hot reload: hot-reload.md
+      - Assets: assets.md
+      - Input: input.md
   - Scenes and the editor:
       - Capsules: capsules.md
       - Capsule file format: capsule-format.md
@@ -40,6 +42,8 @@ nav:
       - Editor: editor.md
   - Graphics:
       - Drawing in 2D: drawing-2d.md
+      - Text and fonts: text.md
+      - Tilemaps and parallax: tilemap.md
       - 2D and 3D: 3d.md
       - User interface: ui.md
       - Particles: particles.md
@@ -51,6 +55,7 @@ nav:
       - Standard screen effects: screen-effects.md
   - Gameplay and multiplayer:
       - Physics: physics.md
+      - Audio: audio.md
       - Networking: networking.md
   - Data and web:
       - Persistence: persistence.md

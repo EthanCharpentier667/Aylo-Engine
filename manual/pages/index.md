@@ -32,6 +32,12 @@ your game never needs a program of its own.
   [States](states.md) for the phases of a game (menu, match, game over).
 - **Behaviours** attach a script to entities, Unity style: fields, `onStart`, `onUpdate`. They are written as
   components and systems underneath. See [Behaviours](behaviours.md).
+- **Assets** are the files your game loads, named by their path under `assets/`. See [Assets](assets.md).
+- **Input** comes as actions your game names (`move`, `jump`), bound to keys, the mouse and a gamepad. See
+  [Input](input.md).
+- **Sound and music** play from a call, a component or an event, in 2D and in 3D. See [Audio](audio.md).
+- **Text** draws from font atlases, sharp at any size. See [Text and fonts](text.md); levels and backgrounds made in
+  Tiled are in [Tilemaps and parallax](tilemap.md).
 - **Engine calls** let scripts use what plain data cannot express: loading an asset, playing a sound, asking the
   physics. See [Engine calls](engine-calls.md) and [Setup forms](setup-forms.md).
 - **Capsules** are entity trees (an enemy, a boss and its turrets, a level) described in files under `assets/` and
@@ -63,6 +69,7 @@ clients draw it and send their inputs. The same scripts load on both sides, and 
 5. [Shipping your game](shipping.md) explains how to download the engine and what to hand to your players.
 6. [Accessibility](accessibility.md) shows how to make your game playable by everyone.
 
-!!! note "Planned"
-    Parts of the engine are still being built. Pages mark what does not exist yet as *planned*: do not rely on it.
-    Game states and a way for scripts to send their own network messages are planned.
+!!! note "Not there yet"
+    Parts of the engine are still being built. Pages say what does not exist yet: do not rely on it. In a networked
+    game, remote entities are not smoothed between snapshots and a client cannot reconnect from a script yet
+    (see [Networking](networking.md)).

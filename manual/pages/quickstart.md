@@ -340,7 +340,7 @@ Run the server and **two** players: each one moves their own ship with WASD or t
 That is a networked game.
 
 !!! note "Going further"
-    - [Setup forms](setup-forms.md#engineinput): every kind of action and binding; the names of the keys are in [Engine calls](engine-calls.md#input).
+    - [Setup forms](setup-forms.md#engineinput): every kind of action and binding; the names of the keys are in [Input](input.md#control-names).
     - [Networking](networking.md#inputs): how inputs travel, and what the server can trust.
     - [Systems](systems.md#ctx): `ctx.time`, and [Smooth movement](systems.md#smooth-movement) between ticks.
 
@@ -522,7 +522,7 @@ engine.ecs.system("game.ShowScore", {
 Run it and catch a star: the counter goes up, with a sound. With two players, each sees their own score.
 
 !!! note "Going further"
-    - [Engine calls](engine-calls.md#audio): playing sounds and music, volumes, sounds placed in the world.
+    - [Audio](audio.md): playing sounds and music, volumes, sounds placed in the world.
     - [Setup forms](setup-forms.md#engineassets): loading textures, fonts and sounds with options.
     - [User interface](ui.md): menus and HUDs with buttons and layouts.
     - [States](states.md): rounds, a menu, a game over screen.
@@ -621,7 +621,7 @@ You have used most of what a game is made of. Make Star Catcher yours, then pick
 
 | You want | Read |
 |---|---|
-| Images and animations instead of shapes | [Drawing in 2D](drawing-2d.md), [Setup forms](setup-forms.md#atlases) |
+| Images and animations instead of shapes | [Drawing in 2D](drawing-2d.md), [Setup forms](assets.md#atlases) |
 | Walls, bodies that push and bounce, ray casts | [Physics](physics.md) |
 | A menu, rounds, a game over screen | [User interface](ui.md), [States](states.md) |
 | Your own messages between server and clients | [Networking](networking.md#your-own-messages) |
