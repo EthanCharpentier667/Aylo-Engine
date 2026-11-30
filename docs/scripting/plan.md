@@ -8,6 +8,11 @@ replication of script components) comes after.
 Based on the code of 2026-10-29 (branch `refactor/engine/luau-settings-registry`). Every snippet is a
 recommendation, not an obligation.
 
+> **Status (2026-11-30): done.** Every task of this plan has landed; the unchecked boxes below are the acceptance
+> criteria as written at the time, kept for history, not work left. The bridge grew past this plan with
+> [`dx-plan.md`](dx-plan.md) (Behaviours, discovered access, typed scripts: epic #112, closed). What a script sees today
+> is in the game developer manual (`manual/`), which wins over this document where they differ.
+
 ## 1. Decisions of this plan
 
 | #  | Decision                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Why                                                                                                                                                                                               |
