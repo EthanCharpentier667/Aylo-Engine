@@ -20,8 +20,8 @@
 /// says it is open.
 namespace aylo::editor::panels {
 
-/// @brief The main menu bar: File (Save, Quit), Edit (Undo, Redo), View (the panels, the layout), the Play / Pause / Step / Stop
-/// buttons, what is being edited and the last message.
+/// @brief The main menu bar: File (Save, Quit), Edit (Undo, Redo), View (the panels, the layout), the Play / Pause /
+/// Step / Stop buttons, what is being edited and the last message.
 AYLO_EDITOR_API void drawToolbar(EditorState& state, contract::platform::IPlatform& platform);
 
 /// @brief Undoes the last edit of the capsule being edited (Edit > Undo, Ctrl+Z). Nothing while playing.
