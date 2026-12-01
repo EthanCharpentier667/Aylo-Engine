@@ -20,9 +20,19 @@
 /// says it is open.
 namespace aylo::editor::panels {
 
-/// @brief The main menu bar: File (Save, Quit), View (the panels, the layout), the Play / Pause / Step / Stop
+/// @brief The main menu bar: File (Save, Quit), Edit (Undo, Redo), View (the panels, the layout), the Play / Pause / Step / Stop
 /// buttons, what is being edited and the last message.
 AYLO_EDITOR_API void drawToolbar(EditorState& state, contract::platform::IPlatform& platform);
+
+/// @brief Undoes the last edit of the capsule being edited (Edit > Undo, Ctrl+Z). Nothing while playing.
+AYLO_EDITOR_API void undoEdit(EditorState& state);
+
+/// @brief Redoes the last undone edit of the capsule being edited (Edit > Redo, Ctrl+Shift+Z or Ctrl+Y).
+AYLO_EDITOR_API void redoEdit(EditorState& state);
+
+/// @brief Ends the step of the history of the capsule being edited once no widget is held and no gizmo dragged, so a
+/// slider dragged over many frames undoes in one go. Called once a frame, after the panels.
+AYLO_EDITOR_API void endEditStep(EditorState& state);
 
 /// @brief The Export panel (File > Export...): exports the game as a player gets it, with only the plugins it needs
 /// and its files in one pack, the same as `aylo-export`, then shows what was kept and why.

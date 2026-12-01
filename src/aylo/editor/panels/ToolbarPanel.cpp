@@ -7,8 +7,11 @@
 
 #include <imgui.h>
 
+#include <algorithm>
+#include <array>
 #include <format>
 #include <string>
+#include <string_view>
 
 #include "Panels.hpp"
 #include "aylo/contract/platform/IPlatform.hpp"
@@ -182,11 +185,28 @@ void drawFileMenuItems(EditorState& state, contract::platform::IPlatform& platfo
     }
 }
 
+/// @brief The items of the Edit menu: undo and redo the edits of the capsule being edited.
+void drawEditMenuItems(EditorState& state) {
+    const auto edited = state.getEdited();
+    const bool editing = edited && !state.play.isPlaying();
+    if (ImGui::MenuItem("Undo", "Ctrl+Z", false, editing && state.history.canUndo(*edited))) {
+        undoEdit(state);
+    }
+    if (ImGui::MenuItem("Redo", "Ctrl+Shift+Z", false, editing && state.history.canRedo(*edited))) {
+        redoEdit(state);
+    }
+}
+
+/// @brief The popups of the toolbar's menus, for drawMenu() to know if another is open.
+constexpr std::array<const char*, 3> kMenus{"##fileMenu", "##editMenu", "##viewMenu"};
+
 /// @brief A menu of the toolbar: a flat button that opens a popup of items under it. While another menu is open,
 /// hovering this one opens it instead, as in a menu bar.
 template <typename Items>
-void drawMenu(const char* label, const char* popup, const char* other, Items items) {
-    if (gui::flatButton(label) || (ImGui::IsItemHovered() && ImGui::IsPopupOpen(other))) {
+void drawMenu(const char* label, const char* popup, Items items) {
+    const bool otherOpen = std::ranges::any_of(
+        kMenus, [popup](const char* menu) { return std::string_view{menu} != popup && ImGui::IsPopupOpen(menu); });
+    if (gui::flatButton(label) || (ImGui::IsItemHovered() && otherOpen)) {
         ImGui::OpenPopup(popup);
     }
     ImGui::SetNextWindowPos(ImVec2{ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y + kMenuGap});
@@ -238,9 +258,11 @@ void drawStatus(const EditorState& state) {
 /// @brief The toolbar's row: the menus on the left, the status in the center, the play controls on the right.
 void drawToolbarItems(EditorState& state, contract::platform::IPlatform& platform) {
     gui::beginToolbarGroup("menus", 0.0F);
-    drawMenu("File", "##fileMenu", "##viewMenu", [&] { drawFileMenuItems(state, platform); });
+    drawMenu("File", "##fileMenu", [&] { drawFileMenuItems(state, platform); });
     ImGui::SameLine();
-    drawMenu("View", "##viewMenu", "##fileMenu", [&] { drawViewMenuItems(state); });
+    drawMenu("Edit", "##editMenu", [&] { drawEditMenuItems(state); });
+    ImGui::SameLine();
+    drawMenu("View", "##viewMenu", [&] { drawViewMenuItems(state); });
     gui::endToolbarGroup();
 
     gui::beginToolbarGroup("status", 0.5F);
@@ -259,6 +281,16 @@ void drawToolbarItems(EditorState& state, contract::platform::IPlatform& platfor
 void drawToolbar(EditorState& state, contract::platform::IPlatform& platform) {
     if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_S, ImGuiInputFlags_RouteGlobal)) {
         saveShown(state);
+    }
+    // A text field being typed in keeps Ctrl+Z for its own text.
+    const bool typing = ImGui::GetIO().WantTextInput;
+    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Z, ImGuiInputFlags_RouteGlobal) && !typing) {
+        undoEdit(state);
+    }
+    const bool redo = ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z, ImGuiInputFlags_RouteGlobal) ||
+                      ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Y, ImGuiInputFlags_RouteGlobal);
+    if (redo && !typing) {
+        redoEdit(state);
     }
     if (gui::beginToolbar("##toolbar")) {
         drawToolbarItems(state, platform);
