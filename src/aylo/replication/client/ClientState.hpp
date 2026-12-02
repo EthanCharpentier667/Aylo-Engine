@@ -30,6 +30,7 @@
 #include "aylo/network/io/Address.hpp"
 #include "aylo/replication/Export.hpp"
 #include "aylo/replication/ReplicationSettings.hpp"
+#include "aylo/replication/client/Interpolator.hpp"
 #include "aylo/replication/component/PlayerInput.hpp"
 #include "aylo/replication/input/InputLayout.hpp"
 #include "aylo/replication/input/InputMessage.hpp"
@@ -178,6 +179,14 @@ class AYLO_REPLICATION_API ClientState {
     /// @return Whether the snapshot was applied; a dropped one leaves the world and the state as they were.
     bool applySnapshot(std::span<const std::byte> message, ecs::Commands& commands);
 
+    /// @brief Moves the display of the interpolated components by a frame and records their blended values in the
+    /// commands (Interpolator): what the server moves glides between its snapshots. Nothing before the manifest.
+    /// @param seconds The frame's duration.
+    void interpolate(double seconds, ecs::Commands& commands);
+
+    /// @return The interpolation of the components that ask for it.
+    [[nodiscard]] const Interpolator& interpolator() const noexcept;
+
     /// @brief Numbers the stored input and writes the kInput message: it and the two before, oldest first, and the
     /// tick of the last snapshot applied. Each call uses the next sequence (from 1).
     /// @param inputs The client's input actions.
@@ -234,6 +243,9 @@ class AYLO_REPLICATION_API ClientState {
     void removeComponents(const snapshot::Snapshot& decoded, const manifest::Manifest& manifest,
                           ecs::Commands& commands);
 
+    /// @brief Forgets the interpolated values of every component of the entity @p networkId.
+    void forgetInterpolated(std::uint32_t networkId);
+
     /// @brief Records the despawn of the entities the snapshot lists, and forgets them.
     void despawnEntities(const snapshot::Snapshot& decoded, ecs::Commands& commands);
 
@@ -277,6 +289,9 @@ class AYLO_REPLICATION_API ClientState {
         _pending;                          ///< Components (NetworkId, ComponentId) commands not flushed yet touch.
     std::uint32_t _lastAppliedTick{0};     ///< The tick of the last snapshot applied.
     std::uint32_t _lastWholeTick{0};       ///< The tick of the last snapshot applied whole: every part of it.
+    std::uint32_t _applyingTick{0};        ///< While a snapshot is applied: its tick.
+    std::uint32_t _heldSince{0};           ///< While a snapshot is applied: the last tick applied whole before it.
+    Interpolator _interpolator;            ///< The values of the interpolated components.
     std::uint32_t _lastProcessedInput{0};  ///< From the last snapshot applied.
     std::uint32_t _partTick{0};            ///< The tick of the parts being put together.
     std::uint8_t _partCount{0};            ///< How many parts that tick has.

@@ -44,6 +44,8 @@ class AYLO_REPLICATION_API ClientPlugin : public ecs::Plugin {
     static constexpr std::string_view kName = "aylo.replication.client";  ///< The plugin's name.
     static constexpr std::string_view kConnectSystem = "net.connect";     ///< Startup: connects.
     static constexpr std::string_view kReceiveSystem = "net.receive";     ///< PreUpdate: receives.
+    /// PreUpdate, after kReceiveSystem: writes the blended values of the interpolated components.
+    static constexpr std::string_view kInterpolateSystem = "net.interpolate";
     static constexpr std::string_view kSendInputSystem =
         "net.sendInput";  ///< PostUpdate: the game's input runs before.
 

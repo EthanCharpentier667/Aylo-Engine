@@ -20,6 +20,7 @@
 #include "aylo/ecs/system/EventWriter.hpp"
 #include "aylo/ecs/system/ResourceParam.hpp"
 #include "aylo/ecs/system/Side.hpp"
+#include "aylo/ecs/time/Time.hpp"
 #include "aylo/network/NetworkSettings.hpp"
 #include "aylo/network/Types.hpp"
 #include "aylo/network/io/Address.hpp"
@@ -65,6 +66,11 @@ void receive(ecs::ResMut<ClientState> state, ecs::ResMut<input::InputLayout> inp
     }
 }
 
+/// @brief PreUpdate, after receive: the interpolated components, blended between the snapshots around the display.
+void interpolate(ecs::ResMut<ClientState> state, ecs::Res<ecs::Time> time, ecs::Commands& commands) {
+    state->interpolate(time->delta, commands);
+}
+
 /// @brief PostUpdate: sends the input of the frame.
 void sendInput(ecs::ResMut<ClientState> state, ecs::Res<input::InputLayout> inputs) { state->sendInput(*inputs); }
 }  // namespace
@@ -85,6 +91,9 @@ void ClientPlugin::build(ecs::App& app) {
 
     app.addSystem(ecs::Phase::kStartup, std::string{kConnectSystem}, &connect).setSide(ecs::Side::kClient);
     app.addSystem(ecs::Phase::kPreUpdate, std::string{kReceiveSystem}, &receive).setSide(ecs::Side::kClient);
+    app.addSystem(ecs::Phase::kPreUpdate, std::string{kInterpolateSystem}, &interpolate)
+        .setSide(ecs::Side::kClient)
+        .after(std::string{kReceiveSystem});
     app.addSystem(ecs::Phase::kPostUpdate, std::string{kSendInputSystem}, &sendInput).setSide(ecs::Side::kClient);
 }
 }  // namespace aylo::replication::client

@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -406,9 +407,21 @@ void ClientState::writeValues(const std::uint32_t networkId, const std::vector<s
         if (info == nullptr) {
             continue;
         }
+        const std::uint64_t key = pendingKey(networkId, *id);
+        if (info->interpolated) {
+            // Kept for the display, which writes the blended value every frame (interpolate()); written now only if
+            // the entity does not have the component yet, so that it has it from this frame.
+            if (std::optional<ReceivedValue> received = readValue(info->type, value.bytes, mapper)) {
+                _interpolator.record(key, _applyingTick, received->getBytes(), _heldSince);
+                if (!_pending.contains(key) && !components.has(entity->second, *id)) {
+                    static_cast<void>(commands.add(entity->second, *id, received->getBytes()));
+                    _pending.insert(key);
+                }
+            }
+            continue;
+        }
         // A value the entity already holds is not written again, so that `Changed` means changed: a snapshot lists
         // every component every time. Unless commands not applied yet touch it: the world is then not up to date.
-        const std::uint64_t key = pendingKey(networkId, *id);
         if (!_pending.contains(key) && holdsValue(components, entity->second, *id, info->type, value.bytes, back)) {
             continue;
         }
@@ -427,9 +440,46 @@ void ClientState::removeComponents(const snapshot::Snapshot& decoded, const mani
         if (entity != _entities.end() && id) {
             static_cast<void>(commands.remove(entity->second, *id));
             _pending.insert(pendingKey(record.networkId, *id));
+            _interpolator.forget(pendingKey(record.networkId, *id));
         }
     }
 }
+
+void ClientState::forgetInterpolated(const std::uint32_t networkId) {
+    constexpr std::uint64_t kIdBits = 32;
+    _interpolator.forgetIf([networkId](const std::uint64_t key) { return (key >> kIdBits) == networkId; });
+}
+
+void ClientState::interpolate(const double seconds, ecs::Commands& commands) {
+    if (_manifestStatus != ManifestStatus::kAccepted) {
+        return;
+    }
+    const ReplicationSettings& rates = serverSettings();
+    _interpolator.setRates(rates.tickRate, rates.snapshotRate);
+    _interpolator.advance(seconds);
+    const ecs::Components& components = _world->getComponents();
+    constexpr std::uint64_t kIdBits = 32;
+    for (const std::uint64_t key : _interpolator.keys()) {
+        const auto entity = _entities.find(static_cast<std::uint32_t>(key >> kIdBits));
+        const auto id = static_cast<ecs::ComponentId>(key & std::numeric_limits<std::uint32_t>::max());
+        const ecs::ComponentInfo* info = components.getRegistry().findById(id);
+        if (entity == _entities.end() || info == nullptr) {
+            continue;
+        }
+        const std::optional<std::vector<std::byte>> value = _interpolator.sample(key, info->type);
+        if (!value) {
+            continue;
+        }
+        // Unchanged: not written again, so that `Changed` means changed.
+        if (components.has(entity->second, id) && std::ranges::equal(components.get(entity->second, id), *value)) {
+            continue;
+        }
+        static_cast<void>(commands.add(entity->second, id, *value));
+    }
+    _interpolator.prune();
+}
+
+const Interpolator& ClientState::interpolator() const noexcept { return _interpolator; }
 
 void ClientState::despawnEntities(const snapshot::Snapshot& decoded, ecs::Commands& commands) {
     for (const std::uint32_t networkId : decoded.despawns) {
@@ -437,6 +487,7 @@ void ClientState::despawnEntities(const snapshot::Snapshot& decoded, ecs::Comman
         if (entity != _entities.end()) {
             commands.despawn(entity->second);
             _entities.erase(entity);
+            forgetInterpolated(networkId);
         }
     }
 }
@@ -456,6 +507,7 @@ void ClientState::removeUnlistedEntities(const std::unordered_set<std::uint32_t>
             continue;
         }
         commands.despawn(entity->second);
+        forgetInterpolated(entity->first);
         entity = _entities.erase(entity);
     }
 }
@@ -471,8 +523,9 @@ void ClientState::removeUnlistedComponents(const snapshot::Snapshot& decoded, co
         }
         for (std::size_t shortId = 0; shortId < replicated.size(); ++shortId) {
             if (!isListed.at(shortId)) {
-                static_cast<void>(commands.remove(entity, replicated[shortId]));     // NOLINT
-                _pending.insert(pendingKey(record.networkId, replicated[shortId]));  // NOLINT
+                static_cast<void>(commands.remove(entity, replicated[shortId]));          // NOLINT
+                _pending.insert(pendingKey(record.networkId, replicated[shortId]));       // NOLINT
+                _interpolator.forget(pendingKey(record.networkId, replicated[shortId]));  // NOLINT
             }
         }
     }
@@ -499,6 +552,8 @@ bool ClientState::applySnapshot(const std::span<const std::byte> message, ecs::C
         _pending.clear();   // and the world holds what was written
     }
 
+    _applyingTick = decoded->tick;
+    _heldSince = _lastWholeTick;
     // Every spawn first, so that a field can refer to an entity spawned by the same snapshot.
     spawnEntities(*decoded, commands);
     for (const snapshot::SpawnRecord& record : decoded->spawns) {
@@ -532,6 +587,7 @@ bool ClientState::applySnapshot(const std::span<const std::byte> message, ecs::C
     }
 
     _lastAppliedTick = decoded->tick;
+    _interpolator.noteSnapshot(decoded->tick);
     if (!isPart || _partsSeen.count() == _partCount) {
         _lastWholeTick = decoded->tick;  // a part alone is not the world: the server must not send deltas from it
     }
