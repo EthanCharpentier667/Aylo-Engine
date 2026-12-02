@@ -395,6 +395,14 @@ Everything the server and a client send each other after they connect is **encry
 between them can read your packets, the snapshots or the inputs, or change them on the way. You have nothing to do
 for that.
 
+The server also guards itself against a broken or hostile client, with nothing to set:
+
+- A client may send at most 500 datagrams a second (bursts of 100): the rest are dropped. One address may ask to
+  connect 10 times a second. A normal client stays far below both, whatever its frame rate.
+- A client that sends what it must not (a datagram that does not decode, an input it cannot have, a packet your schemas
+  refuse) more than 20 times in 10 seconds is disconnected: the server sees `net.ClientDisconnected`, and the client's
+  `engine.net.localClient(ctx).reason` is `"protocolError"` (see [Connecting from a menu](#connecting-from-a-menu)).
+
 What you can add is **the server's identity**, so that a client talks to your server only and not to a machine that
 poses as it. The server proves an identity, a key pair it keeps in a file; a client that knows its public key refuses
 any other server:
