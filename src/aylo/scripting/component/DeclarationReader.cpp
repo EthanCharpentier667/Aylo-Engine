@@ -166,7 +166,7 @@ struct Source {
     return invalid(component, R"('presence' must be "both", "serverOnly" or "clientOnly")");
 }
 
-/// @brief Reads `replication` or `presence` into the declaration; any other option is an error.
+/// @brief Reads `replication`, `presence` or `interpolate` into the declaration; any other option is an error.
 [[nodiscard]] Result<void> readPolicy(ComponentDeclaration& declaration, const std::string& option,
                                       const luau::Value& value) {
     if (option == "replication") {
@@ -181,10 +181,17 @@ struct Source {
             return tl::unexpected{presence.error()};
         }
         declaration.presence = *presence;
+    } else if (option == "interpolate") {
+        const auto* interpolated = value.tryAs<bool>();
+        if (interpolated == nullptr) {
+            return invalid(declaration.name, "'interpolate' must be true or false");
+        }
+        declaration.interpolated = *interpolated;
     } else {
-        return invalid(
-            declaration.name,
-            std::format("unknown option '{}' (expected 'fields', 'defaults', 'replication' or 'presence')", option));
+        return invalid(declaration.name,
+                       std::format("unknown option '{}' (expected 'fields', 'defaults', 'replication', 'presence' or "
+                                   "'interpolate')",
+                                   option));
     }
     return {};
 }
