@@ -14,8 +14,9 @@ code away.
 > transport, the server clock and RTT on clients (#68), custom packets and their Luau calls (NET-33 to NET-35:
 > `aylo.net.*`), the session resume of the handshake (the server side of NET-30), the engine library and the generic
 > executables (NET-39), capsules in replication (NET-41: `SpawnedCapsule`, #175), and delta snapshots by byte
-> comparison (NET-20 in its V1 form, #199). Not built: interpolation of remote entities (NET-22), client reconnection
-> from a script (NET-31, issue #35), rooms and a lobby (NET-24 to NET-26), rate limits (NET-27), prediction and
+> comparison (NET-20 in its V1 form, #199) with its convergence tests and bandwidth benchmark (NET-21, #200,
+> [`benchmarks/replication.md`](../benchmarks/replication.md)). Not built: interpolation of remote entities
+> (NET-22), client reconnection from a script (NET-31, issue #35), rooms and a lobby (NET-24 to NET-26), rate limits (NET-27), prediction and
 > reconciliation (NET-36, NET-37) and quantization (NET-42). The unchecked boxes below are acceptance criteria kept for
 > history; `design.md` and `protocol.md` describe what the code does.
 
