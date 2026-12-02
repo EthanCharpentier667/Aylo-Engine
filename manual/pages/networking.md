@@ -9,7 +9,9 @@ messages: you decide **which side owns what**, and the engine replicates the res
 - **Clients draw and send inputs.** A client's only way to affect the game is its input actions; the server reads them
   and decides.
 - **Replication copies data from the server to the clients.** A component declared with `replication = "everyChange"`
-  or `"spawnOnly"` (see [Components](components.md)) appears on the clients, with its entity, and is updated.
+  or `"spawnOnly"` (see [Components](components.md)) appears on the clients, with its entity, and is updated. The
+  server sends each client only what changed since the last update that client received, so a component that does not
+  change costs nothing after its first send.
 - **A state the server owns is followed by the clients.** A [state machine](states.md#states-the-server-owns) declared
   with `replicate = true` (the phase of a match) is changed by the server only, and every client goes through the same
   changes.
@@ -368,7 +370,5 @@ sides. A networked game runs there **unchanged**; the engine plays the server wi
   result on both sides (see [Physics](physics.md)), but no helper corrects it from the server yet.
 - **Connecting from a script.** A client connects once, when it starts, to `network.host` and `network.port`. A menu
   cannot choose when to connect, connect again after the server went away, or read why it is not connected.
-- **Whole snapshots.** The server sends the whole replicated world every snapshot, not what changed: keep replicated
-  components small, and few.
 - A player name sent at connection. Until then, send a name in a packet of your own (the Haxball example's
   `game.Join`).
