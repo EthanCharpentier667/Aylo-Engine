@@ -182,12 +182,40 @@ engine.net.received = function(ctx)
 	return list
 end
 
--- engine.net.localClient(ctx) -> { connected, client }: whether the server gave this client its id, and the id (as
--- net.Owner carries it). On a client, from a system (or a Behaviour's self) with aylo.replication.localClient.
+-- engine.net.localClient(ctx) -> { connected, client, status, reason }: whether the server gave this client its id,
+-- the id (as net.Owner carries it), where the connection stands ("idle", "connecting", "connected", "disconnected")
+-- and why the last one ended ("" while none did). On a client, from a system (or a Behaviour's self) with
+-- aylo.replication.localClient.
 forms.describe("engine.net.localClient", "(ctx: CtxLike) -> R_aylo_replication_localClient")
 engine.net.localClient = function(...)
 	local form = "engine.net.localClient"
 	forms.arguments(form, 1, ...)
 	local ctx = forms.context(form, (...))
 	return forms.callIn(form, ctx, "aylo.replication.localClient", {})
+end
+
+-- engine.net.connect(ctx, { host?, port? }): starts a new connection, leaving the current one and dropping what it left.
+-- Without host or port, the settings' (or the last connect's). From a client system with aylo.replication.connect; a
+-- standalone run has its server already, and the call does nothing.
+forms.describe("engine.net.connect", "(ctx: CtxLike, server: { host: string?, port: number? }?) -> ()")
+engine.net.connect = function(...)
+	local form = "engine.net.connect"
+	forms.arguments(form, 2, ...)
+	local ctx, server = ...
+	ctx = forms.context(form, ctx)
+	server = server or {}
+	forms.options(form, server, { "host", "port" })
+	local host = forms.string(form, server, "host") or ""
+	local port = forms.count(form, server, "port") or 0
+	forms.callIn(form, ctx, "aylo.replication.connect", { host = host, port = port })
+end
+
+-- engine.net.disconnect(ctx): leaves the server politely; the server tells the game at once. From a client system with
+-- aylo.replication.disconnect.
+forms.describe("engine.net.disconnect", "(ctx: CtxLike) -> ()")
+engine.net.disconnect = function(...)
+	local form = "engine.net.disconnect"
+	forms.arguments(form, 1, ...)
+	local ctx = forms.context(form, (...))
+	forms.callIn(form, ctx, "aylo.replication.disconnect", {})
 end
