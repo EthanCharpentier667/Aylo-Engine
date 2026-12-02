@@ -607,40 +607,36 @@ components), with the quantization options of
 [`15-reflection-and-serialization.md`](../ecs/features/15-reflection-and-serialization.md) when set. v1 sends
 whole components; per-field masks come later.
 
-**What goes in a snapshot for one client.** The server keeps, per client, the ECS tick at which the client
-last confirmed each entity (`knownEntities: NetworkId → Tick`):
+**What goes in a snapshot for one client.** The server remembers the last 64 snapshots it built (about one second at
+60 Hz): every replicated component of every entity, as the bytes it wrote, and what changed since the snapshot before.
+Each `kInput` confirms the last snapshot the client **applied whole** (every part of a split one).
 
-| Entity state for that client | Sent as |
+| The client confirmed | It gets |
 |---|---|
-| Not in `knownEntities` (never confirmed) | **spawn**, with all its replicated components (`kEveryChange` and `kSpawnOnly`) |
-| Known, a `kEveryChange` component changed after its known tick | **update** with those components; a component added since is sent the same way |
-| Known, a replicated component removed after its known tick, and absent now | **removal** |
-| Despawned, and it was sent to this client at least once | **despawn**, until confirmed |
+| Nothing yet, or a snapshot older than the 64 the server remembers | the **complete** world (`kComplete`), split into parts if it does not fit in one message |
+| Snapshot `B`, still remembered | a **delta** from `B`, in one message (below) |
 
-So spawns and despawns are **in the snapshot**, not on a reliable channel. A spawn is repeated in every
-snapshot until the client confirms it (about one round trip, so 1 to 3 times), then never again. Lost
-packets are repaired automatically, and one lost bullet spawn never delays anything else. An entity that
-spawns and despawns before any snapshot includes it is never sent at all.
+A delta from `B` holds:
 
-The diff is computed from the **current** state of each entity compared to its known tick, never from a log of
-operations. A component that was removed and then added again before the client confirmed is present now, so it
-is sent as an update and never as a removal. Otherwise the client, which applies updates before removals,
-would end without the component, and the server would not resend it after the confirmation.
+- spawns: the entities absent from `B`, with every component;
+- updates: the components whose bytes changed in **any** snapshot since `B`;
+- removals: the components that changed since `B` and are absent now;
+- despawns: the entities listed in a snapshot since `B` and absent now.
 
-**Confirmations are application-level.** Each `kInput` carries the tick of the last snapshot the client
-**applied** ([7.5](#75-inputs-client--server)). For the last 64 snapshots sent to each client, the server
-keeps the ECS tick at that moment and the list of entities, removals and despawns the snapshot contained.
-When the client reports snapshot `T` as applied, every entity included in `T` gets `knownEntities[e] =
-ecsTick(T)`, and the removals and despawns of `T` are cleared. A report too old to be in the ring is ignored,
-so the data is simply sent again.
+A delta lists what changed in any snapshot since `B`, not only between `B` and now: the client may hold a newer
+snapshot than the one its confirmation names (the confirmation is on its way), and a value that changed and came back
+since `B` must reach it too. Applying the delta to any state between `B` and now therefore gives the state now. A
+delta that does not fit in one message gives the complete world instead. The comparison is on the encoded bytes, so it
+needs nothing from the ECS and works the same for C++ and Luau components.
 
-Packet-level acks cannot be used for this: a client may receive a snapshot and drop it because a newer one
-already arrived, and the transport would still ack the datagram.
+A snapshot applied in part does not count: a client confirms only what it applied whole, so the server never bases a
+delta on a state the client does not hold.
 
-**Size budget.** A snapshot is at most `kMaxMessageSize`. It is filled in this order: despawns, spawns, then
-updates, the oldest-confirmed entities first. An entity is included whole or not at all. Whatever does not
-fit goes in the next snapshot: it is still unconfirmed, so it is selected again automatically. Nothing is
-lost, and nothing starves.
+**Confirmations are application-level.** Packet-level acks cannot be used: a client may receive a snapshot and drop it
+because a newer one already arrived, and the transport would still ack the datagram.
+
+**Size budget.** A complete snapshot that does not fit in one message is split into parts (`kPart`), each with whole
+entities; an entity too big for a message of its own is left out, and the snapshot is then not complete.
 
 **Client side:**
 
