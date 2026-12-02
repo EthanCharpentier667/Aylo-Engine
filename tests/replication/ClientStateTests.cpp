@@ -31,6 +31,7 @@
 #include "aylo/network/io/Address.hpp"
 #include "aylo/replication/MessageType.hpp"
 #include "aylo/replication/ReplicationSettings.hpp"
+#include "aylo/replication/client/ClientCalls.hpp"
 #include "aylo/replication/client/ClientState.hpp"
 #include "aylo/replication/component/NetworkId.hpp"
 #include "aylo/replication/component/Owner.hpp"
@@ -818,4 +819,34 @@ TEST_F(ClientStateTest, AnInterpolatedComponentGlidesBetweenSnapshots) {
 
     ASSERT_TRUE(apply({.tick = 68, .despawns = {1}}));
     EXPECT_TRUE(_state.interpolator().keys().empty());
+}
+
+TEST_F(ClientStateTest, NamesWhereTheConnectionStandsForScripts) {
+    using aylo::replication::client::reasonOf;
+    using aylo::replication::client::statusName;
+    EXPECT_EQ(statusName(_state.connectionStatus()), "idle");
+    EXPECT_EQ(reasonOf(_state), "");
+
+    _state.handle(network::client::ConnectFailed{}, _layout, _commands);  // no answer in time
+    EXPECT_EQ(statusName(_state.connectionStatus()), "disconnected");
+    EXPECT_EQ(reasonOf(_state), "timeout");
+    _state.handle(network::client::ConnectFailed{.reason = network::RejectReason::kServerFull}, _layout, _commands);
+    EXPECT_EQ(reasonOf(_state), "serverFull");
+
+    _state.handle(network::client::ConnectionAccepted{.client = 3}, _layout, _commands);
+    EXPECT_EQ(statusName(_state.connectionStatus()), "connected");
+    _state.handle(network::client::Disconnected{.reason = network::DisconnectReason::kKicked}, _layout, _commands);
+    EXPECT_EQ(statusName(_state.connectionStatus()), "disconnected");
+    EXPECT_EQ(reasonOf(_state), "kicked");
+}
+
+TEST_F(ClientStateTest, AManifestMismatchIsTheReason) {
+    World other;
+    registerComponents(other, false);
+    InputLayout layout = makeLayout();
+    layout.freeze();
+    for (network::Bytes& message : Manifest::build(other, layout).encode(kServerSettings)) {
+        _state.handle(serverMessage(std::move(message)), _layout, _commands);
+    }
+    EXPECT_EQ(aylo::replication::client::reasonOf(_state), "manifestMismatch");
 }
