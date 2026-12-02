@@ -1019,14 +1019,21 @@ thread with these reliable messages:
 
 | Limit | Initial value | On excess |
 |---|---|---|
-| Datagrams per second per session | 120, bursts of 20 | Dropped |
-| Connect requests per second per IP | 10 | Dropped |
+| Datagrams per second per session | 500, bursts of 100 (`datagramsPerSecond`, `datagramBurst`) | Dropped |
+| Connect requests per second per IP | 10, at most 1024 addresses counted (`connectRequestsPerSecond`, `maxTrackedAddresses`) | Dropped |
 | Pending challenges | 256, 5 s expiry | Oldest dropped |
 | Sessions, lingering ones included | `kMaxClients` (64) | `kRejected{kServerFull}` |
 | Pending reliable messages | 1024 | Disconnect `kOverflow` |
-| Protocol errors (bad messages, bad packets) | 20 per 10 s | Disconnect `kProtocolError` |
+| Protocol errors (bad messages, bad packets) | 20 per 10 s (`maxErrors`, `errorWindow`) | Disconnect `kProtocolError` |
 
-All values are starting points and settings ([Configuration](#configuration)), to tune with benchmarks.
+All values are starting points and settings ([Configuration](#configuration)), to tune with benchmarks. The datagram
+rate is well above the 120 first planned: a client sends one datagram a frame, so a client drawing at 144 Hz or with
+vsync off would lose inputs and acks under 120. It stops a flood, not a fast screen.
+
+A protocol error is a datagram that does not open or decode, a message of a type the session may not send, and what
+the replication finds and reports (`NetServer::reportError()`): an input or a ping that does not decode, a custom
+packet the schemas refuse, a message of another type. A client that sends too many custom packets at once has the
+extra dropped (`kMaxPendingPackets`), which is not an error.
 
 ### Windows `connection_reset`
 
