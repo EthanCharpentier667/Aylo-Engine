@@ -38,6 +38,10 @@ struct InputMessage {
     std::vector<InputSample> inputs;       ///< 1 to 3, oldest first, sequences strictly increasing.
 };
 
+/// @brief The value of an axis once it went through a kInput message (16 bits, clamped to [-1, 1], NaN as 0): what
+/// the server applies, so what a client predicts with.
+[[nodiscard]] AYLO_REPLICATION_API float roundTripAxis(float value) noexcept;
+
 /// @brief Writes a kInput message. It is not a Codec: the number of axes comes from the layout.
 /// @param message The message, with 1 to kMaxInputsPerMessage inputs in increasing sequence.
 /// @param layout The layout both sides share.
