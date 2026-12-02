@@ -51,6 +51,8 @@ void NetServer::poll(const TimePoint now) {
 
 bool NetServer::execute(ServerCommand command) { return _core.execute(std::move(command)); }
 
+bool NetServer::reportError(const ClientId client, const TimePoint now) { return _core.reportError(client, now); }
+
 void NetServer::flush(const TimePoint now) {
     if (_outbound.isIdle()) {
         for (const auto& [to, bytes] : _core.takeDatagrams(now)) {

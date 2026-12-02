@@ -760,3 +760,63 @@ TEST_F(ServerCoreTest, ADisconnectSealedWithAnotherKeyIsIgnored) {
 
     EXPECT_EQ(_core.sessionCount(), 1U);
 }
+
+TEST_F(ServerCoreTest, AFloodOfDatagramsIsDroppedAboveTheRate) {
+    const auto address = makeAddress(1);
+    const auto handshake = join(address);  // its kReady took one token of the burst
+    ASSERT_TRUE(handshake);
+    const auto burst = static_cast<int>(_settings.datagramBurst);
+    for (int index = 0; index < burst + 50; ++index) {
+        sendFromClient(address, *handshake, message(kGameType), network::Channel::kUnreliable);
+    }
+    EXPECT_EQ(_core.rateLimitedCount(), 51U);
+    EXPECT_EQ(_core.takeEvents().size(), static_cast<std::size_t>(burst - 1));
+    EXPECT_TRUE(_core.hasSession(handshake->client));  // dropped, not disconnected
+
+    _clock.advance(std::chrono::milliseconds{100});  // 50 tokens back at 500 a second
+    sendFromClient(address, *handshake, message(kGameType), network::Channel::kUnreliable);
+    EXPECT_EQ(_core.takeEvents().size(), 1U);
+}
+
+TEST_F(ServerCoreTest, ConnectionRequestsAreLimitedPerAddress) {
+    const auto limit = static_cast<int>(_settings.connectRequestsPerSecond);
+    for (int port = 0; port < limit + 5; ++port) {  // one IP, many ports
+        sendConnectRequest(makeAddress(1, static_cast<std::uint16_t>(6000 + port)));
+    }
+    EXPECT_EQ(_core.rateLimitedCount(), 5U);
+    EXPECT_EQ(_core.pendingChallengeCount(), static_cast<std::size_t>(limit));
+    sendConnectRequest(makeAddress(2));  // another IP is not slowed down
+    EXPECT_EQ(_core.rateLimitedCount(), 5U);
+}
+
+TEST_F(ServerCoreTest, TooManyProtocolErrorsDisconnect) {
+    const auto address = makeAddress(1);
+    const auto handshake = join(address);
+    ASSERT_TRUE(handshake);
+    static_cast<void>(flush());
+    for (std::size_t error = 0; error <= _settings.maxErrors; ++error) {
+        sendFromClient(address, *handshake, message(0x05), network::Channel::kUnreliable);  // a transport type
+    }
+    EXPECT_FALSE(_core.hasSession(handshake->client));
+    const auto disconnects = packetsOf<protocol::Disconnect>(flush(), address);
+    ASSERT_FALSE(disconnects.empty());
+    EXPECT_EQ(reasonOf(*handshake, disconnects.front()), network::DisconnectReason::kProtocolError);
+}
+
+TEST_F(ServerCoreTest, TheErrorBudgetRecoversAfterItsWindow) {
+    const auto address = makeAddress(1);
+    const auto handshake = join(address);
+    ASSERT_TRUE(handshake);
+    for (std::size_t error = 0; error < _settings.maxErrors; ++error) {
+        EXPECT_FALSE(_core.reportError(handshake->client, _clock.now()));
+    }
+    _clock.advance(_settings.errorWindow);
+    for (std::size_t error = 0; error < _settings.maxErrors; ++error) {
+        EXPECT_FALSE(_core.reportError(handshake->client, _clock.now()));
+    }
+    EXPECT_TRUE(_core.hasSession(handshake->client));
+    EXPECT_TRUE(_core.reportError(handshake->client, _clock.now()));
+    EXPECT_FALSE(_core.hasSession(handshake->client));
+}
+
+TEST_F(ServerCoreTest, AnErrorOfAnUnknownClientChangesNothing) { EXPECT_FALSE(_core.reportError(42, _clock.now())); }

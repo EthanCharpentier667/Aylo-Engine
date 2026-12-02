@@ -7,20 +7,20 @@
 
 #include <gtest/gtest.h>
 
-#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <thread>
 
 #include "ServerFixtures.hpp"
 #include "aylo/ecs/app/App.hpp"
+#include "aylo/ecs/call/CallBuffer.hpp"
 #include "aylo/ecs/call/CallInfo.hpp"
 #include "aylo/ecs/call/Calls.hpp"
 #include "aylo/ecs/command/Commands.hpp"
@@ -33,6 +33,7 @@
 #include "aylo/ecs/schedule/Phase.hpp"
 #include "aylo/ecs/schedule/RunMode.hpp"
 #include "aylo/ecs/state/States.hpp"
+#include "aylo/ecs/storage/ViewAs.hpp"
 #include "aylo/ecs/system/EventReader.hpp"
 #include "aylo/ecs/system/ResourceParam.hpp"
 #include "aylo/ecs/time/FixedTimestep.hpp"
@@ -49,6 +50,7 @@
 #include "aylo/replication/component/Owner.hpp"
 #include "aylo/replication/component/PlayerInput.hpp"
 #include "aylo/replication/event/ClientConnected.hpp"
+#include "aylo/replication/exceptions/ReplicationExceptions.hpp"
 #include "aylo/replication/input/InputKind.hpp"
 #include "aylo/replication/input/InputLayout.hpp"
 #include "aylo/replication/server/ServerPlugin.hpp"
@@ -123,11 +125,26 @@ aylo::replication::client::LocalClient localClientOf(App& app) {
     if (info == nullptr) {
         return {};
     }
-    std::array<std::byte, sizeof(aylo::replication::client::LocalClient)> result{};
-    calls.invoke(app.getWorld(), info->id, std::span<const std::byte>{}, result);
-    aylo::replication::client::LocalClient local{};
-    std::memcpy(&local, result.data(), sizeof(local));
-    return local;
+    // The result has texts: it is built in a buffer of its type, then copied out.
+    const aylo::ecs::CallBuffer result{info->result};
+    calls.invoke(app.getWorld(), info->id, std::span<const std::byte>{}, result.get());
+    return *aylo::ecs::storage::viewAs<aylo::replication::client::LocalClient>(
+        std::span<const std::byte>{result.get()});
+}
+
+/// @brief Makes the call @p name of @p app with no result, as a script does, with @p host and @p port as arguments
+/// when it takes them (`aylo.replication.connect`), then applies the commands it recorded.
+void callOf(App& app, const std::string_view name, const std::string& host = "", const std::uint32_t port = 0) {
+    aylo::ecs::Calls& calls = app.getWorld().getCalls();
+    const aylo::ecs::CallInfo* info = calls.findByName(name);
+    ASSERT_NE(info, nullptr);
+    const aylo::ecs::CallBuffer arguments{info->arguments};
+    if (info->arguments) {
+        auto* connect = aylo::ecs::storage::viewAs<aylo::replication::client::ConnectArguments>(arguments.get());
+        connect->host = host;
+        connect->port = port;
+    }
+    calls.invoke(app.getWorld(), info->id, arguments.get(), std::span<std::byte>{});
 }
 
 /// @brief Registers the game's components and input actions in an App.
@@ -173,10 +190,13 @@ class Server {
 /// @brief A client App in a given mode, with the game's components and the plugin.
 class Client {
   public:
-    Client(const network::io::Address& server, const RunMode mode = RunMode::kClient, const bool withSecret = false)
+    Client(const network::io::Address& server, const RunMode mode = RunMode::kClient, const bool withSecret = false,
+           const bool autoConnect = true)
         : _app{std::make_unique<App>(mode)} {
         setUpGame(*_app, withSecret);
-        _app->addPlugin(ClientPlugin{server, makeNetworkSettings()});
+        ClientPlugin plugin{server, makeNetworkSettings()};
+        plugin.setAutoConnect(autoConnect);
+        _app->addPlugin(std::move(plugin));
     }
 
     [[nodiscard]] App& app() { return *_app; }
@@ -441,4 +461,53 @@ TEST(ClientPlugin, CarriesTheClientTimeOfAnInputToTheServer) {
     const double clientTime = server.app().getWorld().getComponents().get<PlayerInput>(*ship)->clientTime;
     EXPECT_GT(clientTime, 0.0);
     EXPECT_NEAR(clientTime, server.state().serverTime(), 0.1);  // sent a frame or two ago
+}
+
+TEST(ClientPlugin, WaitsForAScriptToConnectWhenAskedTo) {
+    Server server;
+    Client client{server.address(), RunMode::kClient, false, false};
+    for (int frame = 0; frame < 20; ++frame) {
+        server.app().runFrame();
+        client.app().runFrame();
+    }
+    EXPECT_EQ(server.state().clientCount(), 0U);
+    EXPECT_EQ(localClientOf(client.app()).status, "idle");
+    EXPECT_EQ(localClientOf(client.app()).reason, "");
+
+    callOf(client.app(), aylo::replication::client::kConnectCall);  // the settings' server
+    EXPECT_EQ(localClientOf(client.app()).status, "connecting");
+    ASSERT_TRUE(runUntil(server, client, [&] { return client.state().lastAppliedTick() > 0; }));
+    EXPECT_EQ(localClientOf(client.app()).status, "connected");
+    EXPECT_TRUE(localClientOf(client.app()).connected);
+}
+
+TEST(ClientPlugin, LeavesAndJoinsAgainFromAScript) {
+    Server server;
+    Client client{server.address()};
+    ASSERT_TRUE(runUntil(server, client, [&] { return client.state().localPlayer().has_value(); }));
+    const network::ClientId first = client.state().clientId().value();
+    const aylo::ecs::Entity old = client.state().find(1);
+
+    callOf(client.app(), aylo::replication::client::kDisconnectCall);
+    EXPECT_EQ(localClientOf(client.app()).status, "disconnected");
+    EXPECT_EQ(localClientOf(client.app()).reason, "left");
+    ASSERT_TRUE(runUntil(server, client, [&] { return server.state().clientCount() == 0; }));
+
+    const network::io::Address address = server.address();
+    callOf(client.app(), aylo::replication::client::kConnectCall, "127.0.0.1", address.port());
+    client.app().runFrame();  // the commands of the call: the last connection's entities go
+    EXPECT_FALSE(client.app().getWorld().isAlive(old));
+    ASSERT_TRUE(runUntil(server, client, [&] { return client.state().localPlayer().has_value(); }));
+    EXPECT_NE(client.state().clientId().value(), first);
+    EXPECT_EQ(localClientOf(client.app()).reason, "");
+}
+
+TEST(ClientPlugin, RefusesToConnectToAHostThatDoesNotResolve) {
+    Server server;
+    Client client{server.address(), RunMode::kClient, false, false};
+    EXPECT_THROW(callOf(client.app(), aylo::replication::client::kConnectCall, "no such host.invalid", 4242),
+                 aylo::replication::exceptions::ReplicationException);
+    EXPECT_THROW(callOf(client.app(), aylo::replication::client::kConnectCall, "127.0.0.1", 70000),
+                 aylo::replication::exceptions::ReplicationException);
+    EXPECT_EQ(localClientOf(client.app()).status, "idle");
 }

@@ -529,6 +529,15 @@ back ([9](#9-lobby-and-rooms)), next to `kClientLeft` when it is gone for good. 
 `ClientLost{clientId}` / `ClientReconnected{clientId}` ECS event, so a game shows a "player X lost connection"
 notice with an ordinary system and no custom packet. A game that does not want it ignores the events.
 
+
+**From a script (V1, #35).** What the client does by itself after a loss is not built yet. A script decides instead:
+`network.autoConnect = false` keeps the client from connecting at start, `aylo.replication.connect { host, port }`
+starts a new connection (`ClientState::reconnect()`: the current one is left politely, and what it left is dropped:
+replicated entities, manifest, snapshots, interpolation, inputs, packets, states), `aylo.replication.disconnect` leaves,
+and `aylo.replication.localClient` gives `status` (`idle`, `connecting`, `connected`, `disconnected`) and `reason` (the
+`DisconnectReason` or `RejectReason`, `timeout` for no answer, `manifestMismatch`). A new connection is a new session,
+not a resume: the server sees a new client.
+
 ## 7. Replication: `aylo-replication`
 
 This library implements [`20-replication.md`](../ecs/features/20-replication.md) on top of `aylo-network`.
@@ -607,40 +616,36 @@ components), with the quantization options of
 [`15-reflection-and-serialization.md`](../ecs/features/15-reflection-and-serialization.md) when set. v1 sends
 whole components; per-field masks come later.
 
-**What goes in a snapshot for one client.** The server keeps, per client, the ECS tick at which the client
-last confirmed each entity (`knownEntities: NetworkId → Tick`):
+**What goes in a snapshot for one client.** The server remembers the last 64 snapshots it built (about one second at
+60 Hz): every replicated component of every entity, as the bytes it wrote, and what changed since the snapshot before.
+Each `kInput` confirms the last snapshot the client **applied whole** (every part of a split one).
 
-| Entity state for that client | Sent as |
+| The client confirmed | It gets |
 |---|---|
-| Not in `knownEntities` (never confirmed) | **spawn**, with all its replicated components (`kEveryChange` and `kSpawnOnly`) |
-| Known, a `kEveryChange` component changed after its known tick | **update** with those components; a component added since is sent the same way |
-| Known, a replicated component removed after its known tick, and absent now | **removal** |
-| Despawned, and it was sent to this client at least once | **despawn**, until confirmed |
+| Nothing yet, or a snapshot older than the 64 the server remembers | the **complete** world (`kComplete`), split into parts if it does not fit in one message |
+| Snapshot `B`, still remembered | a **delta** from `B`, in one message (below) |
 
-So spawns and despawns are **in the snapshot**, not on a reliable channel. A spawn is repeated in every
-snapshot until the client confirms it (about one round trip, so 1 to 3 times), then never again. Lost
-packets are repaired automatically, and one lost bullet spawn never delays anything else. An entity that
-spawns and despawns before any snapshot includes it is never sent at all.
+A delta from `B` holds:
 
-The diff is computed from the **current** state of each entity compared to its known tick, never from a log of
-operations. A component that was removed and then added again before the client confirmed is present now, so it
-is sent as an update and never as a removal. Otherwise the client, which applies updates before removals,
-would end without the component, and the server would not resend it after the confirmation.
+- spawns: the entities absent from `B`, with every component;
+- updates: the components whose bytes changed in **any** snapshot since `B`;
+- removals: the components that changed since `B` and are absent now;
+- despawns: the entities listed in a snapshot since `B` and absent now.
 
-**Confirmations are application-level.** Each `kInput` carries the tick of the last snapshot the client
-**applied** ([7.5](#75-inputs-client--server)). For the last 64 snapshots sent to each client, the server
-keeps the ECS tick at that moment and the list of entities, removals and despawns the snapshot contained.
-When the client reports snapshot `T` as applied, every entity included in `T` gets `knownEntities[e] =
-ecsTick(T)`, and the removals and despawns of `T` are cleared. A report too old to be in the ring is ignored,
-so the data is simply sent again.
+A delta lists what changed in any snapshot since `B`, not only between `B` and now: the client may hold a newer
+snapshot than the one its confirmation names (the confirmation is on its way), and a value that changed and came back
+since `B` must reach it too. Applying the delta to any state between `B` and now therefore gives the state now. A
+delta that does not fit in one message gives the complete world instead. The comparison is on the encoded bytes, so it
+needs nothing from the ECS and works the same for C++ and Luau components.
 
-Packet-level acks cannot be used for this: a client may receive a snapshot and drop it because a newer one
-already arrived, and the transport would still ack the datagram.
+A snapshot applied in part does not count: a client confirms only what it applied whole, so the server never bases a
+delta on a state the client does not hold.
 
-**Size budget.** A snapshot is at most `kMaxMessageSize`. It is filled in this order: despawns, spawns, then
-updates, the oldest-confirmed entities first. An entity is included whole or not at all. Whatever does not
-fit goes in the next snapshot: it is still unconfirmed, so it is selected again automatically. Nothing is
-lost, and nothing starves.
+**Confirmations are application-level.** Packet-level acks cannot be used: a client may receive a snapshot and drop it
+because a newer one already arrived, and the transport would still ack the datagram.
+
+**Size budget.** A complete snapshot that does not fit in one message is split into parts (`kPart`), each with whole
+entities; an entity too big for a message of its own is left out, and the snapshot is then not complete.
 
 **Client side:**
 
@@ -653,10 +658,18 @@ lost, and nothing starves.
    directly. The entity the local player controls is the exception: it is predicted and reconciled instead
    ([7.6](#76-client-prediction-and-reconciliation)).
 
-**Interpolation.** The client keeps a display clock about 100 ms behind the newest snapshot tick received,
-advanced every frame by the frame time and gently corrected when it drifts. Entities are drawn
-interpolated between the two snapshots around that time. Ticks, not arrival times, give the spacing between
-snapshots, so network jitter does not make motion speed up and slow down.
+**Interpolation.** Only the components registered as interpolated (`ComponentOptions::interpolated`,
+`interpolate = true` in Luau: replicated plain data) are interpolated; the others are written as each snapshot gives
+them. For those, the client (`client/Interpolator`) keeps the values of each `(NetworkId, component)` with their server
+ticks, and the system `net.interpolate` (PreUpdate, after `net.receive`) writes the blended value every frame. The
+display clock runs `max(2 snapshot intervals, 100 ms)` behind the newest snapshot applied, advanced by the frame time,
+at most 10 % faster or slower to catch up, set right when it drifts more than two delays. Ticks, not arrival times,
+give the spacing between snapshots, so network jitter does not make motion speed up and slow down. `f32`, `f64` and
+vector fields are blended; the others take the older snapshot's value. The display never goes past the newest value.
+
+Deltas do not resend an unchanged value, so a value received at tick `T` after an older one at `L` is first recorded
+again at the last snapshot applied whole before `T` (it was still unchanged there): a body that stood still and starts
+moving moves between that snapshot and `T`, not from `L`.
 
 **Snapshot rate:** set by the `snapshotRate` setting ([Configuration](#configuration)), not fixed in code. It
 must divide the tick rate (60 Hz): a room builds a snapshot every `tickRate / snapshotRate` ticks. The server
@@ -1006,14 +1019,21 @@ thread with these reliable messages:
 
 | Limit | Initial value | On excess |
 |---|---|---|
-| Datagrams per second per session | 120, bursts of 20 | Dropped |
-| Connect requests per second per IP | 10 | Dropped |
+| Datagrams per second per session | 500, bursts of 100 (`datagramsPerSecond`, `datagramBurst`) | Dropped |
+| Connect requests per second per IP | 10, at most 1024 addresses counted (`connectRequestsPerSecond`, `maxTrackedAddresses`) | Dropped |
 | Pending challenges | 256, 5 s expiry | Oldest dropped |
 | Sessions, lingering ones included | `kMaxClients` (64) | `kRejected{kServerFull}` |
 | Pending reliable messages | 1024 | Disconnect `kOverflow` |
-| Protocol errors (bad messages, bad packets) | 20 per 10 s | Disconnect `kProtocolError` |
+| Protocol errors (bad messages, bad packets) | 20 per 10 s (`maxErrors`, `errorWindow`) | Disconnect `kProtocolError` |
 
-All values are starting points and settings ([Configuration](#configuration)), to tune with benchmarks.
+All values are starting points and settings ([Configuration](#configuration)), to tune with benchmarks. The datagram
+rate is well above the 120 first planned: a client sends one datagram a frame, so a client drawing at 144 Hz or with
+vsync off would lose inputs and acks under 120. It stops a flood, not a fast screen.
+
+A protocol error is a datagram that does not open or decode, a message of a type the session may not send, and what
+the replication finds and reports (`NetServer::reportError()`): an input or a ping that does not decode, a custom
+packet the schemas refuse, a message of another type. A client that sends too many custom packets at once has the
+extra dropped (`kMaxPendingPackets`), which is not an error.
 
 ### Windows `connection_reset`
 

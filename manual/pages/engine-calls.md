@@ -140,7 +140,9 @@ See [Capsules](capsules.md).
 | `aylo.replication.readInput` | server | the input of a player's action (`held`, `pressed`, `released`, `axis`, `vector`, and `clientTime`, untrusted), see [Networking](networking.md) |
 | `aylo.net.serverTime` | both | `{ synced, time }`: the server clock, in seconds (estimated on a client), see [Server time and RTT](networking.md#server-time-and-rtt) |
 | `aylo.net.rtt` | server | `{ client }` gives `{ connected, rtt }`: the smoothed round-trip time to that client, in seconds |
-| `aylo.replication.localClient` | client | `{ connected, client }`: whether the server gave this client its id, and the id (as `net.Owner` and `net.ClientConnected` carry it) |
+| `aylo.replication.localClient` | client | `{ connected, client, status, reason }`: whether the server gave this client its id, the id (as `net.Owner` and `net.ClientConnected` carry it), where the connection stands and why the last one ended, see [Connecting from a menu](networking.md#connecting-from-a-menu) |
+| `aylo.replication.connect` | client | `{ host, port }`, both optional: starts a new connection, leaving the current one; nothing in a standalone run |
+| `aylo.replication.disconnect` | client | `{}`: leaves the server politely; nothing in a standalone run |
 
 ### HTTP
 

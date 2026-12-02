@@ -30,6 +30,7 @@
 #include "aylo/network/io/Address.hpp"
 #include "aylo/replication/Export.hpp"
 #include "aylo/replication/ReplicationSettings.hpp"
+#include "aylo/replication/client/Interpolator.hpp"
 #include "aylo/replication/component/PlayerInput.hpp"
 #include "aylo/replication/input/InputLayout.hpp"
 #include "aylo/replication/input/InputMessage.hpp"
@@ -69,6 +70,8 @@ enum class ConnectionStatus : std::uint8_t {
 /// Nothing that comes from the network throws: a malformed message is dropped and counted. The writes to the world go
 /// through the Commands, applied after the phase. It is an ECS resource, named "net.ClientState", and keeps a pointer
 /// to the world it was made for, which must outlive it.
+// The fields are grouped by meaning, not by size.
+// NOLINTNEXTLINE(clang-analyzer-optin.performance.Padding)
 class AYLO_REPLICATION_API ClientState {
   public:
     static constexpr std::size_t kMaxPendingPackets = 256;  ///< The most custom packets kept between two receive().
@@ -112,6 +115,10 @@ class AYLO_REPLICATION_API ClientState {
     /// @return The tick of the last snapshot applied, 0 before any.
     [[nodiscard]] std::uint32_t lastAppliedTick() const noexcept;
 
+    /// @return The tick of the last snapshot applied whole (every part of a split one), 0 if none: what the inputs
+    /// confirm to the server, which sends what changed since it.
+    [[nodiscard]] std::uint32_t lastWholeTick() const noexcept;
+
     /// @return The last input of this client the server had applied when it wrote the last snapshot applied, 0 if
     /// none.
     [[nodiscard]] std::uint32_t lastProcessedInput() const noexcept;
@@ -153,6 +160,25 @@ class AYLO_REPLICATION_API ClientState {
     /// @throws network::exceptions::SocketException When the socket cannot be opened.
     void connect();
 
+    /// @brief Starts a new connection to @p server: leaves the current one politely, and drops what the last one left
+    /// (its replicated entities, recorded in @p commands, its manifest, snapshots, inputs, packets and states), so the
+    /// new one starts as a first connection does.
+    /// @throws network::exceptions::SocketException When the socket cannot be opened.
+    void reconnect(const network::io::Address& server, ecs::Commands& commands);
+
+    /// @brief Leaves the server politely, so that it tells the game at once (disconnectReason() is kGraceful). The
+    /// replicated entities stay until the next connection. Nothing while not connecting nor connected.
+    void disconnect();
+
+    /// @brief Whether the client plugin connects at start (the default), or waits for a script.
+    void setAutoConnect(bool autoConnect) noexcept;
+
+    /// @return Whether the client plugin connects at start.
+    [[nodiscard]] bool autoConnects() const noexcept;
+
+    /// @return The server this client connects to: the settings', or the last reconnect()'s.
+    [[nodiscard]] const network::io::Address& serverAddress() const noexcept;
+
     /// @brief Receives what arrived, and handles every event.
     /// @param inputs The client's input actions.
     /// @param commands Where the changes to the world are recorded.
@@ -171,6 +197,14 @@ class AYLO_REPLICATION_API ClientState {
     /// @param commands Where the changes to the world are recorded.
     /// @return Whether the snapshot was applied; a dropped one leaves the world and the state as they were.
     bool applySnapshot(std::span<const std::byte> message, ecs::Commands& commands);
+
+    /// @brief Moves the display of the interpolated components by a frame and records their blended values in the
+    /// commands (Interpolator): what the server moves glides between its snapshots. Nothing before the manifest.
+    /// @param seconds The frame's duration.
+    void interpolate(double seconds, ecs::Commands& commands);
+
+    /// @return The interpolation of the components that ask for it.
+    [[nodiscard]] const Interpolator& interpolator() const noexcept;
 
     /// @brief Numbers the stored input and writes the kInput message: it and the two before, oldest first, and the
     /// tick of the last snapshot applied. Each call uses the next sequence (from 1).
@@ -228,6 +262,9 @@ class AYLO_REPLICATION_API ClientState {
     void removeComponents(const snapshot::Snapshot& decoded, const manifest::Manifest& manifest,
                           ecs::Commands& commands);
 
+    /// @brief Forgets the interpolated values of every component of the entity @p networkId.
+    void forgetInterpolated(std::uint32_t networkId);
+
     /// @brief Records the despawn of the entities the snapshot lists, and forgets them.
     void despawnEntities(const snapshot::Snapshot& decoded, ecs::Commands& commands);
 
@@ -270,6 +307,10 @@ class AYLO_REPLICATION_API ClientState {
     std::unordered_set<std::uint64_t>
         _pending;                          ///< Components (NetworkId, ComponentId) commands not flushed yet touch.
     std::uint32_t _lastAppliedTick{0};     ///< The tick of the last snapshot applied.
+    std::uint32_t _lastWholeTick{0};       ///< The tick of the last snapshot applied whole: every part of it.
+    std::uint32_t _applyingTick{0};        ///< While a snapshot is applied: its tick.
+    std::uint32_t _heldSince{0};           ///< While a snapshot is applied: the last tick applied whole before it.
+    Interpolator _interpolator;            ///< The values of the interpolated components.
     std::uint32_t _lastProcessedInput{0};  ///< From the last snapshot applied.
     std::uint32_t _partTick{0};            ///< The tick of the parts being put together.
     std::uint8_t _partCount{0};            ///< How many parts that tick has.
@@ -284,6 +325,7 @@ class AYLO_REPLICATION_API ClientState {
     std::vector<network::Bytes> _packets;           ///< Custom packets waiting for takePackets().
     std::vector<state::StateMessage> _states;       ///< State values waiting for takeStates().
     bool _serverReady{false};                       ///< The server answered after our `Ready`.
+    bool _autoConnect{true};                        ///< Whether the plugin connects at start.
     std::size_t _dropped{0};                        ///< Messages that could not be used.
     std::size_t _stale{0};                          ///< Snapshots that were not applied.
 };

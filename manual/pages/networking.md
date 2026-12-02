@@ -9,7 +9,9 @@ messages: you decide **which side owns what**, and the engine replicates the res
 - **Clients draw and send inputs.** A client's only way to affect the game is its input actions; the server reads them
   and decides.
 - **Replication copies data from the server to the clients.** A component declared with `replication = "everyChange"`
-  or `"spawnOnly"` (see [Components](components.md)) appears on the clients, with its entity, and is updated.
+  or `"spawnOnly"` (see [Components](components.md)) appears on the clients, with its entity, and is updated. The
+  server sends each client only what changed since the last update that client received, so a component that does not
+  change costs nothing after its first send.
 - **A state the server owns is followed by the clients.** A [state machine](states.md#states-the-server-owns) declared
   with `replicate = true` (the phase of a match) is changed by the server only, and every client goes through the same
   changes.
@@ -60,7 +62,7 @@ engine.ecs.system("game.SpawnPlayers", {
 `net.ClientDisconnected` has the same `client` field. `net.Owner { client }` ties an entity to a client and is
 replicated, so a client can find its own entities; `net.PlayerInput` receives that client's inputs on the server. A
 client learns its own id with `engine.net.localClient(ctx)` (the call `aylo.replication.localClient`), which returns
-`{ connected, client }`.
+`{ connected, client, status, reason }` (see [Connecting from a menu](#connecting-from-a-menu)).
 
 ## Inputs
 
@@ -88,6 +90,45 @@ moment it sampled that input, in seconds, or `0` if it had no estimate yet. It i
 it from the action you care about (for example `fire`). It is **untrusted**: the client wrote it, and a cheating client
 can write anything. The server never rejects an input for it, but turns a value that is not a finite number `>= 0`
 into `0`. See [Security](#security).
+
+## Smooth motion
+
+The server sends its world many times a second, but not every frame: shown as it arrives, what the server moves jumps
+from one update to the next. Declare the component that moves with `interpolate = true` and the clients show it
+blended between the updates instead:
+
+```luau
+engine.ecs.component("game.Ship", {
+	fields = { position = "vec2", angle = "f32", player = "u32" },
+	replication = "everyChange",
+	interpolate = true,
+})
+```
+
+A client system that copies `game.Ship` into the `aylo.Transform2D` it draws (as the [quickstart](quickstart.md#step-4-move-the-ship)
+does) then draws a ship that glides. Nothing else changes in your scripts: the server writes `game.Ship` as before, and
+the client reads it as before.
+
+What the client sees:
+
+- **A little in the past.** Each client shows the world as it was two server updates ago, and at least 0.1 s ago:
+  with the default 60 updates a second, 0.1 s. That leaves an update to blend towards even when one is lost.
+- **Numbers and vectors blend**: the `f32`, `f64`, `vec2`, `vec3` and `vec4` fields. Every other field (`i32`, `bool`,
+  `entity`, `string`...) changes at once, when the display reaches the update that changed it.
+- **No guessing ahead.** When no newer update has come (the server went quiet, the link dropped), the value holds.
+- **The server's own world is not touched**: the server, a standalone run and the editor's standalone Play see the
+  values as written.
+
+Pitfalls:
+
+- `interpolate` needs a replicated component: `interpolate = true` with `replication = "none"` is the error
+  `an interpolated component must be replicated`. `interpolate = 1` is the error `'interpolate' must be true or false`.
+- **An angle that wraps** (from `3.1` to `-3.1`) blends the long way round, a turn the other way. Keep a replicated
+  angle continuous (let it grow past `math.pi`) and wrap it when you use it.
+- **A teleport glides** across the gap during one update. To jump, despawn the entity and spawn a new one, or keep
+  the teleport out of the interpolated component.
+- **The player's own entity is in the past too**: its moves show about 0.1 s after the key, plus the round trip. Leave
+  out `interpolate` on what the player drives until prediction exists (see [Not available yet](#not-available-yet)).
 
 ## Server time and RTT
 
@@ -287,11 +328,80 @@ send it`); nothing is sent.
 Set `network.port` and `network.host` in `project.luau` from `engine.args` (see [Project settings](project-settings.md)).
 Bytes from the network never crash the server: a malformed message is dropped.
 
+## Connecting from a menu
+
+A client connects when it starts, to `network.host` and `network.port`. A game with a menu chooses when instead: set
+`engine.settings.network.autoConnect = false` on the client, and connect from a system when the player picks "Play
+online", or again after the server went away.
+
+```luau
+-- project.luau
+if engine.isClient then
+	engine.settings.network.autoConnect = false
+end
+```
+
+```luau
+engine.ecs.system("game.PlayOnline", {
+	phase = "Update",
+	side = "client",
+	events = { read = { "aylo.UiClicked" } },
+	calls = { "aylo.replication.connect", "aylo.replication.localClient" },
+	run = function(ctx)
+		for click in ctx.events.read("aylo.UiClicked") do
+			if click.action == "menu.playOnline" then
+				engine.net.connect(ctx) -- or engine.net.connect(ctx, { host = "192.168.1.20", port = 4242 })
+			end
+		end
+		local me = engine.net.localClient(ctx)
+		if me.status == "disconnected" then
+			print("not connected: " .. me.reason)
+		end
+	end,
+})
+```
+
+| Form | Call | What it does |
+|---|---|---|
+| `engine.net.connect(ctx, { host?, port? })` | `aylo.replication.connect` | starts a new connection; without `host` or `port`, the settings' (or the last connect's). The current connection is left, and what it left goes: its replicated entities, its snapshots, its packets |
+| `engine.net.disconnect(ctx)` | `aylo.replication.disconnect` | leaves the server politely: the server raises `net.ClientDisconnected` at once. The replicated entities stay until the next connect |
+| `engine.net.localClient(ctx)` | `aylo.replication.localClient` | `{ connected, client, status, reason }` |
+
+`status` is where the connection stands:
+
+| `status` | Meaning |
+|---|---|
+| `"idle"` | no connection yet (`autoConnect = false`, before the first connect) |
+| `"connecting"` | the handshake is under way |
+| `"connected"` | the server accepted this client; `connected` becomes `true` once it gave the id |
+| `"disconnected"` | the last connection ended or never came up: `reason` says why |
+
+`reason` is `""` while no connection ended, else one of: `"timeout"` (no answer: a wrong address, a closed port, a
+server that stopped), `"left"` (this client called `disconnect`, or the server closed the connection politely),
+`"kicked"`, `"serverShutdown"`, `"serverFull"`, `"versionMismatch"`, `"manifestMismatch"` (the server's game is not this
+one: other components or inputs), `"sessionExpired"`, `"protocolError"`, `"overflow"`.
+
+Pitfalls:
+
+- `engine.net.connect` with a host that does not resolve, or a port above 65535, is a script error naming the call:
+  `aylo.replication.connect: 'no.such.host' does not resolve to an address`. A host name is looked up while the frame
+  waits: prefer an address (`"192.168.1.20"`) when you have one.
+- These calls are for client systems. In a standalone run and the editor, there is no network: `localClient` is
+  `{ connected = true, client = 1, status = "connected", reason = "" }`, and `connect` and `disconnect` do nothing.
+
 ## Security
 
 Everything the server and a client send each other after they connect is **encrypted and authenticated**: no one
 between them can read your packets, the snapshots or the inputs, or change them on the way. You have nothing to do
 for that.
+
+The server also guards itself against a broken or hostile client, with nothing to set:
+
+- A client may send at most 500 datagrams a second (bursts of 100): the rest are dropped. One address may ask to
+  connect 10 times a second. A normal client stays far below both, whatever its frame rate.
+- A client that sends what it must not (a datagram that does not decode, an input it cannot have, a packet your schemas
+  refuse) more than 20 times in 10 seconds is disconnected: the server sees `net.ClientDisconnected`, and the client's
+  `engine.net.localClient(ctx).reason` is `"protocolError"` (see [Connecting from a menu](#connecting-from-a-menu)).
 
 What you can add is **the server's identity**, so that a client talks to your server only and not to a machine that
 poses as it. The server proves an identity, a key pair it keeps in a file; a client that knows its public key refuses
@@ -340,7 +450,8 @@ sides. A networked game runs there **unchanged**; the engine plays the server wi
 
 - You are **client 1**. `net.ClientConnected { client = 1 }` is raised once when the game starts, so your server
   system spawns the player's entity as it does for a real client, with `net.Owner { client = 1 }`.
-- `aylo.replication.localClient` returns `{ connected = true, client = 1 }` at once.
+- `aylo.replication.localClient` returns `{ connected = true, client = 1, status = "connected", reason = "" }` at once;
+  `aylo.replication.connect` and `aylo.replication.disconnect` do nothing.
 - `aylo.net.serverTime` returns the game's own clock and `aylo.net.rtt` is `0`, see
   [Server time and RTT](#server-time-and-rtt).
 - Your keyboard and gamepad are the input of the entity client 1 owns: `aylo.replication.readInput` gives the same
@@ -360,15 +471,8 @@ sides. A networked game runs there **unchanged**; the engine plays the server wi
 
 ## Not available yet
 
-- **Smoothing of remote entities.** A client shows each replicated value as the last snapshot gave it: what the server
-  moves jumps from one snapshot to the next. `aylo.TransformInterpolation` smooths only the fixed ticks of this
-  machine (see [Smooth movement](systems.md#smooth-movement)).
 - **Prediction.** A client does not predict for you: the player's own ship moves when the server's snapshot comes
   back. You can predict your own movement on the client with the physics' move-and-slide calls, which give the same
   result on both sides (see [Physics](physics.md)), but no helper corrects it from the server yet.
-- **Connecting from a script.** A client connects once, when it starts, to `network.host` and `network.port`. A menu
-  cannot choose when to connect, connect again after the server went away, or read why it is not connected.
-- **Whole snapshots.** The server sends the whole replicated world every snapshot, not what changed: keep replicated
-  components small, and few.
 - A player name sent at connection. Until then, send a name in a packet of your own (the Haxball example's
   `game.Join`).

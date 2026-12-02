@@ -31,6 +31,7 @@
 #include "aylo/network/io/Address.hpp"
 #include "aylo/replication/MessageType.hpp"
 #include "aylo/replication/ReplicationSettings.hpp"
+#include "aylo/replication/client/ClientCalls.hpp"
 #include "aylo/replication/client/ClientState.hpp"
 #include "aylo/replication/component/NetworkId.hpp"
 #include "aylo/replication/component/Owner.hpp"
@@ -70,6 +71,12 @@ struct Named {
 };
 AYLO_ECS_COMPONENT(Named, "test.client.Named", name, level);
 
+/// @brief A component the client shows blended between snapshots.
+struct Glide {
+    float x{0.F};
+};
+AYLO_ECS_COMPONENT(Glide, "test.client.Glide", x);
+
 constexpr ReplicationSettings kServerSettings{.tickRate = 30, .snapshotRate = 15, .reconnectionGraceSeconds = 7};
 
 /// @brief Registers the components both sides of the tests have.
@@ -89,6 +96,8 @@ void registerComponents(World& world, const bool withFollow = true) {
         static_cast<void>(components.registerType<Follow>(
             {.presence = Presence::kBoth, .replication = ReplicationMode::kEveryChange}));
     }
+    static_cast<void>(components.registerType<Glide>(
+        {.presence = Presence::kBoth, .replication = ReplicationMode::kEveryChange, .interpolated = true}));
 }
 
 /// @return The layout both sides share.
@@ -767,4 +776,77 @@ TEST_F(ClientStateTest, SnapshotsAppliedInOneFrameEndWithTheLastValue) {
     _commands.flush();
     ASSERT_NE(positionOf(entity), nullptr);
     EXPECT_FLOAT_EQ(positionOf(entity)->x, 1.F);
+}
+
+TEST_F(ClientStateTest, OnlyASnapshotAppliedWholeIsTheBaseOfDeltas) {
+    accept();
+    EXPECT_EQ(_state.lastWholeTick(), 0U);
+    ASSERT_TRUE(apply({.tick = 1, .spawns = {{.networkId = 1, .components = {position(1.F, 1.F)}}}}));
+    EXPECT_EQ(_state.lastWholeTick(), 1U);
+
+    ASSERT_TRUE(apply(partOf(2, 0, 2, {{.networkId = 1, .components = {position(3.F, 3.F)}}})));
+    EXPECT_EQ(_state.lastAppliedTick(), 2U);
+    EXPECT_EQ(_state.lastWholeTick(), 1U);  // part 1 of tick 2 is missing: the server must not count on tick 2
+    ASSERT_TRUE(apply(partOf(2, 1, 2, {{.networkId = 2, .components = {position(4.F, 4.F)}}})));
+    EXPECT_EQ(_state.lastWholeTick(), 2U);
+}
+
+TEST_F(ClientStateTest, AnInterpolatedComponentGlidesBetweenSnapshots) {
+    // 30 ticks and 15 snapshots a second: the display runs max(2 x 2, 30 x 0.1) = 4 ticks behind.
+    accept();
+    const auto glide = [this](const float x) {
+        network::Bytes bytes(sizeof(float));
+        network::bytes::ByteWriter writer{bytes};
+        writer.writeF32(x);
+        return snapshot::ComponentValue{.shortId = shortId(_world.getComponents().find("test.client.Glide").value()),
+                                        .bytes = std::move(bytes)};
+    };
+    const auto shownX = [this] { return _world.getComponents().get<Glide>(_state.find(1))->x; };
+
+    ASSERT_TRUE(apply({.tick = 60, .spawns = {{.networkId = 1, .components = {glide(0.F)}}}}));
+    EXPECT_FLOAT_EQ(shownX(), 0.F);  // a new component is there at once
+    ASSERT_TRUE(apply({.tick = 64, .updates = {{.networkId = 1, .components = {glide(8.F)}}}}));
+    EXPECT_FLOAT_EQ(shownX(), 0.F);  // a later value waits for the display
+
+    _state.interpolate(0.0, _commands);  // the display starts at 64 - 4 = 60
+    _commands.flush();
+    EXPECT_FLOAT_EQ(shownX(), 0.F);
+    ASSERT_TRUE(apply({.tick = 66, .updates = {{.networkId = 1, .components = {glide(8.F)}}}}));
+    _state.interpolate(2.0 / 30.0, _commands);  // two ticks later: 62, halfway from 60 to 64
+    _commands.flush();
+    EXPECT_FLOAT_EQ(shownX(), 4.F);
+    EXPECT_EQ(_state.interpolator().keys().size(), 1U);
+
+    ASSERT_TRUE(apply({.tick = 68, .despawns = {1}}));
+    EXPECT_TRUE(_state.interpolator().keys().empty());
+}
+
+TEST_F(ClientStateTest, NamesWhereTheConnectionStandsForScripts) {
+    using aylo::replication::client::reasonOf;
+    using aylo::replication::client::statusName;
+    EXPECT_EQ(statusName(_state.connectionStatus()), "idle");
+    EXPECT_EQ(reasonOf(_state), "");
+
+    _state.handle(network::client::ConnectFailed{}, _layout, _commands);  // no answer in time
+    EXPECT_EQ(statusName(_state.connectionStatus()), "disconnected");
+    EXPECT_EQ(reasonOf(_state), "timeout");
+    _state.handle(network::client::ConnectFailed{.reason = network::RejectReason::kServerFull}, _layout, _commands);
+    EXPECT_EQ(reasonOf(_state), "serverFull");
+
+    _state.handle(network::client::ConnectionAccepted{.client = 3}, _layout, _commands);
+    EXPECT_EQ(statusName(_state.connectionStatus()), "connected");
+    _state.handle(network::client::Disconnected{.reason = network::DisconnectReason::kKicked}, _layout, _commands);
+    EXPECT_EQ(statusName(_state.connectionStatus()), "disconnected");
+    EXPECT_EQ(reasonOf(_state), "kicked");
+}
+
+TEST_F(ClientStateTest, AManifestMismatchIsTheReason) {
+    World other;
+    registerComponents(other, false);
+    InputLayout layout = makeLayout();
+    layout.freeze();
+    for (network::Bytes& message : Manifest::build(other, layout).encode(kServerSettings)) {
+        _state.handle(serverMessage(std::move(message)), _layout, _commands);
+    }
+    EXPECT_EQ(aylo::replication::client::reasonOf(_state), "manifestMismatch");
 }

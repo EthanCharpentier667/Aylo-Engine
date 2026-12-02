@@ -18,9 +18,9 @@ It is made for every kind of game, not one genre, in 2D and in 3D.
 - **Luau scripting** with hot reload: components, systems, Behaviours (scripts on entities), inputs and network
   packets are declared in scripts, with generated types for luau-lsp.
 - **Networking**: an authoritative server and a binary protocol over UDP with its own reliability layer, encrypted
-  and authenticated, sending snapshots of the replicated world and the players' inputs
-  ([protocol](docs/network/protocol.md)). Not there yet: delta snapshots, interpolation of remote entities, and a
-  prediction framework (a game predicts its own movement with the move-and-slide calls).
+  and authenticated: the server sends each client what changed since its last update, the clients send their inputs,
+  and what moves glides between updates ([protocol](docs/network/protocol.md)). Not there yet: a prediction framework
+  (a game predicts its own movement with the move-and-slide calls).
 - **Vulkan renderer**: sprites, text, tilemaps, UI and GPU particles in 2D; models (glTF, FBX, OBJ), lights, shadows,
   physically based materials and image-based lighting in 3D; game shaders and screen effects. A raylib backend too.
 - **Jolt** physics in 2D and 3D; **miniaudio** sound, in 2D and 3D.

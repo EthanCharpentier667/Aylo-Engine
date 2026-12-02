@@ -24,7 +24,7 @@ forms.describe("engine.assetId", "(path: string) -> AssetId")
 forms.describe("engine.hasCall", "(name: string) -> boolean")
 forms.describe(
 	"engine.ecs.component",
-	"(name: string, spec: { fields: { [string]: string }, defaults: Fields?, replication: string?, presence: string? }) -> ()"
+	"(name: string, spec: { fields: { [string]: string }, defaults: Fields?, replication: string?, presence: string?, interpolate: boolean? }) -> ()"
 )
 forms.describe("engine.ecs.event", "(name: string, spec: { fields: { [string]: string } }) -> ()")
 forms.describe("engine.ecs.system", "(name: string, spec: SystemSpec) -> ()")
