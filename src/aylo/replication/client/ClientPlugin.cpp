@@ -75,8 +75,15 @@ void interpolate(ecs::ResMut<ClientState> state, ecs::Res<ecs::Time> time, ecs::
     state->interpolate(time->delta, commands);
 }
 
-/// @brief PostUpdate: sends the input of the frame.
-void sendInput(ecs::ResMut<ClientState> state, ecs::Res<input::InputLayout> inputs) { state->sendInput(*inputs); }
+/// @brief FixedUpdate: numbers the input of the tick and predicts the local player with it.
+void predict(ecs::ResMut<ClientState> state, ecs::Commands& commands) { state->predict(commands); }
+
+/// @brief PostUpdate: corrects the predicted player from a snapshot applied in a frame that ran no fixed tick (before
+/// the frame is drawn), then sends the last input numbered.
+void sendInput(ecs::ResMut<ClientState> state, ecs::Res<input::InputLayout> inputs) {
+    state->reconcile();
+    state->sendInput(*inputs);
+}
 }  // namespace
 
 ClientPlugin::ClientPlugin(const network::io::Address& server, const network::NetworkSettings& settings)
@@ -92,6 +99,11 @@ void ClientPlugin::build(ecs::App& app) {
     app.addPlugin(ReplicationPlugin{});
     ClientState state{_server, _settings, app.getWorld()};
     state.setAutoConnect(_autoConnect);
+    ecs::Schedules* schedules = &app.getSchedules();
+    state.setPredictor({
+        .enabled = [schedules] { return schedules->hasPredicted(); },
+        .step = [schedules] { schedules->runPredicted(); },
+    });
     app.insertResource(std::move(state));
     if (app.getSchedules().getRunMode() != ecs::RunMode::kServer) {  // a server adds it but never runs it
         app.getWorld().getResources().getMut<ecs::States>()->followServer();
@@ -102,6 +114,7 @@ void ClientPlugin::build(ecs::App& app) {
     app.addSystem(ecs::Phase::kPreUpdate, std::string{kInterpolateSystem}, &interpolate)
         .setSide(ecs::Side::kClient)
         .after(std::string{kReceiveSystem});
+    app.addSystem(ecs::Phase::kFixedUpdate, std::string{kPredictSystem}, &predict).setSide(ecs::Side::kClient);
     app.addSystem(ecs::Phase::kPostUpdate, std::string{kSendInputSystem}, &sendInput).setSide(ecs::Side::kClient);
 }
 }  // namespace aylo::replication::client

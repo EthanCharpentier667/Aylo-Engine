@@ -33,6 +33,9 @@
 
 namespace aylo::scripting::system {
 namespace {
+/// @brief The component a client gives its input to, on its own player: what a predicted system must query.
+constexpr std::string_view kPlayerInput = "net.PlayerInput";
+
 struct TermName {
     std::string_view name;
     ecs::TermKind kind;
@@ -283,6 +286,7 @@ struct Options {
     std::optional<StateDeclaration> state;
     std::optional<StateTrigger> trigger;
     std::optional<bool> whilePaused;
+    bool predicted{false};
 };
 
 /// @return The machine and value of a state option, `{ "game.Phase", "Playing" }`, or an error naming @p option.
@@ -411,6 +415,12 @@ struct Options {
             return invalid(system, "'whilePaused' must be true or false");
         }
         options.whilePaused = *runs;
+    } else if (option == "predict") {
+        const auto* predicted = value.tryAs<bool>();
+        if (predicted == nullptr) {
+            return invalid(system, "'predict' must be true or false");
+        }
+        options.predicted = *predicted;
     } else if (option == "run") {
         const auto* function = value.tryAs<luau::FunctionRef>();
         if (function == nullptr) {
@@ -422,9 +432,31 @@ struct Options {
             system,
             std::format(
                 "unknown option '{}' (expected 'phase', 'side', 'query', 'resources', "
-                "'components', 'events', 'calls', 'after', 'before', 'inState', 'onEnter', 'onExit', 'whilePaused' "
-                "or 'run')",
+                "'components', 'events', 'calls', 'after', 'before', 'inState', 'onEnter', 'onExit', 'whilePaused', "
+                "'predict' or 'run')",
                 option));
+    }
+    return {};
+}
+
+/// @brief Checks a system declared with `predict = true`: a server system of FixedUpdate, whose query visits only
+/// the entities a client gives an input to (on a client, its own player).
+[[nodiscard]] Result<void> checkPredicted(const std::string_view system, const Options& options) {
+    if (options.phase != ecs::Phase::kFixedUpdate) {
+        return invalid(system, "is predicted ('predict = true'): its 'phase' must be \"FixedUpdate\"");
+    }
+    if (options.side.value_or(ecs::Side::kServer) != ecs::Side::kServer) {
+        return invalid(system, "is predicted ('predict = true'): its 'side' must be \"server\" (a client runs it too)");
+    }
+    const bool readsInput =
+        std::ranges::any_of(options.terms.value_or(std::vector<TermDeclaration>{}), [](const TermDeclaration& term) {
+            return term.component == kPlayerInput && term.kind != ecs::TermKind::kWithout &&
+                   term.kind != ecs::TermKind::kOptionalRead && term.kind != ecs::TermKind::kOptionalWrite;
+        });
+    if (!readsInput) {
+        return invalid(system, std::format("is predicted ('predict = true'): its 'query' must ask for '{}', so that "
+                                           "a client runs it on its own player only",
+                                           kPlayerInput));
     }
     return {};
 }
@@ -455,6 +487,11 @@ Result<SystemDeclaration> readSystemDeclaration(std::string name, const luau::Ta
     if (!options.run) {
         return invalid(name, "needs a 'run' function");
     }
+    if (options.predicted) {
+        if (auto checked = checkPredicted(name, options); !checked) {
+            return tl::unexpected{std::move(checked.error())};
+        }
+    }
     return SystemDeclaration{
         .name = std::move(name),
         .phase = *options.phase,
@@ -470,6 +507,7 @@ Result<SystemDeclaration> readSystemDeclaration(std::string name, const luau::Ta
         .state = std::move(options.state),
         .trigger = options.trigger.value_or(StateTrigger::kInState),
         .whilePaused = options.whilePaused.value_or(true),
+        .predicted = options.predicted,
     };
 }
 }  // namespace aylo::scripting::system

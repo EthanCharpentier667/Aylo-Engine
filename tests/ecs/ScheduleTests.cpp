@@ -266,6 +266,55 @@ TEST(Schedule, RunsOnlyTheSystemsOfItsMode) {
     }
 }
 
+TEST(Schedule, ClientsRunAPredictedSystemOnlyWhenAsked) {
+    for (const RunMode mode : {RunMode::kServer, RunMode::kClient, RunMode::kStandalone}) {
+        World world;
+        world.getResources().insert(ServerRuns{.count = 0});
+        world.getResources().insert(ClientRuns{.count = 0});
+        Schedule schedule{world, mode, Phase::kFixedUpdate};
+        schedule.addSystem("move", &countServer).predicted(true);
+        schedule.addSystem("other", &countClient).setSide(Side::kBoth);
+        EXPECT_TRUE(schedule.hasPredicted());
+        schedule.run();
+        // The server and a standalone world run it as any server system; a client leaves it out.
+        EXPECT_EQ(world.getResources().get<ServerRuns>()->count, mode == RunMode::kClient ? 0 : 1);
+        schedule.runPredicted();
+        schedule.runPredicted();
+        // Only a client runs it on demand, and only it: the rest of the schedule does not run again.
+        EXPECT_EQ(world.getResources().get<ServerRuns>()->count, mode == RunMode::kClient ? 2 : 1);
+        EXPECT_EQ(world.getResources().get<ClientRuns>()->count, 1);
+    }
+}
+
+TEST(Schedule, RunsAPredictedSystemOnlyUnderItsCondition) {
+    World world;
+    world.getResources().insert(ServerRuns{.count = 0});
+    Schedule schedule{world, RunMode::kClient, Phase::kFixedUpdate};
+    bool allowed = false;
+    schedule.addSystem("move", &countServer).predicted(true).runIf([&allowed](const World&) { return allowed; });
+    schedule.runPredicted();
+    EXPECT_EQ(world.getResources().get<ServerRuns>()->count, 0);
+    allowed = true;
+    schedule.runPredicted();
+    EXPECT_EQ(world.getResources().get<ServerRuns>()->count, 1);
+}
+
+TEST(Schedule, RefusesAPredictedSystemThatIsNotAServerSystemOfFixedUpdate) {
+    World world;
+    Schedule update{world, RunMode::kClient, Phase::kUpdate};
+    update.addSystem("move", &noop).predicted(true);
+    expectBuildError(update, {"'move'", "predicted", "FixedUpdate"});
+
+    Schedule fixed{world, RunMode::kClient, Phase::kFixedUpdate};
+    fixed.addSystem("move", &noop).predicted(true).setSide(Side::kBoth);
+    expectBuildError(fixed, {"'move'", "predicted", "not a server system"});
+
+    Schedule plain{world, RunMode::kClient, Phase::kFixedUpdate};
+    plain.addSystem("move", &noop);
+    EXPECT_FALSE(plain.hasPredicted());
+    EXPECT_NO_THROW(plain.runPredicted());
+}
+
 TEST(Schedule, AppliesCommandsAfterItsSystems) {
     World world;
     world.getResources().insert(SeenInPhase{.count = 0});

@@ -355,7 +355,7 @@ ctx.commands:spawn({
 The call fails with `aylo.physics.moveAndSlide3D: entity <n> has no Collider3D` for an entity without one, and when
 `skin` or `stepHeight` is negative or `maxSlope` is not from `0` to below `90`. Like everything physics does, it gives
 the same result on the server and on a client that predicts its player from the same bodies (see
-[Networking](networking.md)).
+[Prediction](networking.md#prediction)).
 
 ## The debug view
 

@@ -72,5 +72,7 @@ struct SystemDeclaration {
     std::optional<StateDeclaration> state;         ///< The machine and value of its state condition, if any.
     StateTrigger trigger{StateTrigger::kInState};  ///< What `state` means; StateTransition for onEnter and onExit.
     bool whilePaused{true};  ///< Whether it runs in a paused frame (`whilePaused`, ecs::System::setRunsWhilePaused()).
+    bool predicted{
+        false};  ///< Whether a client runs it on its own player too (`predict`, ecs::System::setPredicted()).
 };
 }  // namespace aylo::scripting::system

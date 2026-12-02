@@ -84,7 +84,7 @@ class AYLO_REPLICATION_API ClientState {
     /// @param server The address of the server.
     /// @param settings The transport settings.
     /// @param world The client's world, once every plugin registered its types; it must outlive the state.
-    ClientState(const network::io::Address& server, const network::NetworkSettings& settings, const ecs::World& world);
+    ClientState(const network::io::Address& server, const network::NetworkSettings& settings, ecs::World& world);
     ~ClientState();
     ClientState(const ClientState& other) = delete;
     ClientState& operator=(const ClientState& other) = delete;
@@ -139,6 +139,45 @@ class AYLO_REPLICATION_API ClientState {
 
     /// @return The smoothed round trip to the server, in seconds, 0 until the first answer.
     [[nodiscard]] double rtt() const noexcept;
+
+    /// @brief How many inputs prediction keeps unconfirmed: about one second at 60 ticks a second. When the ring is
+    /// full, prediction stops until the next snapshot (design 7.6, "Ring overflow").
+    static constexpr std::size_t kMaxUnconfirmedInputs = 64;
+
+    /// @brief What runs the predicted systems of the game once: the client plugin gives Schedules::hasPredicted() and
+    /// Schedules::runPredicted(); a test gives its own step.
+    struct Predictor {
+        std::function<bool()> enabled;  ///< Whether the game has predicted systems.
+        std::function<void()> step;     ///< Runs them once, on the entities with a PlayerInput.
+    };
+
+    /// @brief Sets what runs the predicted systems; without one (the default), nothing is predicted.
+    void setPredictor(Predictor predictor);
+
+    /// @brief FixedUpdate: reconcile(), then numbers the input of the tick (sampleInput()) and, when the game has
+    /// predicted systems and the local player is known, writes it in the player's PlayerInput and runs them on it.
+    /// @param commands Where a PlayerInput is added to the local player that has none (it is predicted from the next
+    /// tick).
+    void predict(ecs::Commands& commands);
+
+    /// @brief After a snapshot was applied (its commands flushed): drops the inputs it confirms, restores the local
+    /// player to the server's last values and replays the inputs left. Nothing when no snapshot came since the last
+    /// call, or nothing is predicted.
+    void reconcile();
+
+    /// @brief Numbers the input stored by setInput() for this tick and keeps it for the next input message (with the
+    /// two before). Nothing until the manifest is accepted.
+    /// @return The input numbered, or nothing.
+    std::optional<input::InputSample> sampleInput();
+
+    /// @return How many predicted inputs the server has not confirmed yet.
+    [[nodiscard]] std::size_t unconfirmedCount() const noexcept;
+
+    /// @return Whether prediction stopped because the ring was full; the next snapshot applied resumes it.
+    [[nodiscard]] bool isPredictionSuspended() const noexcept;
+
+    /// @return How many times reconcile() found the replayed player away from where prediction had put it.
+    [[nodiscard]] std::size_t correctionCount() const noexcept;
 
     /// @brief Stores the input of the game for the frame; ignored until the manifest is accepted.
     /// @param input The input the game read from the player. Its buttons and axes are sent.
@@ -206,10 +245,12 @@ class AYLO_REPLICATION_API ClientState {
     /// @return The interpolation of the components that ask for it.
     [[nodiscard]] const Interpolator& interpolator() const noexcept;
 
-    /// @brief Numbers the stored input and writes the kInput message: it and the two before, oldest first, and the
-    /// tick of the last snapshot applied. Each call uses the next sequence (from 1).
+    /// @brief Writes the kInput message: the last input numbered by sampleInput() and the two before, oldest first,
+    /// and the tick of the last snapshot applied whole. A message is written once per input numbered: the server
+    /// applies one input a tick.
     /// @param inputs The client's input actions.
-    /// @return The bytes, or nothing until the manifest is accepted.
+    /// @return The bytes, or nothing when no input was numbered since the last message, or until the manifest is
+    /// accepted.
     [[nodiscard]] std::optional<network::Bytes> nextInputMessage(const input::InputLayout& inputs);
 
     /// @brief Sends nextInputMessage() unreliably and flushes. Does nothing when there is none or when not connected.
@@ -262,8 +303,31 @@ class AYLO_REPLICATION_API ClientState {
     void removeComponents(const snapshot::Snapshot& decoded, const manifest::Manifest& manifest,
                           ecs::Commands& commands);
 
-    /// @brief Forgets the interpolated values of every component of the entity @p networkId.
-    void forgetInterpolated(std::uint32_t networkId);
+    /// @brief Forgets the interpolated values and the server's values kept for prediction of every component of the
+    /// entity @p networkId.
+    void forgetValues(std::uint32_t networkId);
+
+    /// @return The NetworkId of localPlayer().
+    [[nodiscard]] std::optional<std::uint32_t> localPlayerId() const;
+
+    /// @return Whether a snapshot's values for @p entity belong to this client's player: their Owner, or the
+    /// entity's when they have none, names this client.
+    [[nodiscard]] bool isOwned(ecs::Entity entity, const std::vector<snapshot::ComponentValue>& values,
+                               const manifest::Manifest& manifest) const;
+
+    /// @return Whether the game predicts: a predictor is set and the game has predicted systems.
+    [[nodiscard]] bool predicts() const;
+
+    /// @return The current values in @p entity of the components kept for the entity @p networkId.
+    [[nodiscard]] std::unordered_map<std::uint64_t, std::vector<std::byte>> capture(std::uint32_t networkId,
+                                                                                    ecs::Entity entity) const;
+
+    /// @brief Writes the server's last values of the entity @p networkId into @p entity, where they differ.
+    /// @return Whether any value differed.
+    bool restore(std::uint32_t networkId, ecs::Entity entity);
+
+    /// @brief Writes @p input in the PlayerInput of @p entity, with @p previousButtons, and runs the predicted systems.
+    void step(ecs::Entity entity, const input::InputSample& input, std::uint32_t previousButtons);
 
     /// @brief Records the despawn of the entities the snapshot lists, and forgets them.
     void despawnEntities(const snapshot::Snapshot& decoded, ecs::Commands& commands);
@@ -283,7 +347,7 @@ class AYLO_REPLICATION_API ClientState {
 
     network::io::Address _server;        ///< The server's address.
     network::NetworkSettings _settings;  ///< The transport settings.
-    const ecs::World* _world;            ///< The world replicated into.
+    ecs::World* _world;                  ///< The world replicated into.
     /// @return The local clock, in seconds since the first call.
     [[nodiscard]] double localSeconds();
 
@@ -319,15 +383,27 @@ class AYLO_REPLICATION_API ClientState {
     std::uint32_t _nextInputSequence{1};            ///< The sequence of the next input sent.
     std::optional<component::PlayerInput> _input;   ///< The game's input for the frame.
     std::deque<input::InputSample> _recentInputs;   ///< The last three, oldest first.
-    timesync::ClockEstimator _clock;                ///< The server clock, from the pings.
-    std::optional<network::TimePoint> _epoch;       ///< The zero of the local clock, set on first use.
-    std::optional<double> _lastPing;                ///< The local clock when the last ping was sent.
-    std::vector<network::Bytes> _packets;           ///< Custom packets waiting for takePackets().
-    std::vector<state::StateMessage> _states;       ///< State values waiting for takeStates().
-    bool _serverReady{false};                       ///< The server answered after our `Ready`.
-    bool _autoConnect{true};                        ///< Whether the plugin connects at start.
-    std::size_t _dropped{0};                        ///< Messages that could not be used.
-    std::size_t _stale{0};                          ///< Snapshots that were not applied.
+    bool _inputSampled{false};                      ///< An input was numbered since the last message.
+    Predictor _predictor;                           ///< Runs the predicted systems; empty: nothing is predicted.
+    std::deque<input::InputSample> _unconfirmed;    ///< Predicted inputs the server has not confirmed, oldest first.
+    std::uint32_t _confirmedButtons{0};             ///< The buttons of the last input confirmed.
+    bool _suspended{false};                         ///< Prediction stopped: the ring was full.
+    bool _reconcilePending{false};                  ///< A snapshot was applied since the last reconcile().
+    std::size_t _corrections{0};                    ///< See correctionCount().
+    /// @brief The server's last value of each plain-data component of this client's player, by (NetworkId,
+    /// ComponentId): what prediction restores before it replays, since a delta leaves out what did not change.
+    std::unordered_map<std::uint64_t, std::vector<std::byte>> _authority;
+    std::unordered_map<std::uint64_t, std::vector<std::byte>>
+        _shown;                                ///< The player's values after the last prediction.
+    timesync::ClockEstimator _clock;           ///< The server clock, from the pings.
+    std::optional<network::TimePoint> _epoch;  ///< The zero of the local clock, set on first use.
+    std::optional<double> _lastPing;           ///< The local clock when the last ping was sent.
+    std::vector<network::Bytes> _packets;      ///< Custom packets waiting for takePackets().
+    std::vector<state::StateMessage> _states;  ///< State values waiting for takeStates().
+    bool _serverReady{false};                  ///< The server answered after our `Ready`.
+    bool _autoConnect{true};                   ///< Whether the plugin connects at start.
+    std::size_t _dropped{0};                   ///< Messages that could not be used.
+    std::size_t _stale{0};                     ///< Snapshots that were not applied.
 };
 
 AYLO_ECS_RESOURCE(ClientState, "net.ClientState");

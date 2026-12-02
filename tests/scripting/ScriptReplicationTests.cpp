@@ -403,3 +403,55 @@ engine.ecs.system("game.JudgeFire", {
     EXPECT_LE(sent, now + 0.005);  // the client's estimate may run up to its error ahead
     EXPECT_NEAR(sent, now, 0.2);   // read a frame or two before the server judged it
 }
+
+TEST(ScriptReplication, AClientPredictsItsPlayerWithTheSystemOfTheServer) {
+    // Both sides load it: the server runs it for every player, a client runs it again on its own, ahead of the server.
+    constexpr std::string_view kCharge = R"(
+engine.ecs.component("game.Shield", { fields = { hp = "u32" }, replication = "everyChange" })
+engine.ecs.system("game.Charge", {
+    phase = "FixedUpdate", side = "server", predict = true, after = { "net.applyInputs" },
+    query = { write = { "game.Shield" }, with = { "net.PlayerInput" } },
+    calls = { "aylo.replication.readInput" },
+    run = function(ctx)
+        for entity, shield in ctx.query do
+            if ctx.call("aylo.replication.readInput", { entity = entity, action = "fire" }).held then
+                shield.hp += 1
+            end
+        end
+    end,
+})
+)";
+    const ScriptsDirectory serverScripts{"aylo-script-predict-server", kCharge};
+    const ScriptsDirectory clientScripts{"aylo-script-predict-client", kCharge};
+    Pair pair{Game{RunMode::kServer, serverScripts.path()}, Game{RunMode::kClient, clientScripts.path()}};
+    ASSERT_TRUE(runUntil(pair.server, pair.client, [&] { return pair.clientState().clientId().has_value(); }));
+    auto& serverWorld = pair.server.app->getWorld();
+    const Entity ship = serverWorld.spawn(aylo::replication::component::Owner{.client = *pair.clientState().clientId()},
+                                          aylo::replication::component::PlayerInput{});
+    ASSERT_TRUE(serverWorld.getComponents().add(ship, pair.server.shield.id, pair.server.shield.defaults));
+    // The client finds its ship and gives it an input to predict with.
+    ASSERT_TRUE(runUntil(pair.server, pair.client, [&] {
+        const auto mine = pair.clientState().localPlayer();
+        return mine &&
+               pair.client.app->getWorld().getComponents().has<aylo::replication::component::PlayerInput>(*mine);
+    }));
+    const Entity mine = *pair.clientState().localPlayer();
+
+    // The server waits: only the client runs, holding fire. Its ship charges at once.
+    pair.clientState().setInput(aylo::replication::component::PlayerInput{.buttons = 1});
+    for (int frame = 0; frame < 5; ++frame) {
+        pair.client.app->runFrame();
+    }
+    EXPECT_GE(pair.client.read<std::uint32_t>(mine, "hp"), 5U);
+    EXPECT_EQ(pair.server.read<std::uint32_t>(ship, "hp"), 0U);
+
+    // Both run, fire released: the client ends where the server put the ship, whatever inputs the server kept.
+    pair.clientState().setInput(aylo::replication::component::PlayerInput{});
+    for (int frame = 0; frame < 40; ++frame) {
+        pair.server.app->runFrame();
+        pair.client.app->runFrame();
+        std::this_thread::sleep_for(1ms);
+    }
+    EXPECT_GT(pair.server.read<std::uint32_t>(ship, "hp"), 0U);
+    EXPECT_EQ(pair.client.read<std::uint32_t>(mine, "hp"), pair.server.read<std::uint32_t>(ship, "hp"));
+}

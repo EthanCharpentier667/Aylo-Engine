@@ -28,11 +28,15 @@ namespace aylo::replication::client {
 /// |-------------|-----------------|---------------------------------------------------------------------------|
 /// | Startup     | `net.connect`   | opens the socket and starts connecting                                    |
 /// | PreUpdate   | `net.receive`   | polls the transport; checks the manifest; applies the snapshots           |
-/// | PostUpdate  | `net.sendInput` | numbers the input the game gave and sends it with the two before          |
+/// | PreUpdate   | `net.interpolate` | blends the interpolated components between the snapshots                |
+/// | FixedUpdate | `net.applyInputs` | numbers the input of the tick; predicts the local player with it        |
+/// | PostUpdate  | `net.sendInput` | corrects the predicted player if a snapshot came in a frame with no tick; |
+/// |             |                 | sends the last input numbered with the two before                         |
 ///
 /// The entities of a snapshot are created by commands, so they exist from the phase after PreUpdate. The game reads
 /// the player's input and calls ClientState::setInput() in a system that runs
-/// `.before(ClientPlugin::kSendInputSystem)`. Add the plugin after the ones that register replicated components.
+/// `.before(ClientPlugin::kSendInputSystem)`: the next fixed tick numbers it, so the client sends one input a tick,
+/// as the server applies one a tick. Add the plugin after the ones that register replicated components.
 /// @code
 /// app.addPlugin(GamePlugin{});
 /// app.addPlugin(aylo::replication::client::ClientPlugin{server, aylo::network::NetworkSettings{}});
@@ -46,6 +50,10 @@ class AYLO_REPLICATION_API ClientPlugin : public ecs::Plugin {
     static constexpr std::string_view kReceiveSystem = "net.receive";     ///< PreUpdate: receives.
     /// PreUpdate, after kReceiveSystem: writes the blended values of the interpolated components.
     static constexpr std::string_view kInterpolateSystem = "net.interpolate";
+    /// FixedUpdate: numbers the input of the tick, gives it to the local player and runs the predicted systems on it.
+    /// The name of the server's system that applies the inputs, so that a script loaded on both sides orders its
+    /// predicted system `after = { "net.applyInputs" }` everywhere.
+    static constexpr std::string_view kPredictSystem = "net.applyInputs";
     static constexpr std::string_view kSendInputSystem =
         "net.sendInput";  ///< PostUpdate: the game's input runs before.
 
