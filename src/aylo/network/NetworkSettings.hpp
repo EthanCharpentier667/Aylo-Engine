@@ -44,6 +44,21 @@ struct NetworkSettings {
     /// @brief Client: the public key of the identity the server must prove. None: any server is accepted; the traffic
     /// is still encrypted, but a machine on the path could pose as the server.
     std::optional<crypto::Key> trustedServerKey;
+    /// @brief Server: the datagrams a session may send each second, on average; the rest are dropped. A client sends
+    /// one a frame, so this stays above any frame rate.
+    double datagramsPerSecond{500.0};
+    /// @brief Server: the datagrams a session may send at once above that rate.
+    double datagramBurst{100.0};
+    /// @brief Server: the connection requests one IP address may send each second; the rest are dropped.
+    double connectRequestsPerSecond{10.0};
+    /// @brief Server: the most IP addresses whose connection requests are counted at once.
+    std::size_t maxTrackedAddresses{1024};
+    /// @brief Server: the protocol errors (a malformed datagram or message, a message of the wrong type, an input or a
+    /// packet that cannot be read) a session may make within errorWindow before it is disconnected with
+    /// DisconnectReason::kProtocolError.
+    std::size_t maxErrors{20};
+    /// @brief Server: the window of maxErrors.
+    std::chrono::milliseconds errorWindow{10000};
 };
 
 }  // namespace aylo::network
