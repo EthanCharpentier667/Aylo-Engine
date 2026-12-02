@@ -795,3 +795,205 @@ TEST_F(ServerStateTest, LeavesOutAValueTooBigForItsLength) {
     EXPECT_EQ(std::ranges::find(decoded.spawns[0].components, *shortId, &snapshot::ComponentValue::shortId),
               decoded.spawns[0].components.end());
 }
+
+namespace {
+/// @brief Deltas: a client that confirmed a snapshot gets what changed since it.
+class ServerDeltaTest : public ServerStateTest {
+  protected:
+    /// @brief The client says it applied the snapshot of @p tick whole.
+    void confirm(const network::ClientId client, const std::uint32_t tick) {
+        sendInput(client, {makeSample(++_sequence, 0)}, tick);
+    }
+
+    /// @brief Moves @p entity along X.
+    void moveTo(const Entity entity, const float x) { world().getComponents().getMut<Position>(entity)->x = x; }
+
+    std::uint32_t _sequence{0};
+};
+}  // namespace
+
+TEST_F(ServerDeltaTest, AConfirmedClientGetsOnlyWhatChanged) {
+    makeState();
+    join(kFirst);
+    const Entity moved = spawnTracked(1.F);
+    static_cast<void>(spawnTracked(2.F));
+    ASSERT_EQ(decode(build(1).front()).flags, snapshot::kComplete);
+    confirm(kFirst, 1);
+    moveTo(moved, 7.F);
+
+    const snapshot::Snapshot delta = decode(build(2).front());
+
+    EXPECT_EQ(delta.tick, 2U);
+    EXPECT_EQ(delta.flags, 0U);
+    EXPECT_TRUE(delta.spawns.empty());
+    ASSERT_EQ(delta.updates.size(), 1U);
+    EXPECT_EQ(delta.updates[0].networkId, *_state->findNetworkId(moved));
+    ASSERT_EQ(delta.updates[0].components.size(), 1U);
+    EXPECT_EQ(delta.updates[0].components[0].bytes, positionBytes(7.F, -1.F));
+    EXPECT_TRUE(delta.removals.empty());
+    EXPECT_TRUE(delta.despawns.empty());
+    EXPECT_EQ(_state->deltaSnapshotCount(), 1U);
+}
+
+TEST_F(ServerDeltaTest, NothingChangedGivesAnEmptyDelta) {
+    makeState();
+    join(kFirst);
+    static_cast<void>(spawnTracked(1.F));
+    static_cast<void>(build(1));
+    confirm(kFirst, 1);
+
+    const snapshot::Snapshot delta = decode(build(2).front());
+
+    EXPECT_EQ(delta.flags, 0U);
+    EXPECT_TRUE(delta.spawns.empty());
+    EXPECT_TRUE(delta.updates.empty());
+}
+
+TEST_F(ServerDeltaTest, AnEntitySpawnedSinceTheBaseIsSentWhole) {
+    makeState();
+    join(kFirst);
+    static_cast<void>(spawnTracked(1.F));
+    static_cast<void>(build(1));
+    confirm(kFirst, 1);
+    const Entity added = world().spawn(Position{.x = 3.F, .y = 4.F}, Follow{});
+    ASSERT_TRUE(_state->track(added));
+
+    const snapshot::Snapshot delta = decode(build(2).front());
+
+    ASSERT_EQ(delta.spawns.size(), 1U);
+    EXPECT_EQ(delta.spawns[0].networkId, *_state->findNetworkId(added));
+    EXPECT_EQ(delta.spawns[0].components.size(), 2U);
+    EXPECT_TRUE(delta.updates.empty());
+}
+
+TEST_F(ServerDeltaTest, ARemovedComponentIsARemoval) {
+    makeState();
+    join(kFirst);
+    const Entity entity = world().spawn(Position{}, Follow{});
+    ASSERT_TRUE(_state->track(entity));
+    static_cast<void>(build(1));
+    confirm(kFirst, 1);
+    ASSERT_TRUE(world().getComponents().remove<Follow>(entity));
+
+    const snapshot::Snapshot delta = decode(build(2).front());
+
+    ASSERT_EQ(delta.removals.size(), 1U);
+    EXPECT_EQ(delta.removals[0].networkId, *_state->findNetworkId(entity));
+    EXPECT_EQ(delta.removals[0].shortId, shortId("test.server.Follow"));
+    EXPECT_TRUE(delta.updates.empty());
+}
+
+TEST_F(ServerDeltaTest, ADespawnedEntityIsADespawn) {
+    makeState();
+    join(kFirst);
+    const Entity gone = spawnTracked(1.F);
+    const std::uint32_t networkId = *_state->findNetworkId(gone);
+    static_cast<void>(spawnTracked(2.F));
+    static_cast<void>(build(1));
+    confirm(kFirst, 1);
+    world().despawn(gone);
+
+    const snapshot::Snapshot delta = decode(build(2).front());
+
+    EXPECT_EQ(delta.despawns, std::vector<std::uint32_t>{networkId});
+    EXPECT_TRUE(delta.spawns.empty());
+}
+
+TEST_F(ServerDeltaTest, AValueThatChangedAndCameBackIsStillSent) {
+    // The client may hold snapshot 2 already while its confirmation of 1 is on its way: it must get 1.F back.
+    makeState();
+    join(kFirst);
+    const Entity entity = spawnTracked(1.F);
+    static_cast<void>(build(1));
+    confirm(kFirst, 1);
+    moveTo(entity, 5.F);
+    static_cast<void>(build(2));
+    moveTo(entity, 1.F);
+
+    const snapshot::Snapshot delta = decode(build(3).front());
+
+    ASSERT_EQ(delta.updates.size(), 1U);
+    EXPECT_EQ(delta.updates[0].components[0].bytes, positionBytes(1.F, -1.F));
+}
+
+TEST_F(ServerDeltaTest, AnEntitySpawnedAndDespawnedSinceTheBaseIsDespawned) {
+    makeState();
+    join(kFirst);
+    static_cast<void>(build(1));
+    confirm(kFirst, 1);
+    const Entity brief = spawnTracked(1.F);
+    const std::uint32_t networkId = *_state->findNetworkId(brief);
+    static_cast<void>(build(2));
+    world().despawn(brief);
+
+    const snapshot::Snapshot delta = decode(build(3).front());
+
+    EXPECT_EQ(delta.despawns, std::vector<std::uint32_t>{networkId});
+}
+
+TEST_F(ServerDeltaTest, AnUnknownBaseGetsACompleteSnapshot) {
+    makeState();
+    join(kFirst);
+    static_cast<void>(spawnTracked(1.F));
+    static_cast<void>(build(1));
+    confirm(kFirst, 99);
+
+    EXPECT_EQ(decode(build(2).front()).flags, snapshot::kComplete);
+    EXPECT_EQ(_state->deltaSnapshotCount(), 0U);
+}
+
+TEST_F(ServerDeltaTest, ABaseOlderThanTheHistoryGetsACompleteSnapshot) {
+    makeState();
+    join(kFirst);
+    static_cast<void>(spawnTracked(1.F));
+    static_cast<void>(build(1));
+    confirm(kFirst, 1);
+    for (std::uint32_t tick = 2; tick <= ServerState::kSnapshotHistory + 1; ++tick) {
+        static_cast<void>(build(tick));
+    }
+
+    EXPECT_EQ(decode(build(ServerState::kSnapshotHistory + 2).front()).flags, snapshot::kComplete);
+}
+
+TEST_F(ServerDeltaTest, ADeltaTooBigForAMessageGivesACompleteSnapshot) {
+    makeState();
+    join(kFirst);
+    static_cast<void>(build(1));
+    confirm(kFirst, 1);
+    for (int index = 0; index < 200; ++index) {  // 200 spawns do not fit in one message
+        static_cast<void>(spawnTracked(static_cast<float>(index)));
+    }
+
+    const auto commands = build(2);
+
+    ASSERT_GT(commands.size(), 1U);
+    EXPECT_NE(decode(commands.front()).flags & snapshot::kPart, 0U);
+    EXPECT_EQ(_state->deltaSnapshotCount(), 0U);
+}
+
+TEST_F(ServerDeltaTest, EachClientGetsTheDeltaFromItsOwnBase) {
+    makeState();
+    join(kFirst);
+    join(kSecond);
+    const Entity entity = spawnTracked(1.F);
+    static_cast<void>(build(1));
+    confirm(kFirst, 1);
+    moveTo(entity, 2.F);
+
+    const auto commands = build(2);
+
+    ASSERT_EQ(commands.size(), 2U);
+    EXPECT_EQ(decode(commands[0]).flags, 0U);                   // the first confirmed: a delta
+    EXPECT_EQ(decode(commands[1]).flags, snapshot::kComplete);  // the second did not: the world
+}
+
+TEST_F(ServerDeltaTest, ADeltaCarriesTheLastInputOfItsClient) {
+    makeState();
+    join(kFirst);
+    static_cast<void>(build(1));
+    confirm(kFirst, 1);  // carries input 1
+    PlayerInput input;
+    _state->applyInput(kFirst, input);
+
+    EXPECT_EQ(decode(build(2).front()).lastProcessedInput, 1U);
+}

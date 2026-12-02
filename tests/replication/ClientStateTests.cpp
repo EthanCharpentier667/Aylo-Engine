@@ -768,3 +768,16 @@ TEST_F(ClientStateTest, SnapshotsAppliedInOneFrameEndWithTheLastValue) {
     ASSERT_NE(positionOf(entity), nullptr);
     EXPECT_FLOAT_EQ(positionOf(entity)->x, 1.F);
 }
+
+TEST_F(ClientStateTest, OnlyASnapshotAppliedWholeIsTheBaseOfDeltas) {
+    accept();
+    EXPECT_EQ(_state.lastWholeTick(), 0U);
+    ASSERT_TRUE(apply({.tick = 1, .spawns = {{.networkId = 1, .components = {position(1.F, 1.F)}}}}));
+    EXPECT_EQ(_state.lastWholeTick(), 1U);
+
+    ASSERT_TRUE(apply(partOf(2, 0, 2, {{.networkId = 1, .components = {position(3.F, 3.F)}}})));
+    EXPECT_EQ(_state.lastAppliedTick(), 2U);
+    EXPECT_EQ(_state.lastWholeTick(), 1U);  // part 1 of tick 2 is missing: the server must not count on tick 2
+    ASSERT_TRUE(apply(partOf(2, 1, 2, {{.networkId = 2, .components = {position(4.F, 4.F)}}})));
+    EXPECT_EQ(_state.lastWholeTick(), 2U);
+}
