@@ -43,14 +43,14 @@ A program of its own, not a feature of a game and not a mode of the runtime. Gam
 | `editor/` | `EditorPlugin` (the two hooks, the frame, the default layout), `EditorState` (everything kept between frames) |
 | `gui/` | `GuiContext` (the ImGui context and the UI fonts), `Theme` (the Catppuccin Mocha colors, shapes and tone widgets), `GuiInput` (the window's events to ImGui and to the game), `GameViewport`, `GuiMesh` (ImGui's draw data and textures for the renderer) |
 | `play/` | `PlaySession`: Play, Pause, Step and Stop; `OnlinePlay`: the steps of Play online |
-| `scene/` | `SceneEdit`: the capsule changes (copy a tree with a node removed or moved, add, rename), commit, open, save, new files; `Isolation`: a capsule shown alone (prefab mode) |
+| `scene/` | `SceneEdit`: the capsule changes (copy a tree with a node removed or moved, add, rename), commit, open, save, new files; `Isolation`: a capsule shown alone (prefab mode); `History`: undo and redo, by whole copies of the capsule |
 | `console/` | `ConsoleLog` (the last lines, from any thread), `OutputCapture` (the process's output into it) |
 | `fonts/` | JetBrains Mono Nerd Font, Regular (the text) and Bold (`gui::pushEmphasisFont()`: dark text on a filled button or chip, where thin strokes look faded), with its OFL license. Embedded in the program by `utils.bin2c`, so the editor needs no file at run time; the Nerd Font icons (Font Awesome in the Play controls) come with it |
 | `shell/` | `TextEditor`: a file opened in an external text editor |
 | `panels/` | The panels, `FieldEditor` (the widgets of a reflected value, the drag-and-drop of assets) and `WorldView` |
 
 `play/`, `scene/`, `console/` and `shell/` include no ImGui: the tests (`tests/plugins/EditorPlaySessionTests.cpp`,
-`EditorSceneEditTests.cpp`, `EditorIsolationTests.cpp`, `EditorConsoleTests.cpp`, `EditorPluginInfoTests.cpp`, `EditorAssetKindTests.cpp`) drive them without a window.
+`EditorSceneEditTests.cpp`, `EditorHistoryTests.cpp`, `EditorIsolationTests.cpp`, `EditorConsoleTests.cpp`, `EditorPluginInfoTests.cpp`, `EditorAssetKindTests.cpp`) drive them without a window.
 
 ## How it reaches the screen and the window
 
@@ -267,7 +267,7 @@ background it would fail out of sight.
 
 | Panel | File | What it does |
 |---|---|---|
-| Toolbar | `panels/ToolbarPanel.cpp` | One padded row (`gui::beginToolbar()`): on the left File (Save scene, Ctrl+S; Quit, through `IPlatform::close()`) and View (panels, Reset layout), as flat buttons opening popups; in the center the mode chip and the last message; on the right the Standalone / Online choice and Play / Pause / Step / Stop. The three groups are placed by `gui::beginToolbarGroup()` |
+| Toolbar | `panels/ToolbarPanel.cpp` | One padded row (`gui::beginToolbar()`): on the left File (Save scene, Ctrl+S; Quit, through `IPlatform::close()`), Edit (Undo, Ctrl+Z; Redo, Ctrl+Shift+Z or Ctrl+Y: `panels/EditHistory.cpp`) and View (panels, Reset layout), as flat buttons opening popups; in the center the mode chip and the last message; on the right the Standalone / Online choice and Play / Pause / Step / Stop. The three groups are placed by `gui::beginToolbarGroup()` |
 | Actor | `panels/ActorPanel.cpp` | One tab per capsule opened alone (`EditorState::actors`), docked with the Game panel; the one in front is drawn from the renderer's preview, centred; the wheel zooms; a tab's cross closes it |
 | Game | `panels/GamePanel.cpp` | Asks for a scene texture as big as its content, draws it as an image, tells the input bridge where it is (`GameViewport`) |
 | Scene | `panels/ScenePanel.cpp` | The world from the editor's camera (`scene::SceneCamera`, in `EditorState::sceneCamera`) through the renderer's preview, with a grid (the preview's own `lines`) in 3D; Unity's controls; click to pick (`scene::pick3D`, `pick2D`), F to frame; the W/E/R gizmo (`scene::Gizmo`) drawn over the picture with ImGui. See [The Scene panel](#the-scene-panel) |
@@ -341,7 +341,7 @@ The window is titled `AYLO Editor - <Game>`, where `<Game>` is the game's `windo
 ## Limits
 
 - One window: no ImGui viewports outside it. A renderer without the tool calls of `IRenderer` shows no panel.
-- No undo yet (ED-01, #191). The gizmos are in the Scene panel only, along the world's axes (not the parent's turned
+- Undo covers the capsules only, not materials nor particle effects. The gizmos are in the Scene panel only, along the world's axes (not the parent's turned
   ones).
 - Entity fields are shown and not edited; neither are lists (ED-02, #192). An entity with no component is not listed.
 - No duplicate and no multiple selection: one node at a time (ED-03, #193).

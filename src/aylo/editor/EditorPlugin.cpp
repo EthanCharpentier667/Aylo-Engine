@@ -186,6 +186,7 @@ void runFrame(EditorState& state, contract::platform::IPlatform& platform, contr
     panels::drawPluginsPanel(state);
     panels::drawBehavioursPanel(state);
     panels::drawExportPanel(state);
+    panels::endEditStep(state);
     state.session->online.update(*state.supervisor);
     ImGui::Render();
     ImDrawData& drawData = *ImGui::GetDrawData();

@@ -51,6 +51,8 @@ An `.actor` named there opens alone (see below).
 
 Drag a panel by its tab to dock it elsewhere. The editor remembers where they are, and **View**, **Reset layout** docks
 them as they were the first time. **File**, **Save scene** (Ctrl+S) saves the scene; **File**, **Quit** closes the editor.
+**Edit**, **Undo** (Ctrl+Z) and **Redo** (Ctrl+Shift+Z or Ctrl+Y) go back and forth through your changes to the scene or
+actor you are editing.
 
 ## The Scene panel
 
@@ -113,6 +115,11 @@ Every change shows in the Game panel at once. The Hierarchy says *not saved* unt
 Ctrl+S. The file is written by the engine, as described in
 [Reading and writing capsule files](capsule-files.md#when-the-engine-writes-a-file): only what differs from the
 defaults is written, and the comments of a file you wrote by hand are lost.
+
+**Undo** (Ctrl+Z) takes back the last change, **Redo** (Ctrl+Shift+Z or Ctrl+Y) makes it again. A change is what you do
+in one gesture: a value dragged, a gizmo moved, a name typed, a node added, deleted or moved. Each scene and each actor
+has its own list, of the last 100 changes, kept until you close the editor; saving does not clear it. While you type in a
+field, Ctrl+Z undoes the typing in that field. Changes made while playing are not in the list: Stop takes them back.
 
 Each entity a capsule spawns is named after its node (the file's name for the root), in the component `aylo.Name`.
 The editor shows those names; your scripts can read them, and give names to the entities they spawn.
@@ -320,7 +327,7 @@ blending are kept as your script gives them.
     have its `Startup` set it up, and restart the editor.
 
 - An entity with no component does not appear in the Hierarchy.
-- There is no undo yet: save often, and keep your scenes in version control.
+- Undo covers scenes and actors only: the changes of a material and of a particle effect are not in it.
 - A scene cannot be opened while playing: press Stop first.
 - The editor draws through the renderer you named. It needs one that can draw into a texture, which `vulkan` does.
 - The Scene panel and an Actor tab share one picture: when both are in front, the Actor tab keeps it.
