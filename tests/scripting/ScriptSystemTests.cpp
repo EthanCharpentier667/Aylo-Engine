@@ -130,6 +130,18 @@ TEST(ScriptSystem, BadDeclarationsRaiseAnErrorNamingTheSystem) {
         {R"({ phase = "Update", query = { read = { "game.Shield" }, write = { "game.Shield" } },
               run = function() end })",
          "invalid query"},
+        {R"({ phase = "FixedUpdate", query = {}, run = function() end, predict = 1 })",
+         "'predict' must be true or false"},
+        {R"({ phase = "Update", query = { with = { "net.PlayerInput" } }, run = function() end, predict = true })",
+         "its 'phase' must be \"FixedUpdate\""},
+        {R"({ phase = "FixedUpdate", side = "both", query = { with = { "net.PlayerInput" } }, run = function() end,
+              predict = true })",
+         "its 'side' must be \"server\""},
+        {R"({ phase = "FixedUpdate", query = { write = { "game.Shield" } }, run = function() end, predict = true })",
+         "its 'query' must ask for 'net.PlayerInput'"},
+        {R"({ phase = "FixedUpdate", query = { optionalRead = { "net.PlayerInput" } }, run = function() end,
+              predict = true })",
+         "its 'query' must ask for 'net.PlayerInput'"},
     };
     for (const auto& [spec, message] : cases) {
         const auto error = fixture.run("engine.ecs.system(\"game.Bad\", " + spec + ")");
