@@ -258,6 +258,54 @@ void ClientState::connect() {
     _client->connect(_time());
 }
 
+void ClientState::reconnect(const network::io::Address& server, ecs::Commands& commands) {
+    disconnect();
+    for (const auto& [networkId, entity] : _entities) {
+        commands.despawn(entity);
+    }
+    _entities.clear();
+    _reserved.clear();
+    _pending.clear();
+    _interpolator = Interpolator{};
+    _receiver = manifest::ManifestReceiver{};
+    _manifest.reset();
+    _manifestStatus = ManifestStatus::kWaiting;
+    _mismatch.clear();
+    _componentSizes.clear();
+    _lastAppliedTick = 0;
+    _lastWholeTick = 0;
+    _lastProcessedInput = 0;
+    _partTick = 0;
+    _partCount = 0;
+    _partsSeen.reset();
+    _partListed.clear();
+    _recentInputs.clear();
+    _input.reset();
+    _packets.clear();
+    _states.clear();
+    _clientId.reset();
+    _disconnectReason.reset();
+    _rejectReason.reset();
+    _server = server;
+    connect();
+}
+
+void ClientState::disconnect() {
+    if (!_client || (_connection != ConnectionStatus::kConnecting && _connection != ConnectionStatus::kConnected)) {
+        return;
+    }
+    _client->disconnect(_time());
+    _connection = ConnectionStatus::kDisconnected;
+    _disconnectReason = network::DisconnectReason::kGraceful;
+    _serverReady = false;
+}
+
+const network::io::Address& ClientState::serverAddress() const noexcept { return _server; }
+
+void ClientState::setAutoConnect(const bool autoConnect) noexcept { _autoConnect = autoConnect; }
+
+bool ClientState::autoConnects() const noexcept { return _autoConnect; }
+
 void ClientState::receive(input::InputLayout& inputs, ecs::Commands& commands) {
     if (!_client) {
         return;

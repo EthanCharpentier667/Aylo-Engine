@@ -160,6 +160,25 @@ class AYLO_REPLICATION_API ClientState {
     /// @throws network::exceptions::SocketException When the socket cannot be opened.
     void connect();
 
+    /// @brief Starts a new connection to @p server: leaves the current one politely, and drops what the last one left
+    /// (its replicated entities, recorded in @p commands, its manifest, snapshots, inputs, packets and states), so the
+    /// new one starts as a first connection does.
+    /// @throws network::exceptions::SocketException When the socket cannot be opened.
+    void reconnect(const network::io::Address& server, ecs::Commands& commands);
+
+    /// @brief Leaves the server politely, so that it tells the game at once (disconnectReason() is kGraceful). The
+    /// replicated entities stay until the next connection. Nothing while not connecting nor connected.
+    void disconnect();
+
+    /// @brief Whether the client plugin connects at start (the default), or waits for a script.
+    void setAutoConnect(bool autoConnect) noexcept;
+
+    /// @return Whether the client plugin connects at start.
+    [[nodiscard]] bool autoConnects() const noexcept;
+
+    /// @return The server this client connects to: the settings', or the last reconnect()'s.
+    [[nodiscard]] const network::io::Address& serverAddress() const noexcept;
+
     /// @brief Receives what arrived, and handles every event.
     /// @param inputs The client's input actions.
     /// @param commands Where the changes to the world are recorded.
@@ -306,6 +325,7 @@ class AYLO_REPLICATION_API ClientState {
     std::vector<network::Bytes> _packets;           ///< Custom packets waiting for takePackets().
     std::vector<state::StateMessage> _states;       ///< State values waiting for takeStates().
     bool _serverReady{false};                       ///< The server answered after our `Ready`.
+    bool _autoConnect{true};                        ///< Whether the plugin connects at start.
     std::size_t _dropped{0};                        ///< Messages that could not be used.
     std::size_t _stale{0};                          ///< Snapshots that were not applied.
 };

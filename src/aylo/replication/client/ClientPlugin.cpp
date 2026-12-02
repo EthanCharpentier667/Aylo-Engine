@@ -9,6 +9,7 @@
 
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "aylo/ecs/app/App.hpp"
 #include "aylo/ecs/command/Commands.hpp"
@@ -34,10 +35,13 @@
 
 namespace aylo::replication::client {
 namespace {
-/// @brief Startup: opens the socket and starts connecting.
+/// @brief Startup: opens the socket and starts connecting, unless the game connects from a script
+/// (`network.autoConnect = false`).
 void connect(ecs::ResMut<ClientState> state, ecs::ResMut<packet::PacketRegistry> packets) {
     packets->freeze();
-    state->connect();
+    if (state->autoConnects()) {
+        state->connect();
+    }
 }
 
 /// @brief PreUpdate: receives, checks the manifest and records the snapshots in the commands.
@@ -82,9 +86,13 @@ ClientPlugin::~ClientPlugin() = default;
 
 std::string_view ClientPlugin::getName() const noexcept { return kName; }
 
+void ClientPlugin::setAutoConnect(const bool autoConnect) noexcept { _autoConnect = autoConnect; }
+
 void ClientPlugin::build(ecs::App& app) {
     app.addPlugin(ReplicationPlugin{});
-    app.insertResource(ClientState{_server, _settings, app.getWorld()});
+    ClientState state{_server, _settings, app.getWorld()};
+    state.setAutoConnect(_autoConnect);
+    app.insertResource(std::move(state));
     if (app.getSchedules().getRunMode() != ecs::RunMode::kServer) {  // a server adds it but never runs it
         app.getWorld().getResources().getMut<ecs::States>()->followServer();
     }
