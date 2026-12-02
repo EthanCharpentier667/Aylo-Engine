@@ -76,6 +76,10 @@ class AYLO_ECS_API Schedule {
         /// @brief Sets whether the system runs in a frame that does not simulate (System::setRunsWhilePaused()).
         SystemConfig& whilePaused(bool runs);
 
+        /// @brief Sets whether a client also runs the system to predict its player (System::setPredicted()).
+        /// @details Checked when the schedule is built (build()): only a server system of FixedUpdate is predicted.
+        SystemConfig& predicted(bool predicted);
+
       private:
         Schedule* _schedule;  ///< The schedule the system was added to.
         std::size_t _index;   ///< The system's position among the schedule's systems.
@@ -144,8 +148,9 @@ class AYLO_ECS_API Schedule {
 
     /// @brief Checks the systems, sorts them and lists the events they write.
     /// @throws exceptions::ScheduleException When a constraint names a system that is not in the schedule,
-    /// constraints form a cycle (the message lists its systems), or two systems touch the same data with no order
-    /// between them (the message lists every such pair).
+    /// constraints form a cycle (the message lists its systems), two systems touch the same data with no order
+    /// between them (the message lists every such pair), or a predicted system is not a server system of
+    /// FixedUpdate.
     void build();
 
     /// @brief Runs the systems in order, skipping those whose side does not run in this mode, then applies the
@@ -155,9 +160,20 @@ class AYLO_ECS_API Schedule {
     /// @throws exceptions::ScheduleException When the schedule cannot be built.
     void run(bool simulates = true);
 
+    /// @return Whether the schedule has a predicted system (System::isPredicted()).
+    [[nodiscard]] bool hasPredicted() const noexcept;
+
+    /// @brief On a client, runs the predicted systems whose condition holds, in order, then applies their commands.
+    /// Does nothing on a server or in a standalone world, which run them in run().
+    /// @throws exceptions::ScheduleException When the schedule cannot be built.
+    void runPredicted();
+
   private:
     /// @brief Each system's position in _entries, by name.
     using NameIndex = std::unordered_map<std::string_view, std::size_t>;
+
+    /// @throws exceptions::ScheduleException When a predicted system is not a server system of FixedUpdate.
+    void checkPredicted() const;
 
     /// @brief A system and its constraints.
     struct Entry {

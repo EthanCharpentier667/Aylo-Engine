@@ -109,6 +109,12 @@ Schedule::SystemConfig& Schedule::SystemConfig::whilePaused(bool runs) {
     return *this;
 }
 
+Schedule::SystemConfig& Schedule::SystemConfig::predicted(const bool predicted) {
+    _schedule->_entries.at(_index).system.setPredicted(predicted);
+    _schedule->_built = false;  // checked by build()
+    return *this;
+}
+
 Schedule::SystemConfig& Schedule::SystemConfig::setSide(Side side) {
     System& system = std::next(_schedule->_entries.begin(), static_cast<std::ptrdiff_t>(_index))->system;
     if (side == Side::kClient) {
@@ -257,6 +263,7 @@ void Schedule::replaceSystems(std::vector<SystemSpec> systems, std::span<const s
 
 void Schedule::build() {
     _built = false;
+    checkPredicted();
     const std::vector<std::string_view> names = getNames();
     const detail::DependencyGraph graph = makeGraph();
     std::optional<std::vector<std::size_t>> order = graph.sort(names);
@@ -291,6 +298,53 @@ void Schedule::run(bool simulates) {
         System& system = _entries.at(index).system;
         if (runsIn(system.getSide(), _mode)) {
             system.flushCommands();
+        }
+    }
+}
+
+bool Schedule::hasPredicted() const noexcept {
+    return std::ranges::any_of(_entries, [](const Entry& entry) { return entry.system.isPredicted(); });
+}
+
+void Schedule::runPredicted() {
+    if (_mode != RunMode::kClient) {
+        return;
+    }
+    if (!_built) {
+        build();
+    }
+    for (const std::size_t index : _order) {
+        System& system = _entries.at(index).system;
+        if (system.isPredicted() && system.canRun()) {
+            system.run();
+            static_cast<void>(system.takeAccessGrowth());  // a client never runs the rest: no ambiguity to check
+        }
+    }
+    for (const std::size_t index : _order) {
+        System& system = _entries.at(index).system;
+        if (system.isPredicted()) {
+            system.flushCommands();
+        }
+    }
+}
+
+void Schedule::checkPredicted() const {
+    for (const Entry& entry : _entries) {
+        const System& system = entry.system;
+        if (!system.isPredicted()) {
+            continue;
+        }
+        if (_phase != Phase::kFixedUpdate) {
+            throw exceptions::ScheduleException{
+                std::format("System '{}' is predicted but runs in phase {}: a predicted system runs in FixedUpdate, "
+                            "once per input",
+                            system.getName(), toString(_phase))};
+        }
+        if (system.getSide() != Side::kServer) {
+            throw exceptions::ScheduleException{
+                std::format("System '{}' is predicted but is not a server system: the server runs a predicted system "
+                            "and a client runs it again on its own player",
+                            system.getName())};
         }
     }
 }

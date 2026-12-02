@@ -169,6 +169,15 @@ class AYLO_ECS_API System {
     /// plays (a script's gameplay hook) is left out of them. A step simulates, so it runs then. Startup ignores it.
     void setRunsWhilePaused(bool runs) noexcept;
 
+    /// @return Whether the system is predicted (setPredicted()): false by default.
+    [[nodiscard]] bool isPredicted() const noexcept;
+
+    /// @brief Sets whether a client also runs the system, on its own player, ahead of the server (prediction).
+    /// @details A predicted system is a server system of FixedUpdate: the server and a standalone world run it as any
+    /// other. A client leaves it out of its schedule and runs it only through Schedules::runPredicted(), which the
+    /// replication calls once per input it sends and again to replay the inputs the server has not confirmed.
+    void setPredicted(bool predicted) noexcept;
+
     /// @brief Builds the parameters and calls the function, then moves the world's change tick forward.
     /// @details Values written during the run are stamped with the current tick; the next run only reports what
     /// changed after it, so a system does not see its own changes. If the function throws (a missing resource), the
@@ -201,6 +210,7 @@ class AYLO_ECS_API System {
     std::string _name;                          ///< Its stable name.
     Side _side{Side::kServer};                  ///< Where it runs.
     bool _whilePaused{true};                    ///< Whether it runs in a frame that does not simulate.
+    bool _predicted{false};                     ///< Whether a client runs it to predict its player.
     RunCondition _condition;                    ///< When it runs; always when empty.
     SystemAccess _access;                       ///< What it reads and writes; filled by the body when it is made.
     Commands _commands;                         ///< Its command buffer.

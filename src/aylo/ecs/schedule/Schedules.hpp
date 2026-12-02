@@ -104,6 +104,14 @@ class AYLO_ECS_API Schedules {
     /// @throws exceptions::ScheduleException When the schedule cannot be built.
     void run(Phase phase, bool simulates = true);
 
+    /// @return Whether FixedUpdate has a predicted system (System::setPredicted()).
+    [[nodiscard]] bool hasPredicted() const noexcept;
+
+    /// @brief On a client, runs the predicted systems of FixedUpdate once (Schedule::runPredicted()): the replication
+    /// calls it for each input it predicts or replays. Does nothing on a server or in a standalone world.
+    /// @throws exceptions::ScheduleException When FixedUpdate cannot be built.
+    void runPredicted();
+
     /// @brief Runs a whole frame: Startup on the first frame only, PreUpdate, FixedUpdate once per fixed tick the
     /// clock gives, Update, PostUpdate, then Render, each followed by its commands. While paused, FixedUpdate and
     /// Update are left out, but for a step (setPaused(), step()).
