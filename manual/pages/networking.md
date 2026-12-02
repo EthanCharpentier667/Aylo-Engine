@@ -62,7 +62,7 @@ engine.ecs.system("game.SpawnPlayers", {
 `net.ClientDisconnected` has the same `client` field. `net.Owner { client }` ties an entity to a client and is
 replicated, so a client can find its own entities; `net.PlayerInput` receives that client's inputs on the server. A
 client learns its own id with `engine.net.localClient(ctx)` (the call `aylo.replication.localClient`), which returns
-`{ connected, client }`.
+`{ connected, client, status, reason }` (see [Connecting from a menu](#connecting-from-a-menu)).
 
 ## Inputs
 
@@ -328,6 +328,67 @@ send it`); nothing is sent.
 Set `network.port` and `network.host` in `project.luau` from `engine.args` (see [Project settings](project-settings.md)).
 Bytes from the network never crash the server: a malformed message is dropped.
 
+## Connecting from a menu
+
+A client connects when it starts, to `network.host` and `network.port`. A game with a menu chooses when instead: set
+`engine.settings.network.autoConnect = false` on the client, and connect from a system when the player picks "Play
+online", or again after the server went away.
+
+```luau
+-- project.luau
+if engine.isClient then
+	engine.settings.network.autoConnect = false
+end
+```
+
+```luau
+engine.ecs.system("game.PlayOnline", {
+	phase = "Update",
+	side = "client",
+	events = { read = { "aylo.UiClicked" } },
+	calls = { "aylo.replication.connect", "aylo.replication.localClient" },
+	run = function(ctx)
+		for click in ctx.events.read("aylo.UiClicked") do
+			if click.action == "menu.playOnline" then
+				engine.net.connect(ctx) -- or engine.net.connect(ctx, { host = "192.168.1.20", port = 4242 })
+			end
+		end
+		local me = engine.net.localClient(ctx)
+		if me.status == "disconnected" then
+			print("not connected: " .. me.reason)
+		end
+	end,
+})
+```
+
+| Form | Call | What it does |
+|---|---|---|
+| `engine.net.connect(ctx, { host?, port? })` | `aylo.replication.connect` | starts a new connection; without `host` or `port`, the settings' (or the last connect's). The current connection is left, and what it left goes: its replicated entities, its snapshots, its packets |
+| `engine.net.disconnect(ctx)` | `aylo.replication.disconnect` | leaves the server politely: the server raises `net.ClientDisconnected` at once. The replicated entities stay until the next connect |
+| `engine.net.localClient(ctx)` | `aylo.replication.localClient` | `{ connected, client, status, reason }` |
+
+`status` is where the connection stands:
+
+| `status` | Meaning |
+|---|---|
+| `"idle"` | no connection yet (`autoConnect = false`, before the first connect) |
+| `"connecting"` | the handshake is under way |
+| `"connected"` | the server accepted this client; `connected` becomes `true` once it gave the id |
+| `"disconnected"` | the last connection ended or never came up: `reason` says why |
+
+`reason` is `""` while no connection ended, else one of: `"timeout"` (no answer: a wrong address, a closed port, a
+server that stopped), `"left"` (this client called `disconnect`, or the server closed the connection politely),
+`"kicked"`, `"serverShutdown"`, `"serverFull"`, `"versionMismatch"`, `"manifestMismatch"` (the server's game is not this
+one: other components or inputs), `"sessionExpired"`, `"protocolError"`, `"overflow"`.
+
+Pitfalls:
+
+- `engine.net.connect` with a host that does not resolve, or a port above 65535, is a script error naming the call:
+  `aylo.replication.connect: 'no.such.host' does not resolve to an address`. A host name is looked up while the frame
+  waits: prefer an address (`"192.168.1.20"`) when you have one.
+- These calls are for client systems. In a standalone run and the editor, there is no network: `localClient` is
+  `{ connected = true, client = 1, status = "connected", reason = "" }`, and `connect` and `disconnect` do nothing.
+
 ## Security
 
 Everything the server and a client send each other after they connect is **encrypted and authenticated**: no one
@@ -381,7 +442,8 @@ sides. A networked game runs there **unchanged**; the engine plays the server wi
 
 - You are **client 1**. `net.ClientConnected { client = 1 }` is raised once when the game starts, so your server
   system spawns the player's entity as it does for a real client, with `net.Owner { client = 1 }`.
-- `aylo.replication.localClient` returns `{ connected = true, client = 1 }` at once.
+- `aylo.replication.localClient` returns `{ connected = true, client = 1, status = "connected", reason = "" }` at once;
+  `aylo.replication.connect` and `aylo.replication.disconnect` do nothing.
 - `aylo.net.serverTime` returns the game's own clock and `aylo.net.rtt` is `0`, see
   [Server time and RTT](#server-time-and-rtt).
 - Your keyboard and gamepad are the input of the entity client 1 owns: `aylo.replication.readInput` gives the same
@@ -404,7 +466,5 @@ sides. A networked game runs there **unchanged**; the engine plays the server wi
 - **Prediction.** A client does not predict for you: the player's own ship moves when the server's snapshot comes
   back. You can predict your own movement on the client with the physics' move-and-slide calls, which give the same
   result on both sides (see [Physics](physics.md)), but no helper corrects it from the server yet.
-- **Connecting from a script.** A client connects once, when it starts, to `network.host` and `network.port`. A menu
-  cannot choose when to connect, connect again after the server went away, or read why it is not connected.
 - A player name sent at connection. Until then, send a name in a packet of your own (the Haxball example's
   `game.Join`).
