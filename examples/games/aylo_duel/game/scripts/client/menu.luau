@@ -143,19 +143,23 @@ engine.ecs.system("game.ReadMenu", {
 	end,
 })
 
--- Update, while joining: asks for a seat as soon as the server answers, and plays once it gives one. With no server
--- after Duel.joinTimeout seconds, or no free seat, back to the menu, which says why.
+-- Update, while joining: connects again if the last connection failed or ended (the server was not up, or went away),
+-- asks for a seat as soon as the server answers, and plays once it gives one. With no server after Duel.joinTimeout
+-- seconds, or no free seat, back to the menu, which says why.
 engine.ecs.system("game.QuickJoin", {
 	phase = "Update",
 	side = "client",
 	inState = { "game.Screen", "Joining" },
 	events = { read = { "net.PacketReceived" } },
-	calls = { "aylo.replication.localClient", "aylo.net.sendToServer", "aylo.state.set" },
+	calls = { "aylo.replication.localClient", "aylo.replication.connect", "aylo.net.sendToServer", "aylo.state.set" },
 	after = { "game.ReadMenu" },
 	run = function(ctx)
 		local function back(why: string)
 			notice = why
 			engine.state.set(ctx, "game.Screen", "Menu")
+		end
+		if looking == 0 and engine.net.localClient(ctx).status == "disconnected" then
+			engine.net.connect(ctx) -- the server of the settings, once more
 		end
 		looking += ctx.time.delta
 		if not asked then
