@@ -8,9 +8,11 @@
 #include "aylo/replication/client/ClientState.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -67,6 +69,11 @@ class NullMapper final : public serialization::EntityMapper {
 };
 
 /// @brief Gives the local entity of the NetworkIds the client knows.
+/// @return Whether a value of @p type is its bytes: no hook, not a tag. Prediction keeps and restores only those.
+[[nodiscard]] bool isPlainValue(const ecs::TypeInfo& type) noexcept {
+    return type.size > 0 && type.hooks.copy == nullptr && type.hooks.destruct == nullptr;
+}
+
 class MapMapper final : public serialization::EntityMapper {
   public:
     /// @param entities The `NetworkId → Entity` map; it must outlive the mapper.
@@ -183,10 +190,25 @@ class ReceivedValue {
     }
     return value;
 }
+
+/// @brief Keeps the server's value of a component of this client's player in @p authority, for prediction to restore
+/// (plain data only); forgets the key of any other.
+void keepAuthority(std::unordered_map<std::uint64_t, std::vector<std::byte>>& authority, const std::uint64_t key,
+                   const bool owned, const ecs::TypeInfo& type, const std::span<const std::byte> bytes,
+                   const serialization::EntityMapper& mapper) {
+    if (!owned || !isPlainValue(type)) {
+        authority.erase(key);
+        return;
+    }
+    if (std::optional<ReceivedValue> received = readValue(type, bytes, mapper)) {
+        const std::span<const std::byte> value = received->getBytes();
+        authority.insert_or_assign(key, std::vector<std::byte>(value.begin(), value.end()));
+    }
+}
 }  // namespace
 
 ClientState::ClientState(const network::io::Address& server, const network::NetworkSettings& settings,
-                         const ecs::World& world)
+                         ecs::World& world)
     : _server{server}, _settings{settings}, _world{&world}, _time{[] { return network::Clock::now(); }} {}
 
 ClientState::~ClientState() = default;
@@ -229,6 +251,14 @@ ecs::Entity ClientState::find(const std::uint32_t networkId) const noexcept {
 }
 
 std::optional<ecs::Entity> ClientState::localPlayer() const {
+    const std::optional<std::uint32_t> networkId = localPlayerId();
+    if (!networkId) {
+        return std::nullopt;
+    }
+    return _entities.at(*networkId);
+}
+
+std::optional<std::uint32_t> ClientState::localPlayerId() const {
     if (!_clientId) {
         return std::nullopt;
     }
@@ -241,10 +271,7 @@ std::optional<ecs::Entity> ClientState::localPlayer() const {
             best = networkId;
         }
     }
-    if (!best) {
-        return std::nullopt;
-    }
-    return _entities.at(*best);
+    return best;
 }
 
 void ClientState::setTimeSource(TimeSource source) { _time = std::move(source); }
@@ -280,7 +307,14 @@ void ClientState::reconnect(const network::io::Address& server, ecs::Commands& c
     _partsSeen.reset();
     _partListed.clear();
     _recentInputs.clear();
+    _inputSampled = false;
     _input.reset();
+    _unconfirmed.clear();
+    _confirmedButtons = 0;
+    _suspended = false;
+    _reconcilePending = false;
+    _authority.clear();
+    _shown.clear();
     _packets.clear();
     _states.clear();
     _clientId.reset();
@@ -446,6 +480,8 @@ void ClientState::writeValues(const std::uint32_t networkId, const std::vector<s
     const auto& registry = components.getRegistry();
     const MapMapper mapper{_entities};
     const NetworkIdMapper back{_entities};
+    const bool owned = isOwned(entity->second, values, manifest);
+    const bool predicted = owned && predicts();  // this client's player shows its prediction, not the past
     for (const snapshot::ComponentValue& value : values) {
         const std::optional<ecs::ComponentId> id = manifest.toLocal(value.shortId);
         if (!id) {
@@ -456,7 +492,10 @@ void ClientState::writeValues(const std::uint32_t networkId, const std::vector<s
             continue;
         }
         const std::uint64_t key = pendingKey(networkId, *id);
-        if (info->interpolated) {
+        keepAuthority(_authority, key, owned, info->type, value.bytes, mapper);
+        if (info->interpolated && predicted) {
+            _interpolator.forget(key);  // written as it comes, then predicted from
+        } else if (info->interpolated) {
             // Kept for the display, which writes the blended value every frame (interpolate()); written now only if
             // the entity does not have the component yet, so that it has it from this frame.
             if (std::optional<ReceivedValue> received = readValue(info->type, value.bytes, mapper)) {
@@ -489,13 +528,15 @@ void ClientState::removeComponents(const snapshot::Snapshot& decoded, const mani
             static_cast<void>(commands.remove(entity->second, *id));
             _pending.insert(pendingKey(record.networkId, *id));
             _interpolator.forget(pendingKey(record.networkId, *id));
+            _authority.erase(pendingKey(record.networkId, *id));
         }
     }
 }
 
-void ClientState::forgetInterpolated(const std::uint32_t networkId) {
+void ClientState::forgetValues(const std::uint32_t networkId) {
     constexpr std::uint64_t kIdBits = 32;
     _interpolator.forgetIf([networkId](const std::uint64_t key) { return (key >> kIdBits) == networkId; });
+    std::erase_if(_authority, [networkId](const auto& entry) { return (entry.first >> kIdBits) == networkId; });
 }
 
 void ClientState::interpolate(const double seconds, ecs::Commands& commands) {
@@ -535,7 +576,7 @@ void ClientState::despawnEntities(const snapshot::Snapshot& decoded, ecs::Comman
         if (entity != _entities.end()) {
             commands.despawn(entity->second);
             _entities.erase(entity);
-            forgetInterpolated(networkId);
+            forgetValues(networkId);
         }
     }
 }
@@ -555,7 +596,7 @@ void ClientState::removeUnlistedEntities(const std::unordered_set<std::uint32_t>
             continue;
         }
         commands.despawn(entity->second);
-        forgetInterpolated(entity->first);
+        forgetValues(entity->first);
         entity = _entities.erase(entity);
     }
 }
@@ -574,6 +615,7 @@ void ClientState::removeUnlistedComponents(const snapshot::Snapshot& decoded, co
                 static_cast<void>(commands.remove(entity, replicated[shortId]));          // NOLINT
                 _pending.insert(pendingKey(record.networkId, replicated[shortId]));       // NOLINT
                 _interpolator.forget(pendingKey(record.networkId, replicated[shortId]));  // NOLINT
+                _authority.erase(pendingKey(record.networkId, replicated[shortId]));      // NOLINT
             }
         }
     }
@@ -640,6 +682,7 @@ bool ClientState::applySnapshot(const std::span<const std::byte> message, ecs::C
         _lastWholeTick = decoded->tick;  // a part alone is not the world: the server must not send deltas from it
     }
     _lastProcessedInput = decoded->lastProcessedInput;
+    _reconcilePending = true;
     return true;
 }
 
@@ -666,17 +709,28 @@ void ClientState::sendTimePing() {
     static_cast<void>(_client->send(network::Channel::kUnreliable, timesync::encodePing({.clientTime = now})));
 }
 
-std::optional<network::Bytes> ClientState::nextInputMessage(const input::InputLayout& inputs) {
+std::optional<input::InputSample> ClientState::sampleInput() {
     if (_manifestStatus != ManifestStatus::kAccepted) {
         return std::nullopt;
     }
     const component::PlayerInput input = _input.value_or(component::PlayerInput{});
+    std::array<float, component::kMaxInputAxes> axes{};
+    // As the server will read them, so that a prediction moves exactly as the server does.
+    std::ranges::transform(input.axes, axes.begin(), input::roundTripAxis);
     _recentInputs.push_back({.sequence = _nextInputSequence++,
                              .buttons = input.buttons,
-                             .axes = input.axes,
+                             .axes = axes,
                              .clientTime = serverTime().value_or(0.0)});
     while (_recentInputs.size() > input::kMaxInputsPerMessage) {
         _recentInputs.pop_front();
+    }
+    _inputSampled = true;
+    return _recentInputs.back();
+}
+
+std::optional<network::Bytes> ClientState::nextInputMessage(const input::InputLayout& inputs) {
+    if (_manifestStatus != ManifestStatus::kAccepted || !std::exchange(_inputSampled, false)) {
+        return std::nullopt;
     }
     return input::encodeInput(
         {
@@ -715,5 +769,158 @@ bool ClientState::sendPacket(const network::Channel channel, const std::span<con
     const bool queued = _client->send(channel, payload);
     _client->flush(_time());
     return queued;
+}
+
+void ClientState::setPredictor(Predictor predictor) { _predictor = std::move(predictor); }
+
+bool ClientState::predicts() const { return _predictor.enabled && _predictor.step && _predictor.enabled(); }
+
+std::size_t ClientState::unconfirmedCount() const noexcept { return _unconfirmed.size(); }
+
+bool ClientState::isPredictionSuspended() const noexcept { return _suspended; }
+
+std::size_t ClientState::correctionCount() const noexcept { return _corrections; }
+
+bool ClientState::isOwned(const ecs::Entity entity, const std::vector<snapshot::ComponentValue>& values,
+                          const manifest::Manifest& manifest) const {
+    if (!_clientId) {
+        return false;
+    }
+    const ecs::Components& components = _world->getComponents();
+    const ecs::ComponentInfo* owner = components.getRegistry().find<component::Owner>();
+    if (owner != nullptr) {
+        const MapMapper mapper{_entities};
+        for (const snapshot::ComponentValue& value : values) {
+            if (manifest.toLocal(value.shortId) != owner->type.id) {
+                continue;
+            }
+            std::optional<ReceivedValue> received = readValue(owner->type, value.bytes, mapper);
+            if (!received) {
+                return false;
+            }
+            component::Owner read;
+            std::memcpy(&read, received->getBytes().data(), sizeof(read));
+            return read.client == *_clientId;
+        }
+    }
+    const auto* current = components.get<component::Owner>(entity);
+    return current != nullptr && current->client == *_clientId;
+}
+
+std::unordered_map<std::uint64_t, std::vector<std::byte>> ClientState::capture(const std::uint32_t networkId,
+                                                                               const ecs::Entity entity) const {
+    constexpr std::uint64_t kIdBits = 32;
+    std::unordered_map<std::uint64_t, std::vector<std::byte>> values;
+    const ecs::Components& components = _world->getComponents();
+    for (const auto& [key, bytes] : _authority) {
+        if ((key >> kIdBits) != networkId) {
+            continue;
+        }
+        const auto id = static_cast<ecs::ComponentId>(key & std::numeric_limits<std::uint32_t>::max());
+        const std::span<const std::byte> current = components.get(entity, id);
+        values.emplace(key, std::vector<std::byte>(current.begin(), current.end()));
+    }
+    return values;
+}
+
+bool ClientState::restore(const std::uint32_t networkId, const ecs::Entity entity) {
+    constexpr std::uint64_t kIdBits = 32;
+    bool differed = false;
+    ecs::Components& components = _world->getComponents();
+    for (const auto& [key, bytes] : _authority) {
+        if ((key >> kIdBits) != networkId) {
+            continue;
+        }
+        const auto id = static_cast<ecs::ComponentId>(key & std::numeric_limits<std::uint32_t>::max());
+        const std::span<const std::byte> current = components.get(entity, id);
+        if (current.size() != bytes.size() || std::ranges::equal(current, bytes)) {
+            continue;
+        }
+        // Plain data only (writeValues() keeps no other): the bytes are the value.
+        std::ranges::copy(bytes, components.getMut(entity, id).begin());
+        differed = true;
+    }
+    return differed;
+}
+
+void ClientState::step(const ecs::Entity entity, const input::InputSample& input, const std::uint32_t previousButtons) {
+    if (auto player = _world->getComponents().getMut<component::PlayerInput>(entity)) {
+        player->buttons = input.buttons;
+        player->previousButtons = previousButtons;
+        player->axes = input.axes;
+        player->sequence = input.sequence;
+        player->clientTime = input.clientTime;
+    }
+    _predictor.step();
+}
+
+void ClientState::reconcile() {
+    if (!std::exchange(_reconcilePending, false)) {
+        return;
+    }
+    while (!_unconfirmed.empty() && _unconfirmed.front().sequence <= _lastProcessedInput) {
+        _confirmedButtons = _unconfirmed.front().buttons;
+        _unconfirmed.pop_front();
+    }
+    const std::optional<std::uint32_t> networkId = localPlayerId();
+    if (!networkId || !predicts()) {
+        _unconfirmed.clear();
+        _shown.clear();
+        return;
+    }
+    const ecs::Entity entity = _entities.at(*networkId);
+    if (!_world->getComponents().has<component::PlayerInput>(entity)) {
+        return;  // not predicted yet: the world holds the server's values
+    }
+    if (_suspended) {
+        // The inputs sent while suspended cannot be replayed: start again from the server's state.
+        _suspended = false;
+        _unconfirmed.clear();
+        _shown.clear();
+        static_cast<void>(restore(*networkId, entity));
+        return;
+    }
+    static_cast<void>(restore(*networkId, entity));
+    std::uint32_t previous = _confirmedButtons;
+    for (const input::InputSample& input : _unconfirmed) {
+        step(entity, input, previous);
+        previous = input.buttons;
+    }
+    std::unordered_map<std::uint64_t, std::vector<std::byte>> replayed = capture(*networkId, entity);
+    if (!_shown.empty() && replayed != _shown) {
+        ++_corrections;  // the server knew something the prediction did not: the player snaps to the replay
+    }
+    _shown = std::move(replayed);
+}
+
+void ClientState::predict(ecs::Commands& commands) {
+    if (_manifestStatus != ManifestStatus::kAccepted) {
+        return;
+    }
+    reconcile();
+    const std::optional<input::InputSample> sample = sampleInput();
+    const std::optional<std::uint32_t> networkId = localPlayerId();
+    if (!sample || !networkId || !predicts()) {
+        _unconfirmed.clear();
+        _shown.clear();
+        return;
+    }
+    const ecs::Entity entity = _entities.at(*networkId);
+    if (!_world->getComponents().has<component::PlayerInput>(entity)) {
+        commands.add(entity, component::PlayerInput{});  // predicted from the next tick
+        return;
+    }
+    if (_suspended) {
+        return;
+    }
+    if (_unconfirmed.size() >= kMaxUnconfirmedInputs) {
+        // No snapshot confirmed an input for a whole ring: stop, never drop one silently (design 7.6).
+        _suspended = true;
+        return;
+    }
+    const std::uint32_t previous = _unconfirmed.empty() ? _confirmedButtons : _unconfirmed.back().buttons;
+    _unconfirmed.push_back(*sample);
+    step(entity, *sample, previous);
+    _shown = capture(*networkId, entity);
 }
 }  // namespace aylo::replication::client
