@@ -205,8 +205,9 @@ class AYLO_REPLICATION_API ServerState {
     /// refused it for every recipient (its reliable queue is full).
     bool sendPacket(network::ClientId client, network::Channel channel, network::Bytes payload);
 
-    /// @brief Counts a custom packet that the schemas refused (the plugin decodes after takePackets()).
-    void noteDroppedPacket() noexcept;
+    /// @brief Counts a custom packet that the schemas refused (the plugin decodes after takePackets()), and a protocol
+    /// error of @p client (0: none), which too many of disconnect (network::server::ServerCore::reportError()).
+    void noteDroppedPacket(network::ClientId client = 0);
 
     /// @return How many custom packets were dropped: too many from one client in a frame, or refused by the schemas.
     [[nodiscard]] std::size_t droppedPacketCount() const noexcept;
@@ -271,6 +272,10 @@ class AYLO_REPLICATION_API ServerState {
     /// @return What changed since the snapshot @p base, which the client applied whole, encoded; none: the server
     /// does not remember it, or the delta does not fit in one message.
     [[nodiscard]] std::optional<network::Bytes> buildDelta(std::uint32_t base) const;
+
+    /// @brief Counts a protocol error of @p client with the transport, which disconnects a client that makes too many.
+    /// Nothing before start().
+    void noteError(network::ClientId client);
 
     /// @brief Counts and reports a snapshot that did not list every entity.
     void reportIncomplete(std::size_t sent, std::size_t total);

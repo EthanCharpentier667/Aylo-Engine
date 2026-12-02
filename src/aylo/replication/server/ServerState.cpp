@@ -434,8 +434,11 @@ std::optional<ServerNotification> ServerState::handle(const network::server::Ser
         const bool malformed = _packetRegistry != nullptr &&
                                !packet::isAcceptedPacket(*_packetRegistry, packet::PacketDirection::kToServer,
                                                          message.channel, message.payload);
-        if (malformed || client->second.pendingPackets >= kMaxPendingPackets) {
+        if (malformed) {
             ++_droppedPackets;
+            noteError(message.client);
+        } else if (client->second.pendingPackets >= kMaxPendingPackets) {
+            ++_droppedPackets;  // too many at once: dropped, but not an error
         } else {
             ++client->second.pendingPackets;
             _packets.push_back(
@@ -455,17 +458,22 @@ std::optional<ServerNotification> ServerState::handle(const network::server::Ser
             _server->flush(_time());
         } else {
             ++_droppedInputs;
+            noteError(message.client);
         }
         return std::nullopt;
     }
     if (client == _clients.end() || message.payload.empty() ||
         message.payload.front() != static_cast<std::byte>(MessageType::kInput)) {
         ++_ignoredMessages;
+        if (client != _clients.end()) {
+            noteError(message.client);  // a connected client sent what it must not
+        }
         return std::nullopt;
     }
     const std::optional<input::InputMessage> decoded = input::decodeInput(message.payload, inputs);
     if (!decoded) {
         ++_droppedInputs;
+        noteError(message.client);
         return std::nullopt;
     }
     for (const input::InputSample& sample : decoded->inputs) {
@@ -546,7 +554,18 @@ void ServerState::sendStates(const ecs::States& states) {
     }
 }
 
-void ServerState::noteDroppedPacket() noexcept { ++_droppedPackets; }
+void ServerState::noteDroppedPacket(const network::ClientId client) {
+    ++_droppedPackets;
+    if (client != 0) {
+        noteError(client);
+    }
+}
+
+void ServerState::noteError(const network::ClientId client) {
+    if (_server) {
+        static_cast<void>(_server->reportError(client, _time()));
+    }
+}
 
 std::size_t ServerState::droppedPacketCount() const noexcept { return _droppedPackets; }
 

@@ -76,7 +76,7 @@ void receive(ecs::ResMut<ServerState> state, ecs::Res<input::InputLayout> inputs
                 .values = packet::formatValues(*schema, decoded->values),
             });
         } else {
-            state->noteDroppedPacket();
+            state->noteDroppedPacket(raw.client);
         }
     }
 }
