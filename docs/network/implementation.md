@@ -13,12 +13,13 @@ code away.
 > **Status (2026-11-30).** M1 (NET-01 to NET-18) is built, and so are parts of later milestones: the encrypted
 > transport, the server clock and RTT on clients (#68), custom packets and their Luau calls (NET-33 to NET-35:
 > `aylo.net.*`), the session resume of the handshake (the server side of NET-30), the engine library and the generic
-> executables (NET-39), capsules in replication (NET-41: `SpawnedCapsule`, #175), and delta snapshots by byte
-> comparison (NET-20 in its V1 form, #199) with its convergence tests and bandwidth benchmark (NET-21, #200,
-> [`benchmarks/replication.md`](../benchmarks/replication.md)). Not built: interpolation of remote entities
-> (NET-22), client reconnection from a script (NET-31, issue #35), rooms and a lobby (NET-24 to NET-26), rate limits (NET-27), prediction and
-> reconciliation (NET-36, NET-37) and quantization (NET-42). The unchecked boxes below are acceptance criteria kept for
-> history; `design.md` and `protocol.md` describe what the code does.
+> executables (NET-39), capsules in replication (NET-41: `SpawnedCapsule`, #175), and delta snapshots by byte comparison
+> (NET-20 in its V1 form, #199) with its convergence tests and bandwidth benchmark (NET-21, #200,
+> [`benchmarks/replication.md`](../benchmarks/replication.md)). Interpolation of remote entities is built too (NET-22,
+> #201: `interpolate = true` on a component). Not built: client reconnection from a script (NET-31, issue #35), rooms
+> and a lobby (NET-24 to NET-26), rate limits (NET-27), prediction and reconciliation (NET-36, NET-37) and quantization
+> (NET-42). The unchecked boxes below are acceptance criteria kept for history; `design.md` and `protocol.md` describe
+> what the code does.
 
 > **Review status: only M1 is reviewed.** The M1 tasks (NET-01 to NET-18) are reviewed and ready to be filed as
 > issues. The tasks of M2 to M8 (NET-19 to NET-45) are a draft kept for later: they give the direction and the
@@ -135,7 +136,7 @@ extend. It leaves out, on purpose:
 | I/O thread, room threads | The server is single-threaded: its `App` polls the socket in `PreUpdate` and runs the game in the same thread (N2 is not met yet) | NET-24, NET-25 |
 | Lobby and rooms | Every client that sends `kReady` joins the one game | NET-26 |
 | Per-entity confirmations, deltas | Built in the V1 form ([18](#18-network-v1)): deltas from the last snapshot a client applied whole, by comparing the encoded bytes; a complete snapshot when there is no usable base | NET-19, NET-20 |
-| Interpolation | Clients display the latest snapshot as is (choppy at 60 Hz on a faster screen, acceptable for a demo) | NET-22 |
+| Interpolation | Built ([18](#18-network-v1)): a component declared `interpolate` is shown about 100 ms in the past, blended between snapshots (`client/Interpolator`) | NET-22 |
 | Rate limits, error budget | Bad packets are dropped, but a flooding client is not disconnected | NET-27 |
 | Reconnection | A client silent for 2 s is closed at once (`reconnectGrace = 0` behaviour) | NET-30 to NET-32 |
 | Custom packets, prefabs, quantization, prediction | Not available | M5, M6, M7 |

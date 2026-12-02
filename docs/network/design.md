@@ -649,10 +649,18 @@ entities; an entity too big for a message of its own is left out, and the snapsh
    directly. The entity the local player controls is the exception: it is predicted and reconciled instead
    ([7.6](#76-client-prediction-and-reconciliation)).
 
-**Interpolation.** The client keeps a display clock about 100 ms behind the newest snapshot tick received,
-advanced every frame by the frame time and gently corrected when it drifts. Entities are drawn
-interpolated between the two snapshots around that time. Ticks, not arrival times, give the spacing between
-snapshots, so network jitter does not make motion speed up and slow down.
+**Interpolation.** Only the components registered as interpolated (`ComponentOptions::interpolated`,
+`interpolate = true` in Luau: replicated plain data) are interpolated; the others are written as each snapshot gives
+them. For those, the client (`client/Interpolator`) keeps the values of each `(NetworkId, component)` with their server
+ticks, and the system `net.interpolate` (PreUpdate, after `net.receive`) writes the blended value every frame. The
+display clock runs `max(2 snapshot intervals, 100 ms)` behind the newest snapshot applied, advanced by the frame time,
+at most 10 % faster or slower to catch up, set right when it drifts more than two delays. Ticks, not arrival times,
+give the spacing between snapshots, so network jitter does not make motion speed up and slow down. `f32`, `f64` and
+vector fields are blended; the others take the older snapshot's value. The display never goes past the newest value.
+
+Deltas do not resend an unchanged value, so a value received at tick `T` after an older one at `L` is first recorded
+again at the last snapshot applied whole before `T` (it was still unchanged there): a body that stood still and starts
+moving moves between that snapshot and `T`, not from `L`.
 
 **Snapshot rate:** set by the `snapshotRate` setting ([Configuration](#configuration)), not fixed in code. It
 must divide the tick rate (60 Hz): a room builds a snapshot every `tickRate / snapshotRate` ticks. The server
