@@ -316,7 +316,10 @@ namespace {
 }  // namespace
 
 Result<BuiltSystem> makeSystem(ecs::App& app, SystemDeclaration declaration, std::shared_ptr<RuntimeHandle> runtime) {
-    if (!ecs::runsIn(declaration.side.value_or(ecs::Side::kServer), app.getSchedules().getRunMode())) {
+    const ecs::RunMode mode = app.getSchedules().getRunMode();
+    // A predicted server system is built whole on a client too: the client runs it on its own player.
+    const bool predictedHere = declaration.predicted && mode == ecs::RunMode::kClient;
+    if (!ecs::runsIn(declaration.side.value_or(ecs::Side::kServer), mode) && !predictedHere) {
         return makeStandIn(app, declaration);
     }
     auto& components = app.getWorld().getComponents();
@@ -383,6 +386,7 @@ Result<BuiltSystem> makeSystem(ecs::App& app, SystemDeclaration declaration, std
             system.setRunCondition(std::move(*condition));
         }
         system.setRunsWhilePaused(declaration.whilePaused);
+        system.setPredicted(declaration.predicted);
         return BuiltSystem{
             .phase = declaration.phase,
             .side = declaration.side,
