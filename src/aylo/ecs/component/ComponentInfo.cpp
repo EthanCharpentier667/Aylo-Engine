@@ -22,6 +22,15 @@ Result<void> validate(const ComponentInfo& info) {
         return fail(ErrorKind::kInvalidType,
                     std::format("Component '{}': a component must be copyable", info.type.name));
     }
+    if (info.interpolated && info.type.replication == ReplicationMode::kNone) {
+        return fail(ErrorKind::kInvalidType,
+                    std::format("Component '{}': an interpolated component must be replicated", info.type.name));
+    }
+    if (info.interpolated && (info.type.hooks.copy != nullptr || info.type.hooks.destruct != nullptr)) {
+        return fail(ErrorKind::kInvalidType,
+                    std::format("Component '{}': an interpolated component must be plain data (no text, no list)",
+                                info.type.name));
+    }
     return {};
 }
 }  // namespace aylo::ecs

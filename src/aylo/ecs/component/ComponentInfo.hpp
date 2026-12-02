@@ -35,10 +35,11 @@ enum class StorageKind : std::uint8_t {
 struct ComponentInfo {
     TypeInfo type;                                 ///< Name, layout, hooks, fields and network options.
     StorageKind storage{StorageKind::kSparseSet};  ///< Where the values live.
+    bool interpolated{false};  ///< Whether a client blends its replicated values (ComponentOptions::interpolated).
 };
 
-/// @brief Checks that a component description is consistent: the rules of every type (validateType()), and a
-/// component must be copyable (actors and snapshots copy it).
+/// @brief Checks that a component description is consistent: the rules of every type (validateType()), a component
+/// must be copyable (actors and snapshots copy it), and an interpolated one must be replicated plain data.
 /// @return Nothing on success, or an ErrorKind::kInvalidType error naming the component and the problem.
 [[nodiscard]] AYLO_ECS_API Result<void> validate(const ComponentInfo& info);
 }  // namespace aylo::ecs
