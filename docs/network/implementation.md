@@ -16,10 +16,11 @@ code away.
 > executables (NET-39), capsules in replication (NET-41: `SpawnedCapsule`, #175), and delta snapshots by byte comparison
 > (NET-20 in its V1 form, #199) with its convergence tests and bandwidth benchmark (NET-21, #200,
 > [`benchmarks/replication.md`](../benchmarks/replication.md)). Interpolation of remote entities is built too (NET-22,
-> #201: `interpolate = true` on a component). Not built: client reconnection from a script (NET-31, issue #35), rooms
-> and a lobby (NET-24 to NET-26), rate limits (NET-27), prediction and reconciliation (NET-36, NET-37) and quantization
-> (NET-42). The unchecked boxes below are acceptance criteria kept for history; `design.md` and `protocol.md` describe
-> what the code does.
+> #201: `interpolate = true` on a component). So is connecting from a script (NET-31 in its V1 form, #35:
+> `aylo.replication.connect`, `disconnect`, `network.autoConnect`); the client does not resume a lost session by itself
+> yet. Not built: rooms and a lobby (NET-24 to NET-26), rate limits (NET-27), prediction and reconciliation (NET-36,
+> NET-37) and quantization (NET-42). The unchecked boxes below are acceptance criteria kept for history; `design.md` and
+> `protocol.md` describe what the code does.
 
 > **Review status: only M1 is reviewed.** The M1 tasks (NET-01 to NET-18) are reviewed and ready to be filed as
 > issues. The tasks of M2 to M8 (NET-19 to NET-45) are a draft kept for later: they give the direction and the
@@ -138,7 +139,7 @@ extend. It leaves out, on purpose:
 | Per-entity confirmations, deltas | Built in the V1 form ([18](#18-network-v1)): deltas from the last snapshot a client applied whole, by comparing the encoded bytes; a complete snapshot when there is no usable base | NET-19, NET-20 |
 | Interpolation | Built ([18](#18-network-v1)): a component declared `interpolate` is shown about 100 ms in the past, blended between snapshots (`client/Interpolator`) | NET-22 |
 | Rate limits, error budget | Bad packets are dropped, but a flooding client is not disconnected | NET-27 |
-| Reconnection | A client silent for 2 s is closed at once (`reconnectGrace = 0` behaviour) | NET-30 to NET-32 |
+| Reconnection | The server side of a resume is built (NET-30); a client connects again from a script ([18](#18-network-v1), #35), as a new session | NET-30 to NET-32 |
 | Custom packets, prefabs, quantization, prediction | Not available | M5, M6, M7 |
 
 ### Demo

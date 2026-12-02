@@ -529,6 +529,15 @@ back ([9](#9-lobby-and-rooms)), next to `kClientLeft` when it is gone for good. 
 `ClientLost{clientId}` / `ClientReconnected{clientId}` ECS event, so a game shows a "player X lost connection"
 notice with an ordinary system and no custom packet. A game that does not want it ignores the events.
 
+
+**From a script (V1, #35).** What the client does by itself after a loss is not built yet. A script decides instead:
+`network.autoConnect = false` keeps the client from connecting at start, `aylo.replication.connect { host, port }`
+starts a new connection (`ClientState::reconnect()`: the current one is left politely, and what it left is dropped:
+replicated entities, manifest, snapshots, interpolation, inputs, packets, states), `aylo.replication.disconnect` leaves,
+and `aylo.replication.localClient` gives `status` (`idle`, `connecting`, `connected`, `disconnected`) and `reason` (the
+`DisconnectReason` or `RejectReason`, `timeout` for no answer, `manifestMismatch`). A new connection is a new session,
+not a resume: the server sees a new client.
+
 ## 7. Replication: `aylo-replication`
 
 This library implements [`20-replication.md`](../ecs/features/20-replication.md) on top of `aylo-network`.
