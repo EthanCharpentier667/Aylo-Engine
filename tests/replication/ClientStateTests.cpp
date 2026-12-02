@@ -664,6 +664,7 @@ TEST_F(ClientStateTest, SendsTheLastThreeInputsAndTheLastAppliedTick) {
     _state.setInput(input);
     std::vector<std::uint32_t> sequences;
     for (int frame = 1; frame <= 4; ++frame) {
+        ASSERT_TRUE(_state.sampleInput());  // a fixed tick numbers it
         const auto message = aylo::replication::input::decodeInput(_state.nextInputMessage(_layout).value(), _layout);
         ASSERT_TRUE(message);
         EXPECT_EQ(message->lastAppliedSnapshot, 12U);
@@ -682,10 +683,35 @@ TEST_F(ClientStateTest, SendsTheLastThreeInputsAndTheLastAppliedTick) {
 
 TEST_F(ClientStateTest, SendsTheNeutralInputWhenTheGameGaveNone) {
     accept();
+    ASSERT_TRUE(_state.sampleInput());
     const auto message = aylo::replication::input::decodeInput(_state.nextInputMessage(_layout).value(), _layout);
     ASSERT_TRUE(message);
     ASSERT_EQ(message->inputs.size(), 1U);
     EXPECT_EQ(message->inputs.front().buttons, 0U);
+}
+
+TEST_F(ClientStateTest, SendsAnInputOnlyOnceAFixedTickNumberedIt) {
+    accept();
+    EXPECT_FALSE(_state.nextInputMessage(_layout));  // a frame with no fixed tick: nothing new to send
+    ASSERT_TRUE(_state.sampleInput());
+    ASSERT_TRUE(_state.sampleInput());  // two ticks in one frame: one message carries both
+    const auto message = aylo::replication::input::decodeInput(_state.nextInputMessage(_layout).value(), _layout);
+    ASSERT_TRUE(message);
+    ASSERT_EQ(message->inputs.size(), 2U);
+    EXPECT_EQ(message->inputs.back().sequence, 2U);
+    EXPECT_FALSE(_state.nextInputMessage(_layout));
+}
+
+TEST_F(ClientStateTest, NumbersAnAxisAsTheServerWillReadIt) {
+    accept();
+    PlayerInput input;
+    input.axes[0] = 0.5F;
+    _state.setInput(input);
+    const auto sample = _state.sampleInput();
+    ASSERT_TRUE(sample);
+    const auto message = aylo::replication::input::decodeInput(_state.nextInputMessage(_layout).value(), _layout);
+    ASSERT_TRUE(message);
+    EXPECT_EQ(sample->axes[0], message->inputs.back().axes[0]);  // predicted with exactly what the server applies
 }
 
 TEST_F(ClientStateTest, FindsTheLocalPlayerByItsOwner) {

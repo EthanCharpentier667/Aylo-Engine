@@ -295,7 +295,7 @@ TEST(ClientPlugin, GivesScriptsTheClientsIdOnceConnected) {
     EXPECT_EQ(local.client, client.state().clientId().value());
 }
 
-TEST(ClientPlugin, SendsOneInputPerFrame) {
+TEST(ClientPlugin, SendsOneInputPerTick) {
     Server server;
     Client client{server.address()};
     client.app()
