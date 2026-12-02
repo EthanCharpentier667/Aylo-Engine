@@ -11,18 +11,22 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <format>
 #include <functional>
 #include <iostream>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <memory>
 #include <optional>
 #include <ranges>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -164,6 +168,28 @@ class TrackingMapper final : public serialization::EntityMapper {
     }
     return parts;
 }
+/// @return The short ids of the components that differ between @p now and @p old, both sorted by short id: a value
+/// changed, or a component in one list only.
+[[nodiscard]] std::vector<std::uint16_t> changedShortIds(const std::vector<snapshot::ComponentValue>& now,
+                                                         const std::vector<snapshot::ComponentValue>& old) {
+    std::vector<std::uint16_t> changed;
+    auto left = now.begin();
+    auto right = old.begin();
+    while (left != now.end() || right != old.end()) {
+        if (right == old.end() || (left != now.end() && left->shortId < right->shortId)) {
+            changed.push_back((left++)->shortId);
+        } else if (left == now.end() || right->shortId < left->shortId) {
+            changed.push_back((right++)->shortId);
+        } else {
+            if (left->bytes != right->bytes) {
+                changed.push_back(left->shortId);
+            }
+            ++left;
+            ++right;
+        }
+    }
+    return changed;
+}
 }  // namespace
 
 ServerState::ServerState(const network::NetworkSettings& network, const ReplicationSettings& settings,
@@ -211,6 +237,97 @@ std::size_t ServerState::droppedInputCount() const noexcept { return _droppedInp
 std::size_t ServerState::ignoredMessageCount() const noexcept { return _ignoredMessages; }
 
 std::size_t ServerState::incompleteSnapshotCount() const noexcept { return _incompleteSnapshots; }
+
+std::size_t ServerState::deltaSnapshotCount() const noexcept { return _deltaSnapshots; }
+
+std::uint64_t ServerState::deltaKey(const std::uint32_t networkId, const std::uint16_t shortId) noexcept {
+    constexpr unsigned kShortIdBits = 16;
+    return (static_cast<std::uint64_t>(networkId) << kShortIdBits) | shortId;
+}
+
+void ServerState::rememberFrame(const std::uint32_t tick,
+                                const std::map<std::uint32_t, snapshot::SpawnRecord>& records) {
+    if (!_frames.empty() && _frames.back().tick >= tick) {
+        _frames.clear();  // the ticks went back: what was remembered describes another run
+    }
+    SnapshotFrame frame{.tick = tick, .records = records};
+    if (!_frames.empty()) {
+        const SnapshotFrame& previous = _frames.back();
+        for (const auto& [networkId, record] : frame.records) {
+            const auto before = previous.records.find(networkId);
+            if (before == previous.records.end()) {
+                continue;  // spawned since: a delta sends it whole
+            }
+            for (const std::uint16_t shortId : changedShortIds(record.components, before->second.components)) {
+                frame.changed.insert(deltaKey(networkId, shortId));
+            }
+        }
+        for (const auto& [networkId, record] : previous.records) {
+            if (!frame.records.contains(networkId)) {
+                frame.gone.push_back(networkId);
+            }
+        }
+    }
+    _frames.push_back(std::move(frame));
+    if (_frames.size() > kSnapshotHistory) {
+        _frames.pop_front();
+    }
+}
+
+std::optional<network::Bytes> ServerState::buildDelta(const std::uint32_t base) const {
+    const auto start = std::ranges::find(_frames, base, &SnapshotFrame::tick);
+    if (base == 0 || start == _frames.end() || std::next(start) == _frames.end()) {
+        return std::nullopt;
+    }
+    // What changed in any snapshot since the base: a client may hold a newer one than the base it confirmed, so a
+    // value that changed and came back must be sent too.
+    std::unordered_set<std::uint64_t> changed;
+    std::set<std::uint32_t> gone;
+    for (auto frame = std::next(start); frame != _frames.end(); ++frame) {
+        changed.insert(frame->changed.begin(), frame->changed.end());
+        gone.insert(frame->gone.begin(), frame->gone.end());
+    }
+    const SnapshotFrame& now = _frames.back();
+    snapshot::Snapshot delta{.tick = now.tick};
+    for (const auto& [networkId, record] : now.records) {
+        if (!start->records.contains(networkId)) {
+            delta.spawns.push_back(record);
+            continue;
+        }
+        snapshot::UpdateRecord update{.networkId = networkId};
+        for (const snapshot::ComponentValue& value : record.components) {
+            if (changed.contains(deltaKey(networkId, value.shortId))) {
+                update.components.push_back(value);
+            }
+        }
+        if (!update.components.empty()) {
+            delta.updates.push_back(std::move(update));
+        }
+    }
+    constexpr unsigned kShortIdBits = 16;
+    for (const std::uint64_t key : changed) {
+        const auto networkId = static_cast<std::uint32_t>(key >> kShortIdBits);
+        const auto shortId = static_cast<std::uint16_t>(key & std::numeric_limits<std::uint16_t>::max());
+        const auto record = now.records.find(networkId);
+        if (record != now.records.end() &&
+            std::ranges::find(record->second.components, shortId, &snapshot::ComponentValue::shortId) ==
+                record->second.components.end()) {
+            delta.removals.push_back({.networkId = networkId, .shortId = shortId});
+        }
+    }
+    std::ranges::sort(delta.removals, [](const snapshot::RemovalRecord& left, const snapshot::RemovalRecord& right) {
+        return std::pair{left.networkId, left.shortId} < std::pair{right.networkId, right.shortId};
+    });
+    for (const std::uint32_t networkId : gone) {
+        if (!now.records.contains(networkId)) {
+            delta.despawns.push_back(networkId);
+        }
+    }
+    if (snapshot::computeWireSize(delta) > network::protocol::kMaxMessageSize) {
+        return std::nullopt;
+    }
+    return snapshot::encode(delta);
+}
 
 bool ServerState::hasClient(const network::ClientId client) const noexcept { return _clients.contains(client); }
 
@@ -317,8 +434,11 @@ std::optional<ServerNotification> ServerState::handle(const network::server::Ser
         const bool malformed = _packetRegistry != nullptr &&
                                !packet::isAcceptedPacket(*_packetRegistry, packet::PacketDirection::kToServer,
                                                          message.channel, message.payload);
-        if (malformed || client->second.pendingPackets >= kMaxPendingPackets) {
+        if (malformed) {
             ++_droppedPackets;
+            noteError(message.client);
+        } else if (client->second.pendingPackets >= kMaxPendingPackets) {
+            ++_droppedPackets;  // too many at once: dropped, but not an error
         } else {
             ++client->second.pendingPackets;
             _packets.push_back(
@@ -338,17 +458,22 @@ std::optional<ServerNotification> ServerState::handle(const network::server::Ser
             _server->flush(_time());
         } else {
             ++_droppedInputs;
+            noteError(message.client);
         }
         return std::nullopt;
     }
     if (client == _clients.end() || message.payload.empty() ||
         message.payload.front() != static_cast<std::byte>(MessageType::kInput)) {
         ++_ignoredMessages;
+        if (client != _clients.end()) {
+            noteError(message.client);  // a connected client sent what it must not
+        }
         return std::nullopt;
     }
     const std::optional<input::InputMessage> decoded = input::decodeInput(message.payload, inputs);
     if (!decoded) {
         ++_droppedInputs;
+        noteError(message.client);
         return std::nullopt;
     }
     for (const input::InputSample& sample : decoded->inputs) {
@@ -429,7 +554,18 @@ void ServerState::sendStates(const ecs::States& states) {
     }
 }
 
-void ServerState::noteDroppedPacket() noexcept { ++_droppedPackets; }
+void ServerState::noteDroppedPacket(const network::ClientId client) {
+    ++_droppedPackets;
+    if (client != 0) {
+        noteError(client);
+    }
+}
+
+void ServerState::noteError(const network::ClientId client) {
+    if (_server) {
+        static_cast<void>(_server->reportError(client, _time()));
+    }
+}
 
 std::size_t ServerState::droppedPacketCount() const noexcept { return _droppedPackets; }
 
@@ -517,10 +653,13 @@ std::vector<network::server::SendMessage> ServerState::buildSnapshots(const std:
         }
     }
 
+    for (auto& [networkId, record] : records) {
+        std::ranges::sort(record.components, std::ranges::less{}, &snapshot::ComponentValue::shortId);
+    }
+    rememberFrame(tick, records);
     std::vector<snapshot::SpawnRecord> listed;
     listed.reserve(records.size());
     for (auto& [networkId, record] : records) {
-        std::ranges::sort(record.components, std::ranges::less{}, &snapshot::ComponentValue::shortId);
         listed.push_back(std::move(record));
     }
     const std::vector<snapshot::Snapshot> parts = splitIntoParts(tick, std::move(listed));
@@ -550,6 +689,13 @@ std::vector<network::server::SendMessage> ServerState::buildSnapshots(const std:
     std::vector<network::server::SendMessage> commands;
     commands.reserve(clients.size() * encoded.size());
     for (const network::ClientId client : clients) {
+        if (std::optional<network::Bytes> delta = buildDelta(_clients.at(client).lastAppliedSnapshot)) {
+            snapshot::setLastProcessedInput(*delta, _clients.at(client).inputs.lastProcessed());
+            commands.push_back(
+                {.client = client, .channel = network::Channel::kUnreliable, .payload = std::move(*delta)});
+            ++_deltaSnapshots;
+            continue;
+        }
         for (const network::Bytes& part : encoded) {
             network::Bytes payload = part;
             snapshot::setLastProcessedInput(payload, _clients.at(client).inputs.lastProcessed());

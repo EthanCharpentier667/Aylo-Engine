@@ -71,5 +71,4 @@ clients draw it and send their inputs. The same scripts load on both sides, and 
 
 !!! note "Not there yet"
     Parts of the engine are still being built. Pages say what does not exist yet: do not rely on it. In a networked
-    game, remote entities are not smoothed between snapshots and a client cannot reconnect from a script yet
-    (see [Networking](networking.md)).
+    game, a correction of the predicted player snaps instead of fading (see [Networking](networking.md#prediction)).

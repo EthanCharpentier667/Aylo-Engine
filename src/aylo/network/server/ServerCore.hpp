@@ -22,6 +22,7 @@
 #include "aylo/network/io/Address.hpp"
 #include "aylo/network/protocol/Packets.hpp"
 #include "aylo/network/server/ClientInfo.hpp"
+#include "aylo/network/server/RateLimit.hpp"
 #include "aylo/network/server/RoomMessages.hpp"
 #include "aylo/network/server/Session.hpp"
 
@@ -107,6 +108,16 @@ class AYLO_NETWORK_API ServerCore {
 
     /// @brief Gives how many messages were dropped because their type is not allowed in the state of the session.
     [[nodiscard]] std::uint64_t unexpectedMessageCount() const noexcept;
+    /// @brief Gives how many datagrams were dropped for going over a rate: a session's datagrams, an address's
+    /// connection requests.
+    [[nodiscard]] std::uint64_t rateLimitedCount() const noexcept;
+
+    /// @brief Counts a protocol error of a client that the layer above found (an input or a packet it cannot read).
+    /// Over NetworkSettings::maxErrors within NetworkSettings::errorWindow, the client is disconnected with
+    /// DisconnectReason::kProtocolError. A malformed datagram or a message of the wrong type counts the same, here.
+    /// @return Whether the client was disconnected.
+    bool reportError(ClientId client, TimePoint now);
+
     /// @brief Gives the public key of the server's identity: what clients pin (`NetworkSettings::trustedServerKey`).
     [[nodiscard]] const crypto::Key& identityKey() const noexcept;
     /// @brief Gives the key exchange key of this run, which every `Challenge` carries.
@@ -133,7 +144,17 @@ class AYLO_NETWORK_API ServerCore {
     void handleDisconnect(const io::Address& from, const protocol::Disconnect& disconnect);
 
     /// @brief Handles the messages delivered by the connection of `session`, according to its state.
-    void processMessages(Session& session);
+    void processMessages(Session& session, TimePoint now);
+
+    /// @return Whether the IP address of @p from may send a connection request now
+    /// (NetworkSettings::connectRequestsPerSecond).
+    [[nodiscard]] bool allowsConnectRequest(const io::Address& from, TimePoint now);
+
+    /// @brief The connection requests of one IP address.
+    struct ConnectBucket {
+        TokenBucket bucket;  ///< Its requests.
+        TimePoint seen;      ///< When it last sent one.
+    };
 
     /// @brief Creates the session of an accepted challenge and queues `Accepted` and the welcome messages.
     void accept(const io::Address& from, std::uint64_t challenge, const crypto::SessionKeys& keys, TimePoint now);
@@ -160,21 +181,23 @@ class AYLO_NETWORK_API ServerCore {
     /// @brief Queues a datagram already encoded for `to`.
     void replyBytes(const io::Address& to, Bytes bytes);
 
-    NetworkSettings _settings;                                    ///< Limits and delays.
-    RandomSource _random;                                         ///< Source of challenges, tokens and keys.
-    crypto::Identity _identity;                                   ///< Proves the server's keys.
-    crypto::KeyExchange _exchange;                                ///< This run's key exchange key.
-    crypto::Signature _exchangeSignature;                         ///< `_identity`'s signature of `_exchange`.
-    std::vector<Bytes> _welcomeMessages;                          ///< Sent to every new session.
-    std::unordered_map<io::Address, PendingChallenge> _pending;   ///< Challenges awaiting their echo.
-    std::unordered_map<io::Address, ClientId> _clientsByAddress;  ///< Session of each address.
-    std::map<ClientId, Session> _sessions;                        ///< Ordered, so the output is reproducible.
-    ClientId _nextClient{1};                                      ///< Id of the next session.
-    std::uint64_t _nextOrder{0};                                  ///< Rank of the next challenge.
-    bool _isShutDown{false};                                      ///< True once `shutdown` ran.
-    std::vector<OutgoingDatagram> _outgoing;                      ///< Replies and disconnects to send.
-    std::vector<ServerEvent> _events;                             ///< Events for the game.
-    std::uint64_t _malformedPackets{0};                           ///< Malformed `kData` dropped.
-    std::uint64_t _unexpectedMessages{0};                         ///< Messages of a type not allowed.
+    NetworkSettings _settings;                                       ///< Limits and delays.
+    RandomSource _random;                                            ///< Source of challenges, tokens and keys.
+    crypto::Identity _identity;                                      ///< Proves the server's keys.
+    crypto::KeyExchange _exchange;                                   ///< This run's key exchange key.
+    crypto::Signature _exchangeSignature;                            ///< `_identity`'s signature of `_exchange`.
+    std::vector<Bytes> _welcomeMessages;                             ///< Sent to every new session.
+    std::unordered_map<io::Address, PendingChallenge> _pending;      ///< Challenges awaiting their echo.
+    std::unordered_map<io::Address, ClientId> _clientsByAddress;     ///< Session of each address.
+    std::map<ClientId, Session> _sessions;                           ///< Ordered, so the output is reproducible.
+    ClientId _nextClient{1};                                         ///< Id of the next session.
+    std::uint64_t _nextOrder{0};                                     ///< Rank of the next challenge.
+    bool _isShutDown{false};                                         ///< True once `shutdown` ran.
+    std::vector<OutgoingDatagram> _outgoing;                         ///< Replies and disconnects to send.
+    std::vector<ServerEvent> _events;                                ///< Events for the game.
+    std::uint64_t _malformedPackets{0};                              ///< Malformed `kData` dropped.
+    std::uint64_t _unexpectedMessages{0};                            ///< Messages of a type not allowed.
+    std::uint64_t _rateLimited{0};                                   ///< Datagrams dropped for going over a rate.
+    std::unordered_map<io::Address, ConnectBucket> _connectBuckets;  ///< The requests of each IP address.
 };
 }  // namespace aylo::network::server

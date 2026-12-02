@@ -8,6 +8,7 @@
 #include "aylo/network/server/ServerCore.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -187,12 +188,18 @@ std::uint64_t ServerCore::malformedPacketCount() const noexcept { return _malfor
 
 std::uint64_t ServerCore::unexpectedMessageCount() const noexcept { return _unexpectedMessages; }
 
+std::uint64_t ServerCore::rateLimitedCount() const noexcept { return _rateLimited; }
+
 const crypto::Key& ServerCore::identityKey() const noexcept { return _identity.publicKey(); }
 
 const crypto::Key& ServerCore::exchangeKey() const noexcept { return _exchange.publicKey; }
 
 void ServerCore::handleConnectRequest(const io::Address& from, const protocol::ConnectRequest& request,
                                       const TimePoint now) {
+    if (!allowsConnectRequest(from, now)) {
+        ++_rateLimited;
+        return;
+    }
     if (request.version != protocol::kProtocolVersion) {
         reply(from, protocol::Rejected{.reason = RejectReason::kVersionMismatch});
         return;
@@ -257,11 +264,16 @@ void ServerCore::handleData(const io::Address& from, const protocol::Data& data,
     if (session == nullptr) {
         return;
     }
-    if (!session->connection.receive(data, now)) {
-        ++_malformedPackets;
+    if (!session->datagrams.take(now)) {
+        ++_rateLimited;
         return;
     }
-    processMessages(*session);
+    if (!session->connection.receive(data, now)) {
+        ++_malformedPackets;
+        reportError(session->client, now);
+        return;
+    }
+    processMessages(*session, now);
 }
 
 void ServerCore::handleDisconnect(const io::Address& from, const protocol::Disconnect& disconnect) {
@@ -271,10 +283,13 @@ void ServerCore::handleDisconnect(const io::Address& from, const protocol::Disco
     }
 }
 
-void ServerCore::processMessages(Session& session) {
+void ServerCore::processMessages(Session& session, const TimePoint now) {
+    const ClientId client = session.client;
+    std::size_t errors = 0;
     for (auto& [channel, payload] : session.connection.takeMessages()) {
         if (payload.empty()) {
             ++_unexpectedMessages;
+            ++errors;
             continue;
         }
         const auto type = static_cast<std::uint8_t>(payload.front());
@@ -284,6 +299,7 @@ void ServerCore::processMessages(Session& session) {
                 _events.emplace_back(ClientJoined{.client = session.client});
             } else {
                 ++_unexpectedMessages;
+                ++errors;
             }
         } else if (type >= kFirstGameMessageType) {
             _events.emplace_back(ClientMessage{
@@ -293,8 +309,47 @@ void ServerCore::processMessages(Session& session) {
             });
         } else if (type != kReadyMessageType) {
             ++_unexpectedMessages;
+            ++errors;
         }
     }
+    // Counted once the messages are out: an error may disconnect the session, which ends it.
+    for (std::size_t error = 0; error < errors && _sessions.contains(client); ++error) {
+        reportError(client, now);
+    }
+}
+
+bool ServerCore::reportError(const ClientId client, const TimePoint now) {
+    const auto session = _sessions.find(client);
+    if (session == _sessions.end()) {
+        return false;
+    }
+    if (session->second.errors.note(now)) {
+        disconnect(client, DisconnectReason::kProtocolError);
+        return true;
+    }
+    return false;
+}
+
+bool ServerCore::allowsConnectRequest(const io::Address& from, const TimePoint now) {
+    const io::Address source{from.bytes(), 0};  // per IP address, whatever its port
+    auto bucket = _connectBuckets.find(source);
+    if (bucket == _connectBuckets.end()) {
+        if (_connectBuckets.size() >= _settings.maxTrackedAddresses) {
+            // Bounded: forget every address that could have its bucket full again by now, or else all of them.
+            const auto full = std::chrono::duration<double>{1.0};
+            std::erase_if(_connectBuckets, [&](const auto& entry) { return now - entry.second.seen > full; });
+            if (_connectBuckets.size() >= _settings.maxTrackedAddresses) {
+                _connectBuckets.clear();
+            }
+        }
+        bucket = _connectBuckets
+                     .emplace(source, ConnectBucket{.bucket = TokenBucket{_settings.connectRequestsPerSecond,
+                                                                          _settings.connectRequestsPerSecond},
+                                                    .seen = now})
+                     .first;
+    }
+    bucket->second.seen = now;
+    return bucket->second.bucket.take(now);
 }
 
 void ServerCore::accept(const io::Address& from, const std::uint64_t challenge, const crypto::SessionKeys& keys,
@@ -317,6 +372,8 @@ void ServerCore::accept(const io::Address& from, const std::uint64_t challenge, 
                 .accepted = protocol::PacketCodec::encode(protocol::Accepted{
                     .sealed = protocol::sealAccepted(
                         keys.transmit, {.sessionToken = token, .client = id, .resumeToken = resumeToken})}),
+                .datagrams = TokenBucket{_settings.datagramsPerSecond, _settings.datagramBurst},
+                .errors = ErrorBudget{_settings.maxErrors, _settings.errorWindow},
             });
     _clientsByAddress[from] = id;
     replyBytes(from, entry->second.accepted);

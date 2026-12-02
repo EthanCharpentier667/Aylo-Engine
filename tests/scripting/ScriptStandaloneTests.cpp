@@ -62,16 +62,23 @@ engine.net.packet("t.Down", { direction = "toClients", channel = "reliable", fie
 
 engine.ecs.system("t.Client", {
     phase = "Update", side = "client", query = {},
-    calls = { "aylo.net.sendToServer", "aylo.replication.localClient" },
+    calls = { "aylo.net.sendToServer", "aylo.replication.localClient", "aylo.replication.connect",
+              "aylo.replication.disconnect" },
     events = { read = { "net.PacketReceived" }, send = { "test.standalone.Checked" } },
     run = function(ctx)
         for _, packet in engine.net.received(ctx) do
             ctx.events.send("test.standalone.Checked", { what = "client:" .. packet.name .. ":" .. packet.sender })
         end
+        if not Sent then
+            -- Standalone: the server is here, so connect and disconnect do nothing.
+            ctx.call("aylo.replication.disconnect", {})
+            ctx.call("aylo.replication.connect", { host = "127.0.0.1", port = 4242 })
+        end
         local me = ctx.call("aylo.replication.localClient", {})
         if not Sent then
             Sent = true
-            ctx.events.send("test.standalone.Checked", { what = "local:" .. tostring(me.connected) .. ":" .. me.client .. ":" .. ctx.side })
+            ctx.events.send("test.standalone.Checked", {
+                what = "local:" .. tostring(me.connected) .. ":" .. me.client .. ":" .. me.status .. ":" .. me.reason .. ":" .. ctx.side })
             engine.net.sendToServer(ctx, "t.Up", { n = 7 })
         end
     end,
@@ -178,7 +185,7 @@ TEST(ScriptStandalone, TheLocalPlayerJoinsAndIsClientOne) {
     const std::vector<std::string> first = world.frame();
 
     EXPECT_TRUE(has(first, "joined:1:server"));
-    EXPECT_TRUE(has(first, "local:true:1:client"));
+    EXPECT_TRUE(has(first, "local:true:1:connected::client"));
 }
 
 TEST(ScriptStandalone, PacketsLoopBackToTheSideTheyTravelTo) {

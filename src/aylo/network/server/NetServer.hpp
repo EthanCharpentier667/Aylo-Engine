@@ -66,6 +66,11 @@ class AYLO_NETWORK_API NetServer {
     /// client existed.
     bool execute(ServerCommand command);
 
+    /// @brief Counts a protocol error of a client found by the game's layer (ServerCore::reportError()); too many
+    /// disconnect it. Its disconnect leaves at the next `poll` or `flush`.
+    /// @return Whether the client was disconnected.
+    bool reportError(ClientId client, TimePoint now);
+
     /// @brief Sends now what the commands queued, instead of waiting for the next `poll`.
     /// @param now The current time.
     void flush(TimePoint now);

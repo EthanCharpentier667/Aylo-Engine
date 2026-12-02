@@ -330,7 +330,7 @@ std::unique_ptr<aylo::ecs::Plugin> makeNetworkPlugin(const aylo::ecs::RunMode mo
                                                      const aylo::engine::CommandLine& commandLine, const bool isDebug) {
     const aylo::core::config::Settings network = settings.section("network");
 
-    network.checkKeys({"host", "port", "identityFile", "serverKey"}, "network");
+    network.checkKeys({"host", "port", "identityFile", "serverKey", "autoConnect"}, "network");
     if (mode == aylo::ecs::RunMode::kServer) {
         aylo::network::NetworkSettings server;
 
@@ -360,7 +360,9 @@ std::unique_ptr<aylo::ecs::Plugin> makeNetworkPlugin(const aylo::ecs::RunMode mo
         }
         aylo::network::NetworkSettings client;
         client.trustedServerKey = readServerKey(network);
-        return std::make_unique<aylo::replication::client::ClientPlugin>(*address, client);
+        auto plugin = std::make_unique<aylo::replication::client::ClientPlugin>(*address, client);
+        plugin->setAutoConnect(network.getBool("autoConnect", true));
+        return plugin;
     }
     return nullptr;
 }

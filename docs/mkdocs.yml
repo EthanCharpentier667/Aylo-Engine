@@ -82,6 +82,7 @@ nav:
       - Physics: benchmarks/physics.md
       - Audio: benchmarks/audio.md
       - Capsule format: benchmarks/capsule-format.md
+      - Replication: benchmarks/replication.md
   - Accessibility: Accessibility.md
   - Release:
       - release/README.md

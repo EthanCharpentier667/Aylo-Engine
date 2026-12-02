@@ -44,6 +44,8 @@ constexpr std::size_t kSampleFixedSize = 16;
 }
 }  // namespace
 
+float roundTripAxis(const float value) noexcept { return dequantize(quantize(value)); }
+
 network::Bytes encodeInput(const InputMessage& message, const InputLayout& layout) {
     const std::size_t slots = layout.axisSlotCount();
     network::Bytes bytes(kHeaderSize + (message.inputs.size() * (kSampleFixedSize + (slots * 2))));

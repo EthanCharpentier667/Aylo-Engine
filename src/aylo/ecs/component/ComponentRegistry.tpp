@@ -12,6 +12,7 @@ ComponentInfo KindTraits<ComponentInfo>::make(const ComponentOptions& options) {
     info.storage = options.storage;
     info.type.presence = options.presence;
     info.type.replication = options.replication;
+    info.interpolated = options.interpolated;
     return info;
 }
 }  // namespace aylo::ecs

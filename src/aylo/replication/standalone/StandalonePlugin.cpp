@@ -33,7 +33,15 @@ namespace {
 void start() {}
 
 /// @brief `aylo.replication.localClient`: the local client is always connected.
-client::LocalClient localClient() { return client::LocalClient{.connected = true, .client = LocalSession::kClient}; }
+client::LocalClient localClient() {
+    return client::LocalClient{.connected = true, .client = LocalSession::kClient, .status = "connected", .reason = ""};
+}
+
+/// @brief `aylo.replication.connect`: nothing to connect to, the server is here.
+void connect(const client::ConnectArguments& /*arguments*/) {}
+
+/// @brief `aylo.replication.disconnect`: nothing to leave.
+void disconnect() {}
 
 /// @brief PreUpdate: announces the local client once and delivers the packets sent since the last frame.
 void receive(ecs::ResMut<LocalSession> session, ecs::Res<packet::PacketRegistry> packets,
@@ -87,6 +95,8 @@ void StandalonePlugin::build(ecs::App& app) {
     app.insertResource(LocalSession{});
     app.addPlugin(ReplicationPlugin{});
     app.addCall(std::string{client::kLocalClientCall}, &localClient);
+    app.addCall(std::string{client::kConnectCall}, &connect);
+    app.addCall(std::string{client::kDisconnectCall}, &disconnect);
     app.addSystem(ecs::Phase::kStartup, std::string{kStartSystem}, &start);
     app.addSystem(ecs::Phase::kPreUpdate, std::string{kReceiveSystem}, &receive);
     app.addSystem(ecs::Phase::kFixedUpdate, std::string{kApplyInputsSystem}, &applyInputs);

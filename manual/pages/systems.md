@@ -34,6 +34,7 @@ engine.ecs.system("game.MoveShips", {
 | `after`, `before` | Names of systems it must run after or before. |
 | `inState`, `onEnter`, `onExit` | `{ machine, value }`: runs only in a game state, or once when the game enters or leaves it. See [States](states.md). |
 | `whilePaused` | `true` (default) or `false`: whether it runs in a paused frame, see [Phases](#phases). |
+| `predict` | `false` (default) or `true`: a client also runs this server system on its own player, ahead of the server. See [Prediction](networking.md#prediction). |
 
 Any other option is an error naming the system.
 

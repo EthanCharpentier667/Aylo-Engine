@@ -92,6 +92,12 @@ void Schedules::build() {
 
 void Schedules::run(Phase phase, bool simulates) { at(phase).run(simulates); }
 
+bool Schedules::hasPredicted() const noexcept {
+    return std::next(_schedules.begin(), static_cast<std::ptrdiff_t>(Phase::kFixedUpdate))->hasPredicted();
+}
+
+void Schedules::runPredicted() { at(Phase::kFixedUpdate).runPredicted(); }
+
 bool Schedules::isPaused() const noexcept { return _paused; }
 
 void Schedules::setPaused(bool paused) noexcept {

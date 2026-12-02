@@ -43,6 +43,10 @@ bool System::runsWhilePaused() const noexcept { return _whilePaused; }
 
 void System::setRunsWhilePaused(bool runs) noexcept { _whilePaused = runs; }
 
+bool System::isPredicted() const noexcept { return _predicted; }
+
+void System::setPredicted(const bool predicted) noexcept { _predicted = predicted; }
+
 void System::setRunCondition(RunCondition condition) { _condition = std::move(condition); }
 
 bool System::hasRunCondition() const noexcept { return static_cast<bool>(_condition); }

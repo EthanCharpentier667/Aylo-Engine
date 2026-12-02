@@ -12,6 +12,7 @@
 #include "aylo/network/Types.hpp"
 #include "aylo/network/connection/Connection.hpp"
 #include "aylo/network/io/Address.hpp"
+#include "aylo/network/server/RateLimit.hpp"
 
 namespace aylo::network::server {
 /// @brief Where a session is between the handshake and the game.
@@ -30,5 +31,7 @@ struct Session {
     SessionState state;                 ///< Welcoming or ready.
     connection::Connection connection;  ///< The transport state.
     Bytes accepted;                     ///< The `Accepted` datagram, sent again if the challenge response repeats.
+    TokenBucket datagrams;              ///< The datagrams it may send (NetworkSettings::datagramsPerSecond).
+    ErrorBudget errors;                 ///< Its protocol errors of the last NetworkSettings::errorWindow.
 };
 }  // namespace aylo::network::server

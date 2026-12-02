@@ -23,6 +23,9 @@ struct ComponentOptions {
     StorageKind storage{StorageKind::kSparseSet};         ///< Where the values live.
     Presence presence{Presence::kBoth};                   ///< On which side of the network it exists.
     ReplicationMode replication{ReplicationMode::kNone};  ///< How the server sends it.
+    /// Whether a client shows its replicated values blended between two snapshots, a little in the past, instead of
+    /// as each snapshot gives them. Only for a replicated component of plain data (no text, no list).
+    bool interpolated{false};
 };
 
 /// @brief The options a C++ component is registered with when none are given (Components::registerType()). An
