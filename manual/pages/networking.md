@@ -91,6 +91,45 @@ it from the action you care about (for example `fire`). It is **untrusted**: the
 can write anything. The server never rejects an input for it, but turns a value that is not a finite number `>= 0`
 into `0`. See [Security](#security).
 
+## Smooth motion
+
+The server sends its world many times a second, but not every frame: shown as it arrives, what the server moves jumps
+from one update to the next. Declare the component that moves with `interpolate = true` and the clients show it
+blended between the updates instead:
+
+```luau
+engine.ecs.component("game.Ship", {
+	fields = { position = "vec2", angle = "f32", player = "u32" },
+	replication = "everyChange",
+	interpolate = true,
+})
+```
+
+A client system that copies `game.Ship` into the `aylo.Transform2D` it draws (as the [quickstart](quickstart.md#step-4-move-the-ship)
+does) then draws a ship that glides. Nothing else changes in your scripts: the server writes `game.Ship` as before, and
+the client reads it as before.
+
+What the client sees:
+
+- **A little in the past.** Each client shows the world as it was two server updates ago, and at least 0.1 s ago:
+  with the default 60 updates a second, 0.1 s. That leaves an update to blend towards even when one is lost.
+- **Numbers and vectors blend**: the `f32`, `f64`, `vec2`, `vec3` and `vec4` fields. Every other field (`i32`, `bool`,
+  `entity`, `string`...) changes at once, when the display reaches the update that changed it.
+- **No guessing ahead.** When no newer update has come (the server went quiet, the link dropped), the value holds.
+- **The server's own world is not touched**: the server, a standalone run and the editor's standalone Play see the
+  values as written.
+
+Pitfalls:
+
+- `interpolate` needs a replicated component: `interpolate = true` with `replication = "none"` is the error
+  `an interpolated component must be replicated`. `interpolate = 1` is the error `'interpolate' must be true or false`.
+- **An angle that wraps** (from `3.1` to `-3.1`) blends the long way round, a turn the other way. Keep a replicated
+  angle continuous (let it grow past `math.pi`) and wrap it when you use it.
+- **A teleport glides** across the gap during one update. To jump, despawn the entity and spawn a new one, or keep
+  the teleport out of the interpolated component.
+- **The player's own entity is in the past too**: its moves show about 0.1 s after the key, plus the round trip. Leave
+  out `interpolate` on what the player drives until prediction exists (see [Not available yet](#not-available-yet)).
+
 ## Server time and RTT
 
 A game that runs to a beat (a rhythm game, a timed round) needs every machine to agree on one clock: the server's.
@@ -362,9 +401,6 @@ sides. A networked game runs there **unchanged**; the engine plays the server wi
 
 ## Not available yet
 
-- **Smoothing of remote entities.** A client shows each replicated value as the last snapshot gave it: what the server
-  moves jumps from one snapshot to the next. `aylo.TransformInterpolation` smooths only the fixed ticks of this
-  machine (see [Smooth movement](systems.md#smooth-movement)).
 - **Prediction.** A client does not predict for you: the player's own ship moves when the server's snapshot comes
   back. You can predict your own movement on the client with the physics' move-and-slide calls, which give the same
   result on both sides (see [Physics](physics.md)), but no helper corrects it from the server yet.
