@@ -68,7 +68,8 @@ client learns its own id with `engine.net.localClient(ctx)` (the call `aylo.repl
 
 1. Declare the actions with `engine.input.action` in a file both sides load. The actions are part of the network
    layout; the client and the server must declare the same ones.
-2. On a client, the engine fills the input it sends from the actions of the same names. You write no input code.
+2. On a client, the engine fills the input it sends from the actions of the same names, one input each fixed tick
+   (`FixedUpdate`), as the server applies one each tick. You write no input code.
 3. On the server, read a player's action with `engine.input.read(ctx, entity, action)`, in a system that queries
    entities with `net.PlayerInput`:
 
@@ -127,8 +128,71 @@ Pitfalls:
   angle continuous (let it grow past `math.pi`) and wrap it when you use it.
 - **A teleport glides** across the gap during one update. To jump, despawn the entity and spawn a new one, or keep
   the teleport out of the interpolated component.
-- **The player's own entity is in the past too**: its moves show about 0.1 s after the key, plus the round trip. Leave
-  out `interpolate` on what the player drives until prediction exists (see [Not available yet](#not-available-yet)).
+- **The player's own entity is in the past too**, unless you [predict](#prediction) it: its moves show about 0.1 s
+  after the key, plus the round trip. A predicted player is never blended: its client shows its prediction.
+
+## Prediction
+
+Without prediction, the player's own ship moves only when the server's update comes back: a round trip after the key,
+which feels slow in an action game. With `predict = true` on the server system that moves a player from its input, the
+client runs that same system on its own player at once, and corrects it when the server answers:
+
+```luau
+-- scripts/shared/movement.luau: required from the shared entry, so that both sides load it.
+local SPEED = 200
+
+engine.ecs.system("game.MoveShips", {
+	phase = "FixedUpdate",
+	side = "server",
+	predict = true,
+	after = { "net.applyInputs" },
+	query = { write = { "game.Ship" }, with = { "net.PlayerInput" } },
+	calls = { "aylo.replication.readInput" },
+	run = function(ctx)
+		for entity, ship in ctx.query do
+			local move = engine.input.read(ctx, entity, "move").vector
+			local step = SPEED * ctx.time.fixedDelta
+			ship.position = { x = ship.position.x + move.x * step, y = ship.position.y - move.y * step }
+		end
+	end,
+})
+```
+
+The server runs it as any server system, for every player. Each client runs it only on **its own player** (the
+entity whose `net.Owner` is its client id, which the engine gives a `net.PlayerInput` on that client), once per input
+it sends. When an update of the server arrives, the client puts every replicated component of its player back to the
+server's values, then runs the system again for each input the server has not applied yet. When both sides ran the
+same inputs (the usual case), the result is where the player already was, and nothing shows. When the server knew
+something the client did not (another ship pushed it, it was stunned, inputs were lost on the way), the player jumps to
+the server's answer.
+
+What the system must follow:
+
+- **Load it on both sides**: declare it in a script the shared entry (`scripts.main`, see
+  [Project settings](project-settings.md#scripts)) requires, not in a server-only one, or the client has nothing to
+  run.
+- **`phase = "FixedUpdate"`, `side = "server"`**, and a `query` that asks for `net.PlayerInput` (in `read`, `write` or
+  `with`): on a client, only its own player has one. Order it `after = { "net.applyInputs" }`, which gives the tick's
+  input on every side.
+- **Only movement.** The client runs it again and again for the same input: it must only write the player's own
+  replicated components. Firing, damage, scores, spawns, sounds, events and packets go in a separate server system
+  (a muzzle flash can play at once in a client system).
+- **The same result on both sides**: use `ctx.time.fixedDelta`, never `math.random` or the clock. The axes the client
+  predicts with are rounded as the server receives them, so the two compute the same numbers. Every call it makes must
+  exist on a client too (`aylo.replication.readInput` does): the plugins it calls must be in the client's `plugins`.
+
+Pitfalls:
+
+- `predict = true` in another phase is the error `is predicted ('predict = true'): its 'phase' must be "FixedUpdate"`;
+  with `side = "client"` or `"both"`, `its 'side' must be "server"`; without `net.PlayerInput` in the query (or only in
+  `optionalRead`, `optionalWrite` or `without`), `its 'query' must ask for 'net.PlayerInput'`. `predict = 1` is
+  `'predict' must be true or false`.
+- **A correction snaps**: there is no fading of the difference yet. On a steady link it does not happen; on a link that
+  loses inputs, the player jumps a little now and then.
+- **A long silence stops it.** The client keeps at most 64 inputs the server has not confirmed, about a second at 60
+  ticks a second. Past that, it stops predicting (the player stays still), and the next update puts it back on the
+  server's values and starts again.
+- A server, a standalone run and the editor's Play have no delay: the system runs there once a tick, as any other.
 
 ## Server time and RTT
 
@@ -471,8 +535,7 @@ sides. A networked game runs there **unchanged**; the engine plays the server wi
 
 ## Not available yet
 
-- **Prediction.** A client does not predict for you: the player's own ship moves when the server's snapshot comes
-  back. You can predict your own movement on the client with the physics' move-and-slide calls, which give the same
-  result on both sides (see [Physics](physics.md)), but no helper corrects it from the server yet.
+- **Smoothing of corrections.** A [predicted](#prediction) player that the server corrects jumps to the server's
+  answer; the difference does not fade over a few frames yet.
 - A player name sent at connection. Until then, send a name in a packet of your own (the Haxball example's
   `game.Join`).
