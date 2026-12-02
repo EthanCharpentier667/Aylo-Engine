@@ -148,6 +148,35 @@ TEST(ScriptHost, ReplicationModeIsRead) {
     EXPECT_EQ(layout->fields[0].name, "owner");
 }
 
+TEST(ScriptHost, InterpolateIsReadAndDefaultsToFalse) {
+    const Fixture fixture;
+    EXPECT_EQ(fixture.run(R"(
+        engine.ecs.component("game.Ship", {
+            fields = { position = "vec2", angle = "f32" },
+            replication = "everyChange",
+            interpolate = true,
+        })
+        engine.ecs.component("game.Score", { fields = { points = "i32" }, replication = "everyChange" })
+    )"),
+              "");
+    const auto& components = fixture.app.getWorld().getComponents();
+    EXPECT_TRUE(components.getRegistry().findById(components.find("game.Ship").value())->interpolated);
+    EXPECT_FALSE(components.getRegistry().findById(components.find("game.Score").value())->interpolated);
+}
+
+TEST(ScriptHost, BadInterpolationRaisesAnError) {
+    const Fixture fixture;
+    const auto message = [&](const std::string& spec) {
+        return fixture.run(R"(engine.ecs.component("game.Bad", )" + spec + ")");
+    };
+    EXPECT_NE(message(R"({ fields = { a = "f32" }, replication = "everyChange", interpolate = 1 })")
+                  .find("'interpolate' must be true or false"),
+              std::string::npos);
+    EXPECT_NE(message(R"({ fields = { a = "f32" }, interpolate = true })").find("must be replicated"),
+              std::string::npos);
+    EXPECT_FALSE(fixture.app.getWorld().getComponents().find("game.Bad"));
+}
+
 TEST(ScriptHost, PresenceIsReadAndDefaultsToBoth) {
     const Fixture fixture;
     EXPECT_EQ(fixture.run(R"(
