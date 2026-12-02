@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <string>
 
+#include "aylo/ecs/component/ComponentInfo.hpp"
 #include "aylo/ecs/error/Error.hpp"
 #include "aylo/ecs/error/Result.hpp"
 #include "aylo/ecs/type/Field.hpp"
@@ -93,4 +94,42 @@ TEST(TypeInfo, DefaultBytesAreNotPartOfTheLayout) {
     const std::uint64_t without = aylo::ecs::computeLayoutHash(info);
     info.defaults.assign(8, std::byte{1});
     EXPECT_EQ(aylo::ecs::computeLayoutHash(info), without);
+}
+
+namespace {
+/// @return A replicated component of one float, interpolated.
+aylo::ecs::ComponentInfo interpolatedComponent() {
+    aylo::ecs::ComponentInfo info;
+    info.type.name = "test.Glide";
+    info.type.size = sizeof(float);
+    info.type.alignment = alignof(float);
+    info.type.replication = aylo::ecs::ReplicationMode::kEveryChange;
+    info.type.fields = {{.name = "x", .type = aylo::ecs::FieldType::kF32}};
+    info.interpolated = true;
+    return info;
+}
+
+void destroyNothing(void* /*target*/) noexcept {}
+void copyNothing(void* /*destination*/, const void* /*source*/) {}
+}  // namespace
+
+TEST(ComponentInfo, AcceptsAnInterpolatedReplicatedComponentOfPlainData) {
+    EXPECT_TRUE(aylo::ecs::validate(interpolatedComponent()));
+}
+
+TEST(ComponentInfo, RefusesAnInterpolatedComponentThatIsNotReplicated) {
+    aylo::ecs::ComponentInfo info = interpolatedComponent();
+    info.type.replication = aylo::ecs::ReplicationMode::kNone;
+    const auto result = aylo::ecs::validate(info);
+    ASSERT_FALSE(result);
+    EXPECT_NE(std::string{result.error().getMessage()}.find("must be replicated"), std::string::npos);
+}
+
+TEST(ComponentInfo, RefusesAnInterpolatedComponentThatOwnsMemory) {
+    aylo::ecs::ComponentInfo info = interpolatedComponent();
+    info.type.hooks.destruct = &destroyNothing;
+    info.type.hooks.copy = &copyNothing;
+    const auto result = aylo::ecs::validate(info);
+    ASSERT_FALSE(result);
+    EXPECT_NE(std::string{result.error().getMessage()}.find("plain data"), std::string::npos);
 }
