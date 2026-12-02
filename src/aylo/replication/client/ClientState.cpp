@@ -206,6 +206,8 @@ const ReplicationSettings& ClientState::serverSettings() const noexcept { return
 
 std::uint32_t ClientState::lastAppliedTick() const noexcept { return _lastAppliedTick; }
 
+std::uint32_t ClientState::lastWholeTick() const noexcept { return _lastWholeTick; }
+
 std::uint32_t ClientState::lastProcessedInput() const noexcept { return _lastProcessedInput; }
 
 std::size_t ClientState::droppedCount() const noexcept { return _dropped; }
@@ -530,6 +532,9 @@ bool ClientState::applySnapshot(const std::span<const std::byte> message, ecs::C
     }
 
     _lastAppliedTick = decoded->tick;
+    if (!isPart || _partsSeen.count() == _partCount) {
+        _lastWholeTick = decoded->tick;  // a part alone is not the world: the server must not send deltas from it
+    }
     _lastProcessedInput = decoded->lastProcessedInput;
     return true;
 }
@@ -571,7 +576,7 @@ std::optional<network::Bytes> ClientState::nextInputMessage(const input::InputLa
     }
     return input::encodeInput(
         {
-            .lastAppliedSnapshot = _lastAppliedTick,
+            .lastAppliedSnapshot = _lastWholeTick,
             .inputs = std::vector<input::InputSample>(_recentInputs.begin(), _recentInputs.end()),
         },
         inputs);

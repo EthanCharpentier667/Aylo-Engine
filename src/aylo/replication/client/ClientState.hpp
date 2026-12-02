@@ -69,6 +69,8 @@ enum class ConnectionStatus : std::uint8_t {
 /// Nothing that comes from the network throws: a malformed message is dropped and counted. The writes to the world go
 /// through the Commands, applied after the phase. It is an ECS resource, named "net.ClientState", and keeps a pointer
 /// to the world it was made for, which must outlive it.
+// The fields are grouped by meaning, not by size.
+// NOLINTNEXTLINE(clang-analyzer-optin.performance.Padding)
 class AYLO_REPLICATION_API ClientState {
   public:
     static constexpr std::size_t kMaxPendingPackets = 256;  ///< The most custom packets kept between two receive().
@@ -111,6 +113,10 @@ class AYLO_REPLICATION_API ClientState {
 
     /// @return The tick of the last snapshot applied, 0 before any.
     [[nodiscard]] std::uint32_t lastAppliedTick() const noexcept;
+
+    /// @return The tick of the last snapshot applied whole (every part of a split one), 0 if none: what the inputs
+    /// confirm to the server, which sends what changed since it.
+    [[nodiscard]] std::uint32_t lastWholeTick() const noexcept;
 
     /// @return The last input of this client the server had applied when it wrote the last snapshot applied, 0 if
     /// none.
@@ -270,6 +276,7 @@ class AYLO_REPLICATION_API ClientState {
     std::unordered_set<std::uint64_t>
         _pending;                          ///< Components (NetworkId, ComponentId) commands not flushed yet touch.
     std::uint32_t _lastAppliedTick{0};     ///< The tick of the last snapshot applied.
+    std::uint32_t _lastWholeTick{0};       ///< The tick of the last snapshot applied whole: every part of it.
     std::uint32_t _lastProcessedInput{0};  ///< From the last snapshot applied.
     std::uint32_t _partTick{0};            ///< The tick of the parts being put together.
     std::uint8_t _partCount{0};            ///< How many parts that tick has.
