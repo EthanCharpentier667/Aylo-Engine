@@ -791,6 +791,33 @@ something the client did not: another ship that pushed it, a wall, damage that s
 **The listen server's own player and standalone mode** have no network delay, so they apply the input directly
 and never reconcile.
 
+**As built (V1, #202).** Where the code differs from the plan above:
+
+- **The opt-in** is `predict = true` on the server system (`SystemConfig::predicted()`, ECS
+  [12-systems.md](../ecs/features/12-systems.md#predicted-systems)), off by default: only a server system of
+  FixedUpdate, and the scripting bridge refuses a predicted Luau system whose query does not require
+  `net.PlayerInput`. There is no `Predicted` marker: on a client, only the local player gets a `PlayerInput` (added by
+  `ClientState::predict()` the first tick it is known), so the query visits it alone. On a client, the scripting bridge
+  builds a predicted server system whole instead of its stand-in; the schedule leaves it out of `run()`, and
+  `Schedules::runPredicted()` runs it on demand.
+- **One input a fixed tick.** The client numbers its input in FixedUpdate (`net.applyInputs` on the client, named as
+  the server's so that a shared script orders `after = { "net.applyInputs" }` on every side), not every frame: the
+  server applies one a tick, so a client drawing faster than the tick rate no longer overflows its `InputBuffer`.
+  `net.sendInput` (PostUpdate) sends the last input numbered, if any, with the two before. The axes are rounded as
+  the wire carries them (`input::roundTripAxis()`) before they are predicted, so both sides compute from the same
+  numbers.
+- **What is restored.** `ClientState` keeps the server's last value of every plain-data replicated component of the
+  entity this client owns (the `Owner` in the snapshot, or the entity's), by (NetworkId, ComponentId). `reconcile()`
+  drops the inputs up to `last processed input`, writes the kept values where they differ, and replays the rest. It
+  runs at the start of the next fixed tick and in `net.sendInput`, so a frame with no tick draws the corrected player.
+  An interpolated component of the predicted player is written as it comes, not blended.
+- **No visual offset**: a correction snaps (NET-37 is after the V1). `ClientState::correctionCount()` counts them.
+- **Ring overflow** as planned, 64 inputs (`ClientState::kMaxUnconfirmedInputs`): the player is not moved while
+  suspended, and the next snapshot restores it and empties the ring.
+- **Tests**: `tests/replication/PredictionTests.cpp` (two worlds over a link that loses, delays and reorders: the
+  client ends where the server is; no correction on a steady link; a snapshot that leaves the player out; a push the
+  client did not know; ring overflow), `ScriptReplicationTests` (a Luau system with `predict = true`, over loopback).
+
 ### Standalone: a server with one local client
 
 A standalone world (`RunMode::kStandalone`: the editor, single player) is a server with one client, **client 1**, in
@@ -1027,8 +1054,9 @@ thread with these reliable messages:
 | Protocol errors (bad messages, bad packets) | 20 per 10 s (`maxErrors`, `errorWindow`) | Disconnect `kProtocolError` |
 
 All values are starting points and settings ([Configuration](#configuration)), to tune with benchmarks. The datagram
-rate is well above the 120 first planned: a client sends one datagram a frame, so a client drawing at 144 Hz or with
-vsync off would lose inputs and acks under 120. It stops a flood, not a fast screen.
+rate is well above the 120 first planned: a client sends its input once per fixed tick, but a time ping, an
+acknowledgement or a custom packet may add datagrams in a frame, and a burst follows a frame that ran late. It stops a
+flood, not a busy client.
 
 A protocol error is a datagram that does not open or decode, a message of a type the session may not send, and what
 the replication finds and reports (`NetServer::reportError()`): an input or a ping that does not decode, a custom

@@ -312,6 +312,19 @@ refuses writes to anything declared as read-only. On the C++ side the bridge add
 In standalone mode (single player), the App runs server and client systems in one world, so the same
 game code works solo and online (see [App and plugins](14-app-and-plugins.md)).
 
+### Predicted systems
+
+`SystemConfig::predicted(true)` (`System::setPredicted()`, `predict = true` in Luau) marks a server system of
+FixedUpdate that a client also runs on its own player, ahead of the server (client prediction,
+[`network/design.md` 7.6](../../network/design.md#76-client-prediction-and-reconciliation)). The server and a
+standalone world run it as any server system. A client leaves it out of `Schedule::run()` and runs it only through
+`Schedules::runPredicted()`, which runs the predicted systems of FixedUpdate whose condition holds, in the schedule's
+order, and applies their commands; the replication calls it once per input it predicts and again for each input it
+replays. `Schedule::build()` refuses a predicted system outside FixedUpdate or with another side than `server`
+(`ScheduleException`). The ECS does not restrict what a predicted system visits: its query does, since on a client
+only the local player has a `net.PlayerInput` (the scripting bridge refuses a predicted Luau system whose query does
+not require it).
+
 ### While paused
 
 `Schedules::setPaused(true)` (the editor editing, a Pause) makes a frame that does not simulate: Startup once,

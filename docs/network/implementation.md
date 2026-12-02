@@ -18,8 +18,9 @@ code away.
 > [`benchmarks/replication.md`](../benchmarks/replication.md)). Interpolation of remote entities is built too (NET-22,
 > #201: `interpolate = true` on a component). So is connecting from a script (NET-31 in its V1 form, #35:
 > `aylo.replication.connect`, `disconnect`, `network.autoConnect`); the client does not resume a lost session by itself
-> yet. The rate limits and the error budget are built too (NET-27, #203). Not built: rooms and a lobby (NET-24 to
-> NET-26), prediction and reconciliation (NET-36, NET-37) and quantization (NET-42). The unchecked boxes below are
+> yet. The rate limits and the error budget are built too (NET-27, #203), and so is the prediction of the local
+> player (NET-36 in its V1 form, #202: `predict = true` on a server system of FixedUpdate). Not built: rooms and a
+> lobby (NET-24 to NET-26), the smoothing of corrections (NET-37) and quantization (NET-42). The unchecked boxes below are
 > acceptance criteria kept for history; `design.md` and `protocol.md` describe what the code does.
 
 > **Review status: only M1 is reviewed.** The M1 tasks (NET-01 to NET-18) are reviewed and ready to be filed as
@@ -3326,8 +3327,9 @@ are smoothed by interpolating that component. The manual's "Smoothing of remote 
 
 NET-36 as written, with the step written in Luau: the system that moves a player from its input on the server also
 runs on the client for the entity this client owns, and the engine replays the unconfirmed inputs on each snapshot.
-The form a script uses to say so (a system flag, a component on the owned entity) is decided in the issue, with a
-script test. Correction smoothing (NET-37) is not in the V1: a correction snaps.
+The form, decided in #202: `predict = true` on the server system (off by default), not a `Predicted` component nor a
+Behaviour hook. Correction smoothing (NET-37) is not in the V1: a correction snaps. What is built is in
+[design 7.6](design.md#76-client-prediction-and-reconciliation), "As built (V1)".
 
 ### NET-31 (V1) · Client connection from a script
 
