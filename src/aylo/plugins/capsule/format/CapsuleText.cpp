@@ -35,6 +35,7 @@
 #include "aylo/ecs/component/ComponentInfo.hpp"
 #include "aylo/ecs/component/ComponentRegistry.hpp"
 #include "aylo/ecs/component/Components.hpp"
+#include "aylo/ecs/entity/Entity.hpp"
 #include "aylo/ecs/storage/ByteColumn.hpp"
 #include "aylo/ecs/system/Side.hpp"
 #include "aylo/ecs/type/Field.hpp"
@@ -44,6 +45,7 @@
 #include "plugins/capsule/Capsule.hpp"
 #include "plugins/capsule/Capsules.hpp"
 #include "plugins/capsule/ComponentValues.hpp"
+#include "plugins/capsule/NodeReference.hpp"
 #include "plugins/capsule/exceptions/CapsuleException.hpp"
 
 namespace aylo::plugins::capsule::format {
@@ -306,10 +308,42 @@ class Reader {
                 fail(section, std::format("unknown section '{}': expected 'capsule' or 'node'", section.text));
             }
         }
+        resolveReferences();
         return std::move(_capsule);
     }
 
   private:
+    /// @brief An entity field read before every node was: the path it names, resolved once the file is read.
+    struct PendingReference {
+        std::string path;       ///< The node's path, from the root.
+        Token where;            ///< The value, for the message.
+        std::string field;      ///< The field, for the message.
+        std::string component;  ///< Its component, for the message.
+    };
+
+    /// @brief Turns the node paths the entity fields gave into references to the nodes, now that every node is known.
+    void resolveReferences() {
+        if (_pending.empty()) {
+            return;
+        }
+        const CapsuleId own = _capsule.getId();
+        for (std::size_t index = 0; index < _capsule.getNodes().size(); ++index) {
+            static_cast<void>(mapEntities(_capsule.editNode(index).values, *_components, [&](const ecs::Entity held) {
+                const std::optional<std::uint32_t> slot = referencedNode(held, own);
+                if (!slot || *slot >= _pending.size()) {
+                    return held;  // a plain entity, or a reference of the instanced capsule's root
+                }
+                const PendingReference& pending = _pending.at(*slot);
+                const std::optional<std::uint32_t> node = _capsule.findNode(pending.path);
+                if (!node) {
+                    fail(pending.where, std::format("field '{}' of '{}' names no node '{}' of this capsule",
+                                                    pending.field, pending.component, pending.path));
+                }
+                return makeNodeReference(own, *node);
+            }));
+        }
+    }
+
     /// @return The next token, left there.
     [[nodiscard]] const Token& peek() const { return _tokens.at(_next); }
 
@@ -737,7 +771,20 @@ class Reader {
                 std::memcpy(out.data(), &text, sizeof(text));
                 return;
             }
-            case ecs::FieldType::kEntity:
+            case ecs::FieldType::kEntity: {
+                // A node of this capsule, by its path: resolved once every node is read (resolveReferences()).
+                requireKind(value, Value::Kind::kString, component, field);
+                ecs::Entity reference;
+                if (!value.text.empty()) {
+                    reference = makeNodeReference(_capsule.getId(), static_cast<std::uint32_t>(_pending.size()));
+                    _pending.push_back(PendingReference{.path = value.text,
+                                                        .where = value.where,
+                                                        .field = field.name,
+                                                        .component = std::string{component}});
+                }
+                std::memcpy(out.data(), &reference, sizeof(reference));
+                return;
+            }
             case ecs::FieldType::kText:
                 break;
         }
@@ -837,13 +884,14 @@ class Reader {
         std::memcpy(out.data(), &id, sizeof(id));
     }
 
-    std::string_view _path;               ///< The file, for messages.
-    std::vector<Token> _tokens;           ///< Its tokens.
-    std::size_t _next{0};                 ///< The next token.
-    const ecs::Components* _components;   ///< The names a file uses.
-    Capsules* _capsules;                  ///< Instanced capsules, and the asset paths read.
-    const InstanceLoader* _loadInstance;  ///< Reads an instanced capsule first.
-    Capsule _capsule;                     ///< What the file describes.
+    std::string_view _path;                  ///< The file, for messages.
+    std::vector<Token> _tokens;              ///< Its tokens.
+    std::size_t _next{0};                    ///< The next token.
+    const ecs::Components* _components;      ///< The names a file uses.
+    Capsules* _capsules;                     ///< Instanced capsules, and the asset paths read.
+    const InstanceLoader* _loadInstance;     ///< Reads an instanced capsule first.
+    Capsule _capsule;                        ///< What the file describes.
+    std::vector<PendingReference> _pending;  ///< The entity fields read, by the slot their value holds.
 };
 
 // --- Writing ---------------------------------------------------------------------------------------------------------
@@ -897,7 +945,7 @@ std::string formatFloat(T value) {
 /// @brief Writes the values of a component as file text.
 class Writer {
   public:
-    explicit Writer(const Capsules& capsules) noexcept : _capsules{&capsules} {}
+    Writer(const Capsules& capsules, const Capsule& capsule) noexcept : _capsules{&capsules}, _capsule{&capsule} {}
     ~Writer() = default;
     Writer(const Writer& other) = delete;
     Writer& operator=(const Writer& other) = delete;
@@ -909,7 +957,7 @@ class Writer {
                                         std::span<const std::byte> base) const {
         std::vector<std::string> fields;
         for (const ecs::FieldInfo& field : info.type.fields) {
-            if (field.type == ecs::FieldType::kEntity || same(field, value, base)) {
+            if (same(field, value, base)) {
                 continue;
             }
             fields.push_back(std::format("{} = {}", field.name, this->field(field, value)));
@@ -1063,7 +1111,11 @@ class Writer {
             }
             case ecs::FieldType::kString:
                 return quoteText(read<ecs::String>(bytes).view());
-            case ecs::FieldType::kEntity:
+            case ecs::FieldType::kEntity: {
+                // The path of the node it names; "" for none, or for anything that is not one of this capsule's nodes.
+                const std::optional<std::uint32_t> node = referencedNode(read<ecs::Entity>(bytes), _capsule->getId());
+                return node && *node < _capsule->getNodes().size() ? quoteText(_capsule->getNodePath(*node)) : "\"\"";
+            }
             case ecs::FieldType::kText:
                 break;
         }
@@ -1079,6 +1131,7 @@ class Writer {
     }
 
     const Capsules* _capsules;  ///< The asset paths read.
+    const Capsule* _capsule;    ///< The capsule written: the paths of its nodes.
 };
 
 /// @return How a side is written.
@@ -1108,7 +1161,7 @@ Capsule readCapsule(std::string_view path, std::string_view text, const ecs::Com
 }
 
 std::string writeCapsule(const Capsule& capsule, const ecs::Components& components, const Capsules& capsules) {
-    const Writer writer{capsules};
+    const Writer writer{capsules, capsule};
     std::string out = std::format("[capsule format={}]\n", kFormatVersion);
     const auto nodes = capsule.getNodes();
     for (std::size_t index = 0; index < nodes.size(); ++index) {
