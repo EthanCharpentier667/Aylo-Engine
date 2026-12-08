@@ -10,6 +10,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <format>
 #include <string>
 #include <string_view>
@@ -183,6 +184,11 @@ EffectResult addEffect(ecs::ResMut<ParticleEffectDrafts> drafts, ecs::ResMut<Par
         throw ParticleException{std::format("Particle effect '{}': {}", node.key(), error.what())};
     }
 }
+
+/// @return The id of the effect file arguments names, read now if it was not yet.
+EffectResult loadEffect(ecs::ResMut<ParticleEffectAssets> effects, const LoadEffectArguments& arguments) {
+    return EffectResult{.effect = effects->load(std::filesystem::path{arguments.path.view()})};
+}
 }  // namespace
 
 void addParticleForms(ecs::PluginRegistry& registry) {
@@ -200,6 +206,7 @@ void addParticleCalls(ecs::App& app) {
     app.addCall(std::string{kAddColorKeyCall}, &addColorKey);
     app.addCall(std::string{kAddCurveKeyCall}, &addCurveKey);
     app.addCall(std::string{kAddEffectCall}, &addEffect);
+    app.addCall(std::string{kLoadEffectCall}, &loadEffect);
 }
 
 }  // namespace aylo::plugins::particle
