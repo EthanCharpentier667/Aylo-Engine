@@ -30,6 +30,14 @@ AYLO_EDITOR_API void undoEdit(EditorState& state);
 /// @brief Redoes the last undone edit of the capsule being edited (Edit > Redo, Ctrl+Shift+Z or Ctrl+Y).
 AYLO_EDITOR_API void redoEdit(EditorState& state);
 
+/// @brief Duplicates the nodes selected in the capsule being edited (Edit > Duplicate, Ctrl+D), and selects the
+/// copies. Nothing while playing, or with only the root selected.
+AYLO_EDITOR_API void duplicateSelection(EditorState& state);
+
+/// @brief Removes the nodes selected in the capsule being edited, with their subtrees (Edit > Delete, the Delete key
+/// in the Hierarchy), and selects the root. Nothing while playing; the root stays.
+AYLO_EDITOR_API void deleteSelection(EditorState& state);
+
 /// @brief Ends the step of the history of the capsule being edited once no widget is held and no gizmo dragged, so a
 /// slider dragged over many frames undoes in one go. Called once a frame, after the panels.
 AYLO_EDITOR_API void endEditStep(EditorState& state);
