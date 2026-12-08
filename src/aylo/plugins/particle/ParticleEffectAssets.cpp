@@ -88,6 +88,32 @@ core::asset::AssetId ParticleEffectAssets::load(const std::filesystem::path& pat
         .id;
 }
 
+core::asset::AssetId ParticleEffectAssets::reload(const std::filesystem::path& path) {
+    std::string name = core::asset::normalizePath(path);
+    const auto found = _loaders.find(path.extension().string());
+    if (found == _loaders.end()) {
+        throw contract::renderer::exceptions::ParticleException{
+            std::format("ParticleEffect '{}': no loader for the extension '{}'", name, path.extension().string())};
+    }
+    ParticleEffect effect = found->second->load(_effects.getSource().read(name), path);
+    try {
+        contract::renderer::validate(effect.desc);
+    } catch (const contract::renderer::exceptions::ParticleException& error) {
+        throw contract::renderer::exceptions::ParticleException{
+            std::format("ParticleEffect '{}': {}", name, error.what())};
+    }
+    const core::asset::AssetId id = core::asset::AssetId::fromPath(name);
+    if (_effects.get(id) != nullptr) {
+        replace(id, std::move(effect));
+        return id;
+    }
+    static_cast<void>(_effects.unload(id));  // a failed one is read again
+    const std::optional<core::asset::AssetId> reserved = _effects.reserve(name);
+    static_cast<void>(_effects.store(reserved.value_or(id), std::move(name), std::move(effect)));
+    ++_versions[id];
+    return id;
+}
+
 core::asset::AssetId ParticleEffectAssets::add(const std::string& name, ParticleEffect effect) {
     contract::renderer::validate(effect.desc);
     return _effects.add(name, std::move(effect)).id;
