@@ -16,6 +16,7 @@ on the error output: what reloaded, which files, how long it took, and what chan
 | `project.luau` | If it still runs, the game is **rebuilt** from the new settings; the world is lost |
 | `assets/shaders/*` | A shader you loaded is compiled again; a typo keeps the last version on screen |
 | `assets/**/*.capsule`, `.scene`, `.actor` | With `aylo.Capsule`, the file is read again with the files that use it, and what was spawned from them is respawned **in place**; a mistake keeps the last version (see [Reading and writing capsule files](capsule-files.md#when-you-save-a-file)) |
+| `assets/**/*.particles` | With `aylo.Particle`, an [effect file](particles.md#effect-files) your game loaded is read again, and the emitters playing it start again with it; a mistake keeps the last version |
 
 ## Scripts
 
