@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <glm/ext/vector_float2.hpp>
+#include <glm/ext/vector_float3.hpp>
 #include <optional>
 #include <span>
 
@@ -22,6 +23,12 @@ enum class GizmoTool : std::uint8_t {
     kMove,    ///< W: drags the position along an axis.
     kRotate,  ///< E: turns around an axis.
     kScale,   ///< R: stretches along an axis.
+};
+
+/// @brief Around what the gizmo turns and scales several selected nodes, as Unity's Pivot / Center button.
+enum class GizmoPivot : std::uint8_t {
+    kPivot,   ///< Each node around its own origin; the gizmo sits on the node it shows.
+    kCenter,  ///< The selection as a whole around the center of their positions; the gizmo sits there.
 };
 
 /// @brief One handle of the gizmo, as the screen shows it.
@@ -50,13 +57,16 @@ struct GizmoHandle {
 /// @return @p follower moved as the gizmo moved the node it shows, from @p leaderStart to @p leader: what the other
 /// selected nodes do. The position moves by as much, the rotation turns by as much and the scale is multiplied by as
 /// much, each around the follower's own origin. A scale that was 0 on the leader leaves the follower's as it was.
+/// With a @p center (GizmoPivot::kCenter), the follower's position also turns and scales around it, so the selection
+/// turns and stretches as one; passing the leader's own start as @p follower gives where the leader goes.
 [[nodiscard]] AYLO_EDITOR_API plugins::transform::Transform3D followGizmo(
     const plugins::transform::Transform3D& leaderStart, const plugins::transform::Transform3D& leader,
-    const plugins::transform::Transform3D& follower);
+    const plugins::transform::Transform3D& follower, std::optional<glm::vec3> center = std::nullopt);
 
-/// @return @p follower moved as the gizmo moved the node it shows, from @p leaderStart to @p leader, in 2D.
+/// @return @p follower moved as the gizmo moved the node it shows, from @p leaderStart to @p leader, in 2D; around
+/// @p center as followGizmo() when there is one.
 [[nodiscard]] AYLO_EDITOR_API plugins::transform::Transform2D followGizmo2D(
     const plugins::transform::Transform2D& leaderStart, const plugins::transform::Transform2D& leader,
-    const plugins::transform::Transform2D& follower);
+    const plugins::transform::Transform2D& follower, std::optional<glm::vec2> center = std::nullopt);
 
 }  // namespace aylo::editor::scene
