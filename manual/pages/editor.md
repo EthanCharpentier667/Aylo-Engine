@@ -75,8 +75,13 @@ The 3D view draws a grid on the ground (y = 0), red along X and blue along Z. Th
 tool: drag a handle (red X, green Y, blue Z) to move, turn or stretch it along that axis. While editing, a click
 selects the scene's node the entity came from (the Hierarchy and the Inspector follow), and the change is written to
 that node when you let go, so **File**, **Save scene** keeps it. While playing, it moves the entity itself, and Stop
-puts it back. With several nodes selected in the Hierarchy, the gizmo shows the first one you picked, and the others
-move, turn and scale by as much, each around its own origin.
+puts it back. With several nodes selected in the Hierarchy, they all move, turn and scale together. The button next to
+the tools chooses around what, as in Unity:
+
+| Button | Gizmo | Rotate and scale |
+|---|---|---|
+| **Pivot** (crosshairs) | on the first node you picked | each node around its own origin |
+| **Center** (dot in a circle) | at the center of the selected nodes | the selection as one, around that center |
 
 The handles follow the world's axes and change the entity's own `Transform3D` (or `Transform2D`): for a child of a
 turned parent, the move is along the parent's axes. A 3D entity is picked by a sphere as big as its scale, a 2D one
