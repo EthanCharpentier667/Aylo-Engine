@@ -111,7 +111,7 @@ std::string uniqueChildName(const capsule::Capsule& capsule, std::uint32_t paren
 }
 
 capsule::Capsule copyCapsule(const capsule::Capsule& source, const ecs::Components& components, const TreeEdit& edit) {
-    if (edit.removed == 0U) {
+    if (std::ranges::find(edit.removed, 0U) != edit.removed.end()) {
         throw capsule::exceptions::CapsuleException{"The root of a capsule cannot be removed"};
     }
     if (edit.moved && (edit.moved->first == 0 || isInSubtree(source, edit.moved->second, edit.moved->first))) {
@@ -121,7 +121,7 @@ capsule::Capsule copyCapsule(const capsule::Capsule& source, const ecs::Componen
     std::vector<std::vector<std::uint32_t>> children(count);
     for (std::size_t index = 1; index < count; ++index) {
         const auto node = static_cast<std::uint32_t>(index);
-        if (edit.removed == node || (edit.moved && edit.moved->first == node)) {
+        if (std::ranges::find(edit.removed, node) != edit.removed.end() || (edit.moved && edit.moved->first == node)) {
             continue;
         }
         children.at(nodeAt(source, index).parent).push_back(node);
@@ -163,6 +163,69 @@ capsule::Capsule copyCapsule(const capsule::Capsule& source, const ecs::Componen
         }));
     }
     return result;
+}
+
+std::vector<std::uint32_t> topmostNodes(const capsule::Capsule& capsule, std::span<const std::uint32_t> nodes) {
+    std::vector<std::uint32_t> topmost;
+    const std::size_t count = capsule.getNodes().size();
+    for (const std::uint32_t node : nodes) {
+        if (node == 0 || node >= count || std::ranges::find(topmost, node) != topmost.end()) {
+            continue;
+        }
+        const bool inside = std::ranges::any_of(nodes, [&](const std::uint32_t other) {
+            return other != node && other != 0 && other < count && isInSubtree(capsule, node, other);
+        });
+        if (!inside) {
+            topmost.push_back(node);
+        }
+    }
+    return topmost;
+}
+
+std::vector<std::uint32_t> duplicateNodes(capsule::Capsule& capsule, const ecs::Components& components,
+                                          std::span<const std::uint32_t> nodes) {
+    const std::vector<std::uint32_t> topmost = topmostNodes(capsule, nodes);
+    const std::size_t before = capsule.getNodes().size();
+    std::vector<std::optional<std::uint32_t>> copyOf(before);  // each node copied: its copy
+    std::vector<std::uint32_t> copies;
+    for (const std::uint32_t top : topmost) {
+        const std::uint32_t parent = nodeAt(capsule, top).parent;
+        const std::uint32_t added =
+            capsule.addNode(uniqueChildName(capsule, parent, nodeAt(capsule, top).name), parent);
+        copyNode(capsule.editNode(added), nodeAt(capsule, top), components);
+        copyOf.at(top) = added;
+        copies.push_back(added);
+        // Its subtree, depth first: a parent before its children, as a capsule wants. Only the nodes there before.
+        std::vector<std::uint32_t> pending{top};
+        while (!pending.empty()) {
+            const std::uint32_t source = pending.back();
+            pending.pop_back();
+            const std::optional<std::uint32_t> parentCopy = copyOf.at(source);
+            if (!parentCopy) {
+                continue;
+            }
+            for (const std::uint32_t child : childrenOf(capsule, source)) {
+                if (child >= before) {
+                    continue;
+                }
+                const std::uint32_t copied = capsule.addNode(nodeAt(capsule, child).name, *parentCopy);
+                copyNode(capsule.editNode(copied), nodeAt(capsule, child), components);
+                copyOf.at(child) = copied;
+                pending.push_back(child);
+            }
+        }
+    }
+    const capsule::CapsuleId id = capsule.getId();
+    for (std::size_t index = before; index < capsule.getNodes().size(); ++index) {
+        static_cast<void>(capsule::mapEntities(capsule.editNode(index).values, components, [&](const ecs::Entity held) {
+            const std::optional<std::uint32_t> node = capsule::referencedNode(held, id);
+            if (!node || *node >= before || !copyOf.at(*node)) {
+                return held;
+            }
+            return capsule::makeNodeReference(id, *copyOf.at(*node));
+        }));
+    }
+    return copies;
 }
 
 std::uint32_t addChild(capsule::Capsule& capsule, std::uint32_t parent, std::string_view name,

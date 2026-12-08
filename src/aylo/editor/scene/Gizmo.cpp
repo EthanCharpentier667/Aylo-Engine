@@ -8,7 +8,9 @@
 #include "editor/scene/Gizmo.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <glm/ext/quaternion_common.hpp>
 #include <glm/ext/quaternion_float.hpp>
 #include <glm/ext/quaternion_geometric.hpp>
 #include <glm/ext/quaternion_trigonometric.hpp>
@@ -124,6 +126,61 @@ plugins::transform::Transform2D dragGizmo2D(GizmoTool tool, const GizmoHandle& h
                 std::max(kMinScale, componentOf(from, handle.axis) * (1.0F + moved.x));
             break;
         }
+    }
+    return result;
+}
+
+namespace {
+/// @return @p value times how much @p to is of @p from; @p value when @p from is 0.
+float scaledLike(float value, float from, float to) { return from == 0.0F ? value : value * (to / from); }
+
+/// @return scaledLike() on each axis.
+glm::vec3 scaledLike(const glm::vec3& value, const glm::vec3& from, const glm::vec3& to) {
+    return {scaledLike(value.x, from.x, to.x), scaledLike(value.y, from.y, to.y), scaledLike(value.z, from.z, to.z)};
+}
+
+/// @return scaledLike() on each axis.
+glm::vec2 scaledLike(const glm::vec2& value, const glm::vec2& from, const glm::vec2& to) {
+    return {scaledLike(value.x, from.x, to.x), scaledLike(value.y, from.y, to.y)};
+}
+}  // namespace
+
+plugins::transform::Transform3D followGizmo(const plugins::transform::Transform3D& leaderStart,
+                                            const plugins::transform::Transform3D& leader,
+                                            const plugins::transform::Transform3D& follower,
+                                            std::optional<glm::vec3> center) {
+    plugins::transform::Transform3D result = follower;
+    result.position = follower.position + (leader.position - leaderStart.position);
+    const glm::quat from{leaderStart.rotation.w, leaderStart.rotation.x, leaderStart.rotation.y,
+                         leaderStart.rotation.z};
+    const glm::quat to{leader.rotation.w, leader.rotation.x, leader.rotation.y, leader.rotation.z};
+    const glm::quat own{follower.rotation.w, follower.rotation.x, follower.rotation.y, follower.rotation.z};
+    const glm::quat turn = to * glm::inverse(from);
+    const glm::quat turned = glm::normalize(turn * own);
+    result.rotation = {turned.x, turned.y, turned.z, turned.w};
+    result.scale = scaledLike(follower.scale, leaderStart.scale, leader.scale);
+    if (center) {
+        const glm::vec3 offset = scaledLike(follower.position - *center, leaderStart.scale, leader.scale);
+        result.position = *center + (leader.position - leaderStart.position) + (turn * offset);
+    }
+    return result;
+}
+
+plugins::transform::Transform2D followGizmo2D(const plugins::transform::Transform2D& leaderStart,
+                                              const plugins::transform::Transform2D& leader,
+                                              const plugins::transform::Transform2D& follower,
+                                              std::optional<glm::vec2> center) {
+    plugins::transform::Transform2D result = follower;
+    const float turn = leader.rotation - leaderStart.rotation;
+    result.position = follower.position + (leader.position - leaderStart.position);
+    result.rotation = follower.rotation + turn;
+    result.scale = scaledLike(follower.scale, leaderStart.scale, leader.scale);
+    if (center) {
+        // Clockwise on screen with Y down, as Transform2D's rotation.
+        const glm::vec2 offset = scaledLike(follower.position - *center, leaderStart.scale, leader.scale);
+        const glm::vec2 turned{(std::cos(turn) * offset.x) - (std::sin(turn) * offset.y),
+                               (std::sin(turn) * offset.x) + (std::cos(turn) * offset.y)};
+        result.position = *center + (leader.position - leaderStart.position) + turned;
     }
     return result;
 }
