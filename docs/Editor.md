@@ -206,7 +206,11 @@ game's camera). Its parts are plain code the tests drive without a window:
   entities, from the root the capsule spawned (its `CapsuleInstance`, not nested) down by the nodes' names; an entity
   inside an instance of another capsule gives the instance's node.
 - `scene/Gizmo`: the handles in panel pixels, `hitGizmo()`, and `dragGizmo()` / `dragGizmo2D()`, which turn a mouse move
-  along (move, scale) or across (rotate) a handle into a new Transform.
+  along (move, scale) or across (rotate) a handle into a new Transform. `followGizmo()` / `followGizmo2D()` move the
+  other selected nodes as the dragged one moved: around their own origin, or with a center (`GizmoPivot::kCenter`, the
+  Pivot / Center button of the tool row, in `EditorState::gizmoPivot`) their positions also turn and scale around it.
+  In Center, the gizmo sits at the mean of the moved nodes' `GlobalTransform` positions, and the drag turns them around
+  the mean of their local positions (`SceneDrag::center3D`, `center2D`), the dragged node included.
 
 The panel asks for the renderer's preview (`ScenePreview`) with the camera's `view3D` and the grid as the preview's own
 `lines` (3D, `world2D` false), or its `view2D` (2D). A drag changes the entity's `Transform3D`/`Transform2D` as it goes
@@ -345,8 +349,8 @@ The window is titled `AYLO Editor - <Game>`, where `<Game>` is the game's `windo
   ones).
 - An entity with no component is not listed. An entity field names a node of the edited capsule only; while playing it
   is shown, not edited. Lists of a Luau component do not exist yet: the list editor serves the engine's components.
-- The multiple selection is the Hierarchy's: a click in the Scene selects one node. The gizmo moves, turns and scales each
-  selected node around its own origin (`scene::followGizmo()`), not the group around a common center.
+- The multiple selection is the Hierarchy's: a click in the Scene selects one node. In Center, the nodes turn around the
+  mean of their local positions: right for siblings, approximate for nodes under different parents.
 - Particle effects are edited in memory only (Copy as Luau to keep them; ED-05, #195).
 - The App is built again on `Engine::requestReload()`: the editor is too, with its ImGui context, and loses its
   selection and the open scene (Play online and Stop bring the scene back; a hot reload does not). The child server and
