@@ -120,7 +120,42 @@ void select(EditorState& state, std::optional<ecs::Entity> entity) {
     if (capsule == nullptr) {
         return;
     }
-    state.selectedNode = entity ? scene::nodeOfEntity(*state.world, *capsule, *entity) : std::nullopt;
+    const std::optional<std::uint32_t> node =
+        entity ? scene::nodeOfEntity(*state.world, *capsule, *entity) : std::nullopt;
+    state.selectNodes(node ? std::span{&*node, 1} : std::span<const std::uint32_t>{});
+}
+
+/// @return The other nodes selected than the one the gizmo shows, with their entities and transforms, to move along:
+/// those with a Transform3D for a drag in 3D (@p spatial), a Transform2D in 2D.
+std::vector<SceneFollower> followersOf(EditorState& state, const Selection& selection, bool spatial) {
+    std::vector<SceneFollower> followers;
+    const plugins::capsule::Capsule* capsule = editedCapsule(state);
+    if (capsule == nullptr || state.play.isPlaying()) {
+        return followers;
+    }
+    // A node under another selected one moves with it already; under a selected node, the gizmo's moves all alone.
+    const std::vector<std::uint32_t> topmost = scene::topmostNodes(*capsule, state.getSelectedNodes());
+    if (std::ranges::find(topmost, selection.node) == topmost.end()) {
+        return followers;
+    }
+    const ecs::Components& components = state.world->getComponents();
+    for (const std::uint32_t node : topmost) {
+        const std::optional<ecs::Entity> entity = scene::entityOfNode(*state.world, *capsule, node);
+        if (node == selection.node || !entity || *entity == selection.entity) {
+            continue;
+        }
+        SceneFollower follower{.entity = *entity, .node = node};
+        const auto* local3D = components.get<transform::Transform3D>(*entity);
+        const auto* local2D = components.get<transform::Transform2D>(*entity);
+        if (spatial && local3D != nullptr) {
+            follower.start3D = *local3D;
+            followers.push_back(follower);
+        } else if (!spatial && local2D != nullptr) {
+            follower.start2D = *local2D;
+            followers.push_back(follower);
+        }
+    }
+    return followers;
 }
 
 /// @return The grid of the 3D world around the pivot, on the ground (y = 0), and the X and Z axes.
@@ -290,16 +325,46 @@ void endDrag(EditorState& state) {
         return;
     }
     ecs::Components& components = state.world->getComponents();
-    plugins::capsule::ComponentValues& values = capsule->editNode(*drag->node).values;
-    if (drag->spatial) {
-        if (const auto* moved = components.get<transform::Transform3D>(drag->entity)) {
+    const auto writeBack = [&](const std::uint32_t node, const ecs::Entity entity) {
+        if (node >= capsule->getNodes().size()) {
+            return;
+        }
+        plugins::capsule::ComponentValues& values = capsule->editNode(node).values;
+        if (drag->spatial) {
+            if (const auto* moved = components.get<transform::Transform3D>(entity)) {
+                values.set(components, *moved);
+            }
+        } else if (const auto* moved = components.get<transform::Transform2D>(entity)) {
             values.set(components, *moved);
         }
-    } else if (const auto* moved = components.get<transform::Transform2D>(drag->entity)) {
-        values.set(components, *moved);
+    };
+    writeBack(*drag->node, drag->entity);
+    for (const SceneFollower& follower : drag->followers) {
+        writeBack(follower.node, follower.entity);
     }
     scene::respawn(*state.world, capsule->getId());
     state.markEditedUnsaved();
+}
+
+/// @brief Moves the node the gizmo drags to where @p mouse takes it, and the other selected nodes by as much.
+void moveDragged(EditorState& state, const SceneDrag& drag, glm::vec2 mouse) {
+    ecs::Components& components = state.world->getComponents();
+    const glm::vec2 moved = mouse - glm::vec2{drag.startX, drag.startY};
+    if (drag.spatial) {
+        const transform::Transform3D leader = scene::dragGizmo(state.gizmoTool, drag.handle, drag.start3D, moved);
+        static_cast<void>(components.add(drag.entity, leader));
+        for (const SceneFollower& follower : drag.followers) {
+            static_cast<void>(
+                components.add(follower.entity, scene::followGizmo(drag.start3D, leader, follower.start3D)));
+        }
+        return;
+    }
+    const transform::Transform2D leader = scene::dragGizmo2D(state.gizmoTool, drag.handle, drag.start2D, moved);
+    static_cast<void>(components.add(drag.entity, leader));
+    for (const SceneFollower& follower : drag.followers) {
+        static_cast<void>(
+            components.add(follower.entity, scene::followGizmo2D(drag.start2D, leader, follower.start2D)));
+    }
 }
 
 /// @brief The gizmo and the click: grabs a handle, drags it, or selects what is under the mouse.
@@ -319,17 +384,9 @@ void useGizmo(EditorState& state, const Picture& picture, bool hovered) {
     }
     drawGizmo(list, state.gizmoTool, shown, hot);
 
-    ecs::Components& components = state.world->getComponents();
+    const ecs::Components& components = state.world->getComponents();
     if (state.sceneDrag) {
-        const SceneDrag& drag = *state.sceneDrag;
-        const glm::vec2 moved = mouse - glm::vec2{drag.startX, drag.startY};
-        if (drag.spatial) {
-            static_cast<void>(
-                components.add(drag.entity, scene::dragGizmo(state.gizmoTool, drag.handle, drag.start3D, moved)));
-        } else {
-            static_cast<void>(
-                components.add(drag.entity, scene::dragGizmo2D(state.gizmoTool, drag.handle, drag.start2D, moved)));
-        }
+        moveDragged(state, *state.sceneDrag, mouse);
         if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
             endDrag(state);
         }
@@ -344,7 +401,8 @@ void useGizmo(EditorState& state, const Picture& picture, bool hovered) {
                        .spatial = picture.view3D.has_value(),
                        .startX = mouse.x,
                        .startY = mouse.y,
-                       .node = selection->node};
+                       .node = selection->node,
+                       .followers = followersOf(state, *selection, picture.view3D.has_value())};
         const auto* local3D = components.get<transform::Transform3D>(selection->entity);
         const auto* local2D = components.get<transform::Transform2D>(selection->entity);
         if (drag.spatial && local3D != nullptr) {

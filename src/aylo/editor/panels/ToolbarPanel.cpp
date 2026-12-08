@@ -9,9 +9,11 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <format>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "Panels.hpp"
 #include "aylo/contract/platform/IPlatform.hpp"
@@ -195,6 +197,15 @@ void drawEditMenuItems(EditorState& state) {
     if (ImGui::MenuItem("Redo", "Ctrl+Shift+Z", false, editing && state.history.canRedo(*edited))) {
         redoEdit(state);
     }
+    ImGui::Separator();
+    const std::vector<std::uint32_t> selected = editing ? state.getSelectedNodes() : std::vector<std::uint32_t>{};
+    const bool anyNode = std::ranges::any_of(selected, [](std::uint32_t node) { return node != 0; });
+    if (ImGui::MenuItem("Duplicate", "Ctrl+D", false, anyNode)) {
+        duplicateSelection(state);
+    }
+    if (ImGui::MenuItem("Delete", "Delete", false, anyNode)) {
+        deleteSelection(state);
+    }
 }
 
 /// @brief The popups of the toolbar's menus, for drawMenu() to know if another is open.
@@ -291,6 +302,9 @@ void drawToolbar(EditorState& state, contract::platform::IPlatform& platform) {
                       ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Y, ImGuiInputFlags_RouteGlobal);
     if (redo && !typing) {
         redoEdit(state);
+    }
+    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_D, ImGuiInputFlags_RouteGlobal) && !typing) {
+        duplicateSelection(state);
     }
     if (gui::beginToolbar("##toolbar")) {
         drawToolbarItems(state, platform);

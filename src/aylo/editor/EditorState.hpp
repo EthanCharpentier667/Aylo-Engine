@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -62,6 +63,14 @@ enum class AssetAction : std::uint8_t {
     kDelete,        ///< Removing the target file or folder.
 };
 
+/// @brief Another node selected while a gizmo handle is dragged: it moves as the dragged one does.
+struct SceneFollower {
+    ecs::Entity entity;                       ///< Its entity.
+    std::uint32_t node{0};                    ///< Its node, written back when the drag ends.
+    plugins::transform::Transform3D start3D;  ///< Its Transform3D when the drag began.
+    plugins::transform::Transform2D start2D;  ///< Its Transform2D when it began.
+};
+
 /// @brief A gizmo handle being dragged in the Scene panel.
 struct SceneDrag {
     ecs::Entity entity;                       ///< The entity moved; its Transform changes as it goes.
@@ -72,6 +81,15 @@ struct SceneDrag {
     float startX{0.0F};                       ///< The mouse when it began, in panel pixels.
     float startY{0.0F};                       ///< The mouse when it began, in panel pixels.
     std::optional<std::uint32_t> node;        ///< The node written back when it ends; none: while playing.
+    std::vector<SceneFollower> followers;     ///< The other nodes selected, moved along; none while playing.
+};
+
+/// @brief The nodes selected with EditorState::selectedNode, in a capsule as it was: a change of its tree (a new
+/// version, Capsules::define()) numbers its nodes again, and the selection is then dropped.
+struct NodeSelection {
+    plugins::capsule::CapsuleId capsule;  ///< The capsule they are nodes of.
+    std::uint32_t version{0};             ///< Its version when they were selected.
+    std::vector<std::uint32_t> nodes;     ///< The nodes, besides EditorState::selectedNode.
 };
 
 /// @brief How the editor is set up: from the `editor` settings, or by a test.
@@ -124,6 +142,8 @@ struct AYLO_EDITOR_API EditorState {
     std::vector<plugins::capsule::CapsuleId> actors;  ///< The actors open, one tab each; prefab shows one of them.
     std::optional<plugins::capsule::CapsuleId> focusActor;  ///< The actor whose tab to bring to the front next frame.
     std::optional<std::uint32_t> selectedNode;              ///< The node of the edited capsule the Inspector shows.
+    std::optional<NodeSelection> alsoSelected;              ///< The other nodes selected (Ctrl+click, Shift+click).
+    std::vector<std::uint32_t> hierarchyOrder;              ///< The nodes the Hierarchy drew last, top to bottom.
     std::vector<plugins::capsule::CapsuleId> unsaved;       ///< The capsules changed since they were saved or opened.
     scene::History history;                                 ///< The undo and redo of the capsules edited.
     ecs::Entity selected;                                   ///< The entity the Inspector shows while playing.
@@ -193,6 +213,13 @@ struct AYLO_EDITOR_API EditorState {
 
     /// @return The capsule the Hierarchy and the Inspector edit: the prefab shown alone, else the scene.
     [[nodiscard]] std::optional<plugins::capsule::CapsuleId> getEdited() const noexcept;
+
+    /// @return The nodes of the edited capsule selected: selectedNode first, then the others still valid (alsoSelected,
+    /// while the capsule keeps its version); empty when no node is.
+    [[nodiscard]] std::vector<std::uint32_t> getSelectedNodes() const;
+
+    /// @brief Selects @p nodes of the edited capsule: the first is the one the Inspector shows; none selects nothing.
+    void selectNodes(std::span<const std::uint32_t> nodes);
 
     /// @return Whether the edited capsule changed since it was saved.
     [[nodiscard]] bool isEditedUnsaved() const noexcept;
