@@ -33,8 +33,9 @@ namespace aylo::plugins::particle {
 ///
 /// @details Every effect is checked (contract::renderer::validate()) before it is stored. A file that cannot be read,
 /// has no loader or describes an invalid effect is recorded as failed, with the reason, which is also printed: one
-/// broken effect does not stop the game. No loader is registered by default: effects are built in C++, or by scripts
-/// with the `engine.assets.particle` setup form (ParticleCalls.hpp).
+/// broken effect does not stop the game. The ParticlePlugin registers the loader of `.particles` files
+/// (ParticleFile.hpp); effects are also built in C++, or by scripts with the `engine.assets.particle` setup form
+/// (ParticleCalls.hpp).
 /// @code
 /// aylo::plugins::particle::ParticleEffect sparks;
 /// sparks.desc.bursts.push_back({.count = 32});
@@ -77,6 +78,14 @@ class AYLO_PLUGIN_PARTICLE_API ParticleEffectAssets {
     /// @return Its id (AssetId::fromPath()), at once, even if it failed. Asking twice gives the first one.
     /// @throws core::asset::exceptions::AssetLoadException If another path already has this id (a hash collision).
     core::asset::AssetId load(const std::filesystem::path& path);
+
+    /// @brief Reads the file at @p path again with the loader of its extension: the effect replaces the one known (the
+    /// emitters playing it restart, getVersion()), or is recorded if the file had failed or was not loaded yet. For hot
+    /// reload and the editor.
+    /// @return Its id.
+    /// @throws std::exception (any) Naming the file and saying why it cannot be read: no loader, the loader's error,
+    /// an invalid effect. The effect known stays as it was.
+    core::asset::AssetId reload(const std::filesystem::path& path);
 
     /// @brief Adds an effect built in code, known by @p name.
     /// @return Its id (AssetId::fromPath(name)). Adding a name twice keeps the first effect.

@@ -14,8 +14,8 @@
 
 namespace aylo::plugins::particle {
 
-/// @brief Builds an effect from a file of one format (Luau later), registered in ParticleEffectAssets for its
-/// extension.
+/// @brief Builds an effect from a file of one format (`.particles`: ParticleFileLoader), registered in
+/// ParticleEffectAssets for its extension.
 ///
 /// @details Lets a module that `plugins` must not depend on (the Luau one) add a file format: the executable, or code
 /// that knows both, registers the loader, and the plugin needs no change to accept it.
