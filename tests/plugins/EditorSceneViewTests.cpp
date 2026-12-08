@@ -13,6 +13,7 @@
 #include <glm/ext/vector_float2.hpp>
 #include <glm/ext/vector_float3.hpp>
 #include <glm/geometric.hpp>
+#include <numbers>
 #include <optional>
 #include <string>
 
@@ -165,6 +166,35 @@ TEST(Gizmo, Other2DSelectedNodesFollowTheLeader) {
     EXPECT_FLOAT_EQ(followed.rotation, 1.5F);
     EXPECT_FLOAT_EQ(followed.scale.x, 2.0F);
     EXPECT_FLOAT_EQ(followed.scale.y, 6.0F);
+}
+
+TEST(Gizmo, AroundACenterTheSelectionTurnsAndScalesAsOne) {
+    // Two nodes at x = -2 and x = 2: the center is the origin. A quarter turn around Z takes them to y = -2 and 2.
+    const Transform3D start{.position = {-2.0F, 0.0F, 0.0F}};
+    const Transform3D turned{.position = start.position, .rotation = {0.0F, 0.0F, std::sqrt(0.5F), std::sqrt(0.5F)}};
+    const glm::vec3 center{0.0F};
+    const Transform3D leader = scene::followGizmo(start, turned, start, center);
+    EXPECT_TRUE(near(leader.position, {0.0F, -2.0F, 0.0F}));
+    EXPECT_NEAR(leader.rotation.z, std::sqrt(0.5F), kTolerance);
+    const Transform3D other = scene::followGizmo(start, turned, Transform3D{.position = {2.0F, 0.0F, 0.0F}}, center);
+    EXPECT_TRUE(near(other.position, {0.0F, 2.0F, 0.0F}));
+
+    // Twice the scale on X takes them twice as far from the center, and moving moves them all by as much.
+    const Transform3D wider{.position = start.position, .scale = {2.0F, 1.0F, 1.0F}};
+    EXPECT_TRUE(near(scene::followGizmo(start, wider, start, center).position, {-4.0F, 0.0F, 0.0F}));
+    const Transform3D moved{.position = {-2.0F, 5.0F, 0.0F}};
+    EXPECT_TRUE(near(scene::followGizmo(start, moved, Transform3D{.position = {2.0F, 0.0F, 0.0F}}, center).position,
+                     {2.0F, 5.0F, 0.0F}));
+}
+
+TEST(Gizmo, AroundACenterThe2DSelectionTurnsAsOne) {
+    // A quarter turn clockwise on screen (Y down) takes (2, 0) from the center to (0, 2).
+    const Transform2D start{.position = {12.0F, 10.0F}};
+    const Transform2D turned{.position = start.position, .rotation = std::numbers::pi_v<float> / 2.0F};
+    const Transform2D followed = scene::followGizmo2D(start, turned, start, glm::vec2{10.0F, 10.0F});
+    EXPECT_NEAR(followed.position.x, 10.0F, kTolerance);
+    EXPECT_NEAR(followed.position.y, 12.0F, kTolerance);
+    EXPECT_FLOAT_EQ(followed.rotation, std::numbers::pi_v<float> / 2.0F);
 }
 
 namespace {
