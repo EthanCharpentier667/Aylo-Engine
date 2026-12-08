@@ -83,7 +83,9 @@ src/aylo/plugins/particle/           namespace aylo::plugins::particle          
 ├── ParticlePlugin.hpp/.cpp           the plugin: registers, inserts the resources, adds the systems
 ├── ParticleEffect.hpp                an effect: a ParticleSystemDesc plus how its particles look
 ├── ParticleEffectAssets.hpp/.cpp     the effects by AssetId (resource), with the file loaders by extension
-├── IParticleEffectLoader.hpp         what a file format implements to build an effect (none yet)
+├── IParticleEffectLoader.hpp         what a file format implements to build an effect
+├── ParticleFile.hpp/.cpp             the `.particles` file (JSON): read, written, and its loader
+├── ParticleReloadable.hpp/.cpp       reads a changed `.particles` again (hot reload)
 ├── ParticleCalls.hpp/.cpp            the engine calls of the setup form, and their drafts (resource)
 ├── ParticleForms.luau                engine.assets.particle, the setup form
 ├── ParticleEmitter.hpp               an effect played at an entity (component)
@@ -283,7 +285,7 @@ struct ParticleOneShot {};
 
 - **`ParticleEffectAssets`** (resource `aylo.ParticleEffectAssets`) keeps the effects by `AssetId`: `add(name,
   effect)` for an effect built in C++, `load(path)` for a file, read by the loader registered for its extension
-  ([Luau](#12-luau)).
+  ([Effect files](#effect-files)), and `reload(path)` to read a file again over its effect (or its failure).
 - **`ParticleSystems`** (resource `aylo.ParticleSystems`) keeps each emitter's live state, by entity: its clock and
   spawn accumulator, the particles it emitted so far (the next `firstParticle`), and either its CPU pool or its
   `ParticleSystemId` with the frame's `ParticleEmission`. It also picks the seeds of the emitters whose seed is 0, and
@@ -457,9 +459,22 @@ table and gets the id (`engine.assetId(name)`).
 
 ### Effect files
 
-`ParticleEffectAssets` still has a registry of loaders by file extension (`IParticleEffectLoader`), for effects in files
-of their own. None is registered yet. A loader of `.luau` effect files, one effect per file, may come later (#325): it
-would live outside `plugins`, which does not depend on `luau`, and register itself with `addLoader(".luau", ...)`.
+An effect can live in a `.particles` file of the assets: JSON with the keys of the setup form (no `name`: the path is
+the effect's name and id), its texture and material by path (`ParticleFile.hpp`). The `ParticlePlugin` registers its
+loader (`ParticleFileLoader`, an `IParticleEffectLoader` that asks the `TextureAssets` for the texture and reads the
+material with `shader::loadMaterialFile()`), so `ParticleEffectAssets::load()` reads one. Three ways name it:
+
+- a script, `engine.assets.particle("particles/sparks.particles")`, through the call `aylo.particle.loadEffect`
+  (a server, without the call, gets the id of the path);
+- a capsule file, whose `aylo.ParticleEmitter` gives the path as its `effect`: the plugin registers `.particles` in the
+  `AssetLoaders` (`plugins/AssetLoaders.hpp`), so `loadNamedAssets()` reads it as it reads a model;
+- the editor's Particles panel (`docs/Editor.md`), which writes them too.
+
+`ParticleFile::write()` leaves out what equals the defaults and writes each float as short as it reads back, so a file
+kept by hand stays readable. With hot reload, a `ParticleReloadable` reads a changed file again
+(`ParticleEffectAssets::reload()`): the emitters playing it restart with it, as after an edit in the editor; a file that
+no longer reads keeps the last version. A loader of `.luau` effect files may still come (#325): it would live outside
+`plugins`, which does not depend on `luau`, and register itself with `addLoader(".luau", ...)`.
 
 ## 13. Implementation plan
 
@@ -481,8 +496,8 @@ Each step builds and is tested on its own, in this order:
    `ParticleInstance::life`, now how far into its life a particle is); sorting by age for `kAlpha` (`sortByAge`,
    `std::ranges::sort` on the CPU, `particle_sort.comp` on the GPU). Done.
 6. **Sub-emitters,** on birth and death, CPU then GPU.
-7. **Luau:** the loader registry (done), then the `engine.assets.particle` setup form and its calls (done). A loader of
-   `.luau` effect files may follow (#325).
+7. **Luau:** the loader registry (done), then the `engine.assets.particle` setup form and its calls (done), then the
+   `.particles` files, read and written (done, #195). A loader of `.luau` effect files may follow (#325).
 8. **Docs:** `CLAUDE.md` (structure), `docs/Backend.md` (the new `IRenderer` calls), a user guide like
    `docs/Sprites.md`.
 
@@ -498,7 +513,7 @@ Settled:
 3. **A CPU path, chosen per effect or emitter, and the fallback** of an effect that asks for the GPU on a renderer that
    cannot simulate it.
 4. **Effects in C++ first, then from scripts** through the `engine.assets.particle` setup form and its engine calls
-   ([Luau](#12-luau)); a loader of effect files may follow.
+   ([Luau](#12-luau)), and from `.particles` files ([Effect files](#effect-files)).
 5. **No global setting:** the CPU/GPU choice per effect and per emitter is enough.
 6. **No global budget:** each effect has its own capacity, and that is the only limit.
 7. **Sub-emitters** are planned after the first version, as described in [Sub-emitters](#11-sub-emitters).
