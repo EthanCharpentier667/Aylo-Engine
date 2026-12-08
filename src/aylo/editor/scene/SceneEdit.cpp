@@ -15,6 +15,7 @@
 #include <fstream>
 #include <ios>
 #include <iterator>
+#include <limits>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -26,6 +27,7 @@
 
 #include "aylo/ecs/command/Commands.hpp"
 #include "aylo/ecs/component/Components.hpp"
+#include "aylo/ecs/entity/Entity.hpp"
 #include "aylo/ecs/resource/Resources.hpp"
 #include "aylo/ecs/world/World.hpp"
 #include "core/asset/AssetFiles.hpp"
@@ -35,6 +37,7 @@
 #include "plugins/capsule/Capsules.hpp"
 #include "plugins/capsule/ComponentValues.hpp"
 #include "plugins/capsule/LoadedCapsule.hpp"
+#include "plugins/capsule/NodeReference.hpp"
 #include "plugins/capsule/ReloadedCapsules.hpp"
 #include "plugins/capsule/exceptions/CapsuleException.hpp"
 #include "plugins/capsule/format/CapsuleText.hpp"
@@ -44,6 +47,9 @@ namespace aylo::editor::scene {
 
 namespace {
 namespace capsule = plugins::capsule;
+
+/// @brief The node an entity field names once its node was removed: none, an index past any capsule's last.
+constexpr std::uint32_t kMissingNode = std::numeric_limits<std::uint32_t>::max();
 
 /// @brief What a new capsule file holds: a root and nothing else.
 constexpr std::string_view kEmptyCapsule = "[capsule format=1]\n\n[node path=\".\"]\n";
@@ -125,6 +131,8 @@ capsule::Capsule copyCapsule(const capsule::Capsule& source, const ecs::Componen
     }
     capsule::Capsule result{source.getPath()};
     copyNode(result.editNode(0), nodeAt(source, 0), components);
+    std::vector<std::optional<std::uint32_t>> numbered(count);  // each source node's new index; none: removed
+    numbered.front() = 0U;
     // Depth first from the root: every parent is added before its children, as a capsule wants.
     std::vector<std::pair<std::uint32_t, std::uint32_t>> pending;  // a source node and its new parent's index
     for (const std::uint32_t child : std::views::reverse(children.front())) {
@@ -136,9 +144,23 @@ capsule::Capsule copyCapsule(const capsule::Capsule& source, const ecs::Componen
         const capsule::CapsuleNode& original = nodeAt(source, node);
         const std::uint32_t added = result.addNode(uniqueChildName(result, parent, original.name), parent);
         copyNode(result.editNode(added), original, components);
+        numbered.at(node) = added;
         for (const std::uint32_t child : std::views::reverse(children.at(node))) {
             pending.emplace_back(child, added);
         }
+    }
+    // The entity fields name the nodes by index: they follow the new numbering. One naming a removed node names no
+    // node any more (an index past the last): the Inspector shows it missing, a spawn gives null, a save writes "".
+    const capsule::CapsuleId id = result.getId();
+    for (std::size_t index = 0; index < result.getNodes().size(); ++index) {
+        static_cast<void>(capsule::mapEntities(result.editNode(index).values, components, [&](const ecs::Entity held) {
+            const std::optional<std::uint32_t> node = capsule::referencedNode(held, id);
+            if (!node) {
+                return held;
+            }
+            const std::optional<std::uint32_t> renumbered = *node < numbered.size() ? numbered.at(*node) : std::nullopt;
+            return capsule::makeNodeReference(id, renumbered.value_or(kMissingNode));
+        }));
     }
     return result;
 }
