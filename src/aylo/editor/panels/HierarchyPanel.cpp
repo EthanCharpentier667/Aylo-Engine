@@ -149,7 +149,7 @@ void apply(EditorState& state, const capsule::Capsule& current, const TreeReques
             break;
         }
         case TreeRequest::Kind::kRemove:
-            changed = scene::copyCapsule(current, components, {.removed = request.node});
+            changed = scene::copyCapsule(current, components, {.removed = {request.node}});
             break;
         case TreeRequest::Kind::kMove: {
             const std::string target = current.getNodePath(request.target);
