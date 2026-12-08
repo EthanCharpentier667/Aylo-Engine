@@ -194,7 +194,9 @@ its lifecycle in (`game.Spinner.Started`, `game.Spinner.Active`) never show.
 | Fixed arrays | One line per value, `name[0]`, `name[1]`... |
 | Text of 255 bytes at most (`string`) | Edit it |
 | Assets | The path of the file, or the name of a particle effect; drop a file from the Assets to change it |
-| Entity references, lists | Read only |
+| Entity references | In a scene or an actor: the path of the node they name. Pick another node in the list, drop a node from the Hierarchy on it, or pick **(none)**. **(missing)** means the node it named was removed (saving writes it as none). While playing: read only |
+| Lists | One line per item, with **^** and **v** to move it, **x** to remove it, and **+ Add** for a new one at the end |
+| Text of any length | Edit it |
 
 ## Play
 

@@ -34,6 +34,7 @@
 #include "plugins/capsule/CapsuleSpawn.hpp"
 #include "plugins/capsule/Capsules.hpp"
 #include "plugins/capsule/LoadedCapsule.hpp"
+#include "plugins/capsule/NodeReference.hpp"
 #include "plugins/capsule/exceptions/CapsuleException.hpp"
 
 namespace aylo::test::capsule_spawn {
@@ -57,6 +58,13 @@ struct Brain {
     std::int32_t state;
 };
 AYLO_ECS_COMPONENT(Brain, "test.capsulespawn.Brain", state);
+
+/// @brief Names another entity, as a door names its switch.
+struct Link {
+    aylo::ecs::Entity target;
+    std::int32_t code;
+};
+AYLO_ECS_COMPONENT(Link, "test.capsulespawn.Link", target, code);
 
 /// @brief Added by the game, not by a capsule.
 struct Marker {};
@@ -380,4 +388,44 @@ TEST_F(CapsuleSpawnTest, RefusesToReloadWhatCannotBeSpawnedAndRecordsNothing) {
                  }).empty());
     EXPECT_TRUE(commands.isEmpty());
     EXPECT_EQ(childrenOf(boss).size(), 3U);  // the old children are kept
+}
+
+TEST_F(CapsuleSpawnTest, AnEntityFieldGetsTheEntityOfTheNodeItNames) {
+    // A door whose root names its switch, a later node; a level whose root names one of two doors, and whose second
+    // door keeps the reference its root starts from (to its own switch) while changing its code.
+    const capsule::CapsuleId doorId = idOf("actors/door.actor");
+    capsule::Capsule door{"actors/door.actor"};
+    const std::uint32_t doorSwitch = door.addNode("Switch", 0);
+    set(door, 0, ts::Link{.target = capsule::makeNodeReference(doorId, doorSwitch), .code = 1});
+    capsules().define(std::move(door));
+    const capsule::CapsuleId levelId = idOf("scenes/doors.scene");
+    capsule::Capsule level{"scenes/doors.scene"};
+    const std::uint32_t first = instance(level, "First", "actors/door.actor");
+    const std::uint32_t second = instance(level, "Second", "actors/door.actor");
+    set(level, second, ts::Link{.target = capsule::makeNodeReference(doorId, doorSwitch), .code = 2});
+    set(level, 0, ts::Link{.target = capsule::makeNodeReference(levelId, first), .code = 0});
+    capsules().define(std::move(level));
+
+    const aylo::ecs::Entity root = spawn("scenes/doors.scene");
+    const std::vector<aylo::ecs::Entity> doors = childrenOf(root);
+    ASSERT_EQ(doors.size(), 2U);
+    EXPECT_EQ(get<ts::Link>(root)->target, doors[0]);
+    for (const aylo::ecs::Entity spawned : doors) {
+        const std::vector<aylo::ecs::Entity> switches = childrenOf(spawned);
+        ASSERT_EQ(switches.size(), 1U);
+        EXPECT_EQ(get<ts::Link>(spawned)->target, switches[0]);  // each door its own switch
+    }
+    EXPECT_EQ(get<ts::Link>(doors[1])->code, 2);
+}
+
+TEST_F(CapsuleSpawnTest, AReferenceToANodeNotSpawnedGivesNull) {
+    const capsule::CapsuleId id = idOf("actors/lamp.actor");
+    capsule::Capsule lamp{"actors/lamp.actor"};
+    const std::uint32_t glow = lamp.addNode("Glow", 0);
+    lamp.editNode(glow).side = aylo::ecs::Side::kClient;
+    set(lamp, 0, ts::Link{.target = capsule::makeNodeReference(id, glow), .code = 0});
+    capsules().define(std::move(lamp));
+    capsules().setRunMode(aylo::ecs::RunMode::kServer);
+    const aylo::ecs::Entity root = spawn("actors/lamp.actor");
+    EXPECT_TRUE(get<ts::Link>(root)->target.isNull());
 }
