@@ -54,6 +54,9 @@ class AYLO_PLUGIN_CAPSULE_API ComponentValues {
     /// but kNone), so a client never writes it; `index` below getCount().
     [[nodiscard]] bool isReplicated(std::size_t index) const noexcept;
 
+    /// @return The type of the component of the value at `index`, to read its fields; `index` below getCount().
+    [[nodiscard]] const ecs::TypeInfo& getType(std::size_t index) const noexcept;
+
     /// @return Whether the component has a value.
     [[nodiscard]] bool has(ecs::ComponentId id) const noexcept;
 
@@ -84,6 +87,7 @@ class AYLO_PLUGIN_CAPSULE_API ComponentValues {
     /// @brief One component's value.
     struct Entry {
         ecs::ComponentId id;              ///< The component.
+        const ecs::TypeInfo* type;        ///< Its type, from the registry, which outlives the values.
         ecs::Presence presence;           ///< On which side of the network it exists.
         bool replicated{false};           ///< The server sends it to the clients.
         ecs::storage::ByteColumn column;  ///< Its value, the column's only element.
