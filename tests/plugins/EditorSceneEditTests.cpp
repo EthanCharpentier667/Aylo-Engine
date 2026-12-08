@@ -143,7 +143,7 @@ TEST_F(SceneEditTest, CopiesACapsuleWithItsValues) {
 }
 
 TEST_F(SceneEditTest, RemovesANodeWithItsSubtree) {
-    const capsule::Capsule copy = scene::copyCapsule(boss(), app.getWorld().getComponents(), {.removed = 1});
+    const capsule::Capsule copy = scene::copyCapsule(boss(), app.getWorld().getComponents(), {.removed = {1}});
     EXPECT_EQ(pathsOf(copy), (std::vector<std::string>{".", "Right"}));
     EXPECT_EQ(healthOf(copy, 1), 3);
 }
@@ -177,16 +177,58 @@ TEST_F(SceneEditTest, AnEntityFieldFollowsItsNodeWhenTheTreeChanges) {
     EXPECT_EQ(capsule::referencedNode(moved.getNodes()[0].values.get<Aim>(components)->target, id), 2U);
     EXPECT_EQ(capsule::referencedNode(moved.getNodes()[1].values.get<Aim>(components)->target, id), 3U);
 
-    const capsule::Capsule removed = scene::copyCapsule(aimed, components, {.removed = 1});
+    const capsule::Capsule removed = scene::copyCapsule(aimed, components, {.removed = {1}});
     ASSERT_EQ(pathsOf(removed), (std::vector<std::string>{".", "Right"}));
     const aylo::ecs::Entity missing = removed.getNodes()[1].values.get<Aim>(components)->target;
     EXPECT_FALSE(missing.isNull());
     EXPECT_GE(capsule::referencedNode(missing, id).value_or(0), removed.getNodes().size());
 }
 
+TEST_F(SceneEditTest, RemovesSeveralNodesAtOnce) {
+    const capsule::Capsule copy = scene::copyCapsule(boss(), app.getWorld().getComponents(), {.removed = {2, 3}});
+    EXPECT_EQ(pathsOf(copy), (std::vector<std::string>{".", "Left"}));
+}
+
+TEST_F(SceneEditTest, KeepsOnlyTheTopmostOfTheSelectedNodes) {
+    const std::vector<std::uint32_t> selected{2, 0, 3, 1, 3};
+    EXPECT_EQ(scene::topmostNodes(boss(), selected), (std::vector<std::uint32_t>{3, 1}));
+}
+
+TEST_F(SceneEditTest, DuplicatesNodesWithTheirSubtreesUnderTheSameParent) {
+    auto& components = app.getWorld().getComponents();
+    capsule::Capsule copy = scene::copyCapsule(boss(), components);
+    const std::vector<std::uint32_t> selected{1, 2, 3};  // Gun is in Left's subtree: copied once, with Left
+    const std::vector<std::uint32_t> copies = scene::duplicateNodes(copy, components, selected);
+    EXPECT_EQ(pathsOf(copy),
+              (std::vector<std::string>{".", "Left", "Left/Gun", "Right", "Left2", "Left2/Gun", "Right2"}));
+    EXPECT_EQ(copies, (std::vector<std::uint32_t>{4, 6}));
+    EXPECT_EQ(healthOf(copy, 4), 1);
+    EXPECT_EQ(healthOf(copy, 5), 2);
+    EXPECT_EQ(healthOf(copy, 6), 3);
+}
+
+TEST_F(SceneEditTest, ADuplicatedEntityFieldNamesTheCopyOfANodeCopiedWithIt) {
+    // Left aims at its Gun, Right at Left and the root at Right: copying Left and Right, their copies aim at the
+    // copies, and the root, not copied, still at Right.
+    auto& components = app.getWorld().getComponents();
+    const capsule::CapsuleId id = boss().getId();
+    capsule::Capsule aimed = scene::copyCapsule(boss(), components);
+    aimed.editNode(1).values.set(components, Aim{.target = capsule::makeNodeReference(id, 2)});
+    aimed.editNode(3).values.set(components, Aim{.target = capsule::makeNodeReference(id, 1)});
+    aimed.editNode(0).values.set(components, Aim{.target = capsule::makeNodeReference(id, 3)});
+    const std::vector<std::uint32_t> selected{1, 3};
+    static_cast<void>(scene::duplicateNodes(aimed, components, selected));
+    ASSERT_EQ(pathsOf(aimed),
+              (std::vector<std::string>{".", "Left", "Left/Gun", "Right", "Left2", "Left2/Gun", "Right2"}));
+    EXPECT_EQ(capsule::referencedNode(aimed.getNodes()[4].values.get<Aim>(components)->target, id), 5U);
+    EXPECT_EQ(capsule::referencedNode(aimed.getNodes()[6].values.get<Aim>(components)->target, id), 4U);
+    EXPECT_EQ(capsule::referencedNode(aimed.getNodes()[1].values.get<Aim>(components)->target, id), 2U);
+    EXPECT_EQ(capsule::referencedNode(aimed.getNodes()[0].values.get<Aim>(components)->target, id), 3U);
+}
+
 TEST_F(SceneEditTest, RefusesToRemoveOrMoveTheRootOrToMoveANodeUnderItself) {
     const auto& components = app.getWorld().getComponents();
-    EXPECT_THROW(static_cast<void>(scene::copyCapsule(boss(), components, {.removed = 0})),
+    EXPECT_THROW(static_cast<void>(scene::copyCapsule(boss(), components, {.removed = {0}})),
                  capsule::exceptions::CapsuleException);
     EXPECT_THROW(static_cast<void>(scene::copyCapsule(boss(), components, {.moved = std::pair{0U, 1U}})),
                  capsule::exceptions::CapsuleException);
@@ -220,7 +262,7 @@ TEST_F(SceneEditTest, ShowsACapsuleAsTheLevelAndRespawnsItWhenCommitted) {
     ASSERT_TRUE(app.getWorld().isAlive(root));
     EXPECT_EQ(app.getWorld().getComponents().get<aylo::ecs::Name>(root)->value.view(), "boss");
 
-    capsule::Capsule changed = scene::copyCapsule(boss(), app.getWorld().getComponents(), {.removed = 3});
+    capsule::Capsule changed = scene::copyCapsule(boss(), app.getWorld().getComponents(), {.removed = {3}});
     set(changed, 0, 7);
     scene::commit(app.getWorld(), std::move(changed));
     app.runFrame();

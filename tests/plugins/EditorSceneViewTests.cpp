@@ -137,6 +137,36 @@ TEST(Gizmo, Moves2DEntitiesAlongXOrY) {
     EXPECT_FLOAT_EQ(moved.position.y, 20.0F);
 }
 
+TEST(Gizmo, OtherSelectedNodesMoveTurnAndScaleByAsMuchAroundTheirOwnOrigin) {
+    // The leader goes 2 to the right, turns a quarter around Z and doubles on X.
+    const Transform3D leaderStart{.position = {1.0F, 0.0F, 0.0F}};
+    const Transform3D leader{.position = {3.0F, 0.0F, 0.0F},
+                             .rotation = {0.0F, 0.0F, std::sqrt(0.5F), std::sqrt(0.5F)},
+                             .scale = {2.0F, 1.0F, 1.0F}};
+    const Transform3D follower{.position = {0.0F, 5.0F, 0.0F}, .scale = {3.0F, 3.0F, 3.0F}};
+    const Transform3D followed = scene::followGizmo(leaderStart, leader, follower);
+    EXPECT_TRUE(near(followed.position, {2.0F, 5.0F, 0.0F}));
+    EXPECT_NEAR(followed.rotation.z, std::sqrt(0.5F), kTolerance);
+    EXPECT_NEAR(followed.rotation.w, std::sqrt(0.5F), kTolerance);
+    EXPECT_TRUE(near(followed.scale, {6.0F, 3.0F, 3.0F}));
+
+    // A leader scale of 0 gives no ratio: the follower keeps its own.
+    const Transform3D flat = scene::followGizmo(Transform3D{.scale = {0.0F, 1.0F, 1.0F}},
+                                                Transform3D{.scale = {2.0F, 1.0F, 1.0F}}, follower);
+    EXPECT_FLOAT_EQ(flat.scale.x, 3.0F);
+}
+
+TEST(Gizmo, Other2DSelectedNodesFollowTheLeader) {
+    const Transform2D followed = scene::followGizmo2D(
+        Transform2D{}, Transform2D{.position = {4.0F, -1.0F}, .rotation = 0.5F, .scale = {1.0F, 3.0F}},
+        Transform2D{.position = {10.0F, 10.0F}, .rotation = 1.0F, .scale = {2.0F, 2.0F}});
+    EXPECT_FLOAT_EQ(followed.position.x, 14.0F);
+    EXPECT_FLOAT_EQ(followed.position.y, 9.0F);
+    EXPECT_FLOAT_EQ(followed.rotation, 1.5F);
+    EXPECT_FLOAT_EQ(followed.scale.x, 2.0F);
+    EXPECT_FLOAT_EQ(followed.scale.y, 6.0F);
+}
+
 namespace {
 /// @brief An App with the transform and capsule plugins and a level: a crate (3D) with a lid, and a sign (2D).
 class ScenePickingTest : public ::testing::Test {
