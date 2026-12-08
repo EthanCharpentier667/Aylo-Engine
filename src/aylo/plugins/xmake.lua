@@ -105,6 +105,8 @@ plugin("particle", {"plugin-graphics", "plugin-shader", "plugin-transform"})
     add_files("particle/**.cpp")
     add_files("particle/ParticleForms.luau")
     add_headerfiles("particle/**.hpp", "particle/**.tpp")
+    -- Reads and writes the effect files. Private: only particle/ParticleFile.cpp includes it.
+    add_packages("nlohmann_json")
 
 plugin("mesh", {"plugin-graphics", "plugin-shader", "plugin-transform"})
     add_files("mesh/**.cpp")
