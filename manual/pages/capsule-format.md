@@ -119,7 +119,7 @@ How you write a value depends on the type of the field (see [Components](compone
 | `string` | `"Player one"` | at most 255 bytes |
 | an enum field (`shape`, `type`, `blend`...) | `"circle"`, `1` | the name of its value, quoted, as in [Enum fields](components.md#enum-fields); its number also works |
 | a list | `[1, 2, 3]`, `[]` | any number of values, replacing the whole list |
-| `entity` | | cannot be written in a file yet |
+| `entity` | `"Frame/Switch"`, `"."`, `""` | the path of another node of the same file, from the root (`"."` is the root itself); `""` for none. See [Naming another node](#naming-another-node) |
 
 A file loads by itself the models, materials, images, atlas files, fonts and sounds it names (see
 [Capsule files](capsules.md#capsule-files)):
@@ -134,6 +134,32 @@ aylo.SpriteAnimator = { atlas = "atlases/explosion.atlas", animation = "explode"
 An asset a script makes without a file (an atlas cut with `engine.assets.atlas({ name = "game.ship", texture = ...
 })`, a map) is written by its name or path: the file holds the same id, which finds the asset once the script made
 it.
+
+### Naming another node
+
+An `entity` field (in a [Behaviour](behaviours.md) or a component of yours) can name another node of the same file: a
+door and the switch that opens it, a turret and what it aims at. Write the node's path, as in its `[node]` header. The
+node can come later in the file:
+
+```
+# actors/door.actor
+[node path="."]
+game.Door = { switch = "Frame/Switch" }
+
+[node path="Frame"]
+
+[node path="Frame/Switch"]
+game.Switch = {}
+```
+
+When the capsule is spawned, `switch` holds the entity spawned for `Frame/Switch`, so the door's script reads it as
+`self.switch`. Each spawn gets its own: two doors in a level each get their own switch.
+
+- A node names nodes of **its own file only**. In a level, an instance node that writes `switch = "Lever"` names the
+  level's `Lever`; one that does not write it keeps what the instanced file says (the door's own switch).
+- A node that is not spawned on this side (a `side=client` node, read on the server) gives no entity: the field is the
+  empty entity there. A node a client spawns cannot name a node only the server spawns.
+- A list of entities takes paths too: `stops = ["A", "B"]`.
 
 ## Errors
 
@@ -163,6 +189,7 @@ the hot reload line in the log carries the message.
 | `unknown component 'x'` | a typo, a component no script declares, or one of a plugin `project.luau` does not list |
 | `component 'x' has no field 'f'` | a typo in a field name |
 | `component 'x' is set twice on this node` / `field 'f' is set twice` | |
+| `field 'f' of 'x' names no node 'A/B' of this capsule` | an `entity` field naming a path the file does not have: a typo, or a node of another file |
 | `field 'f' of 'x' takes ..., not ...` | a value of the wrong kind: a number out of range, a vector of the wrong size, a string too long, a name the enum field does not have (`takes one of "box", "circle", "capsule", not "round"`), a length without a unit it knows (`takes a number, "auto" or "50%", not "50em"`) |
 
 ## Reading and writing
