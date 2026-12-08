@@ -56,11 +56,12 @@ struct TreeEdit {
 [[nodiscard]] AYLO_EDITOR_API std::string uniqueChildName(const plugins::capsule::Capsule& capsule,
                                                           std::uint32_t parent, std::string_view base);
 
-/// @return A copy of @p capsule, at the same path, with @p edit applied: the nodes are numbered again, each parent
-/// before its children, and a moved node whose name its new siblings have gets another one (uniqueChildName()).
+/// @return A copy of @p source, at the same path, with @p edit applied: the nodes are numbered again, each parent
+/// before its children, and a moved node whose name its new siblings have gets another one (uniqueChildName()). The
+/// entity fields follow their nodes (plugins/capsule/NodeReference.hpp); one naming a removed node then names no node.
 /// @throws plugins::capsule::exceptions::CapsuleException When @p edit removes the root, or moves a node into its own
 /// subtree or the root anywhere.
-[[nodiscard]] AYLO_EDITOR_API plugins::capsule::Capsule copyCapsule(const plugins::capsule::Capsule& capsule,
+[[nodiscard]] AYLO_EDITOR_API plugins::capsule::Capsule copyCapsule(const plugins::capsule::Capsule& source,
                                                                     const ecs::Components& components,
                                                                     const TreeEdit& edit = {});
 
