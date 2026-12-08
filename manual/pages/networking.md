@@ -112,8 +112,9 @@ the client reads it as before.
 
 What the client sees:
 
-- **A little in the past.** Each client shows the world as it was two server updates ago, and at least 0.1 s ago:
-  with the default 60 updates a second, 0.1 s. That leaves an update to blend towards even when one is lost.
+- **A little in the past.** Each client shows the world as it was two server updates ago (about 33 ms at the
+  default 60 updates a second), plus however unevenly the updates reach it: on a steady link, close to nothing more;
+  on a shaky one, more, at most 0.25 s in all. That leaves an update to blend towards even when one comes late.
 - **Numbers and vectors blend**: the `f32`, `f64`, `vec2`, `vec3` and `vec4` fields. Every other field (`i32`, `bool`,
   `entity`, `string`...) changes at once, when the display reaches the update that changed it.
 - **No guessing ahead.** When no newer update has come (the server went quiet, the link dropped), the value holds.
@@ -128,8 +129,10 @@ Pitfalls:
   angle continuous (let it grow past `math.pi`) and wrap it when you use it.
 - **A teleport glides** across the gap during one update. To jump, despawn the entity and spawn a new one, or keep
   the teleport out of the interpolated component.
-- **The player's own entity is in the past too**, unless you [predict](#prediction) it: its moves show about 0.1 s
-  after the key, plus the round trip. A predicted player is never blended: its client shows its prediction.
+- **The player's own entity is never blended.** The entity whose `net.Owner` is this client shows each update as it
+  comes, so the player sees its own actions after one round trip, not the blending delay on top. Without
+  [prediction](#prediction), it moves in steps of one update (60 a second by default, smooth enough for most games);
+  with it, its client shows its prediction.
 
 ## Prediction
 

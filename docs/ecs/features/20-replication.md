@@ -96,7 +96,7 @@ through `Commands`, applied after the phase, so `ClientPlugin` has no such const
 | Phase | System | Does |
 |---|---|---|
 | PreUpdate | `net.receive` | Apply snapshots: spawn / despawn / write, through `NetworkId → Entity` |
-| Update | `net.interpolate` | Display the state at (latest server tick − ~100 ms) |
+| Update | `net.interpolate` | Display the state at (latest server tick − 2 snapshot intervals − jitter, at most 250 ms); the local player's entity as it comes |
 | PostUpdate | `aylo.engine.networkInput` | Input actions → `PlayerInput`. Not in `ClientPlugin`: `replication` never includes `plugins`, so the `Engine` adds it (`engine/NetworkInput`), reading each `InputLayout` action from the `plugins::input::Input` action of the same name; it calls `ClientState::setInput`. A game outside the `Engine` writes its own |
 | PostUpdate | `net.sendInput` | Send the last 3 inputs (redundancy against loss) |
 | Render | drawing | |

@@ -170,8 +170,9 @@ snapshot lists every entity: one too big for a message is split into parts of th
 positions packed into 16-bit integers, a steady-state snapshot of 300 entities fits in one datagram instead of
 ten; a burst of new bullets (about 20 bytes each) spreads over the next snapshots.
 
-On the client, entities are drawn about **100 ms in the past**, smoothly interpolated between two snapshots,
-so motion does not stutter. The player's own ship is the exception: the client moves it immediately from the
+On the client, entities are drawn **a little in the past** (two snapshot intervals plus the measured jitter, at most
+250 ms), smoothly interpolated between two snapshots, so motion does not stutter. The player's own ship is the
+exception: it is never drawn in the past, and when the game predicts it the client moves it immediately from the
 inputs and the server corrects it if they disagree.
 
 Details: [Snapshots](design.md#74-snapshots-server--client), [Bandwidth estimate](design.md#11-bandwidth-estimate).
@@ -262,6 +263,6 @@ Details: [Robustness and security](design.md#10-robustness-and-security).
 
 The snapshot rate, players per room and the timeouts are settings, tuned later from benchmarks. The local ship is
 predicted by the client and corrected by the server (design [7.6](design.md#76-client-prediction-and-reconciliation)),
-so it does not wait for the 100 ms display delay. The protocol is specified in [`protocol.md`](protocol.md); what
+so it does not wait for the round trip. The protocol is specified in [`protocol.md`](protocol.md); what
 remains is a few tuning values: see [Decisions and open questions](design.md#16-decisions-and-open-questions). Points where this design differs from the ECS
 docs are listed in [Differences with the ECS docs](design.md#13-differences-with-the-ecs-docs).

@@ -481,7 +481,6 @@ void ClientState::writeValues(const std::uint32_t networkId, const std::vector<s
     const MapMapper mapper{_entities};
     const NetworkIdMapper back{_entities};
     const bool owned = isOwned(entity->second, values, manifest);
-    const bool predicted = owned && predicts();  // this client's player shows its prediction, not the past
     for (const snapshot::ComponentValue& value : values) {
         const std::optional<ecs::ComponentId> id = manifest.toLocal(value.shortId);
         if (!id) {
@@ -493,8 +492,10 @@ void ClientState::writeValues(const std::uint32_t networkId, const std::vector<s
         }
         const std::uint64_t key = pendingKey(networkId, *id);
         keepAuthority(_authority, key, owned, info->type, value.bytes, mapper);
-        if (info->interpolated && predicted) {
-            _interpolator.forget(key);  // written as it comes, then predicted from
+        if (info->interpolated && owned) {
+            // This client's own entity is shown as it comes (and predicted from, when the game predicts): showing it
+            // in the past would delay every input of the player by the interpolation delay.
+            _interpolator.forget(key);
         } else if (info->interpolated) {
             // Kept for the display, which writes the blended value every frame (interpolate()); written now only if
             // the entity does not have the component yet, so that it has it from this frame.
@@ -678,6 +679,7 @@ bool ClientState::applySnapshot(const std::span<const std::byte> message, ecs::C
 
     _lastAppliedTick = decoded->tick;
     _interpolator.noteSnapshot(decoded->tick);
+    _interpolator.noteArrival(decoded->tick, localSeconds());
     if (!isPart || _partsSeen.count() == _partCount) {
         _lastWholeTick = decoded->tick;  // a part alone is not the world: the server must not send deltas from it
     }
