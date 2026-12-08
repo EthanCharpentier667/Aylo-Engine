@@ -47,4 +47,16 @@ struct GizmoHandle {
                                                                           const plugins::transform::Transform2D& start,
                                                                           glm::vec2 mouse);
 
+/// @return @p follower moved as the gizmo moved the node it shows, from @p leaderStart to @p leader: what the other
+/// selected nodes do. The position moves by as much, the rotation turns by as much and the scale is multiplied by as
+/// much, each around the follower's own origin. A scale that was 0 on the leader leaves the follower's as it was.
+[[nodiscard]] AYLO_EDITOR_API plugins::transform::Transform3D followGizmo(
+    const plugins::transform::Transform3D& leaderStart, const plugins::transform::Transform3D& leader,
+    const plugins::transform::Transform3D& follower);
+
+/// @return @p follower moved as the gizmo moved the node it shows, from @p leaderStart to @p leader, in 2D.
+[[nodiscard]] AYLO_EDITOR_API plugins::transform::Transform2D followGizmo2D(
+    const plugins::transform::Transform2D& leaderStart, const plugins::transform::Transform2D& leader,
+    const plugins::transform::Transform2D& follower);
+
 }  // namespace aylo::editor::scene
