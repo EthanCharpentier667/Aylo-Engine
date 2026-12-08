@@ -153,7 +153,9 @@ void lendCursor(EditorState& state) {
 
 void runFrame(EditorState& state, contract::platform::IPlatform& platform, contract::renderer::IRenderer& renderer) {
     state.context->makeCurrent();
-    if (!state.startScene.empty()) {  // the capsule files are read once every plugin is built: open it now
+    if (std::exchange(state.restoreKept, false)) {  // a rebuild: open what the previous App's editor was editing
+        panels::restoreEditor(state);
+    } else if (!state.startScene.empty()) {  // the capsule files are read once every plugin is built: open it now
         const std::string start = std::exchange(state.startScene, {});
         if (std::filesystem::path{start}.extension() == ".scene") {
             panels::openScene(state, start);
@@ -187,6 +189,7 @@ void runFrame(EditorState& state, contract::platform::IPlatform& platform, contr
     panels::drawBehavioursPanel(state);
     panels::drawExportPanel(state);
     panels::endEditStep(state);
+    panels::keepEditor(state);
     state.session->online.update(*state.supervisor);
     ImGui::Render();
     ImDrawData& drawData = *ImGui::GetDrawData();
@@ -225,7 +228,8 @@ void EditorPlugin::build(ecs::App& app) {
         }
         // The editor starts editing: the gameplay waits for Play (Startup still runs, so the game sets itself up).
         play::PlaySession::edit(app);
-        // Back from an online Play, the scene being edited is opened again.
+        // Rebuilt (a reload, back from an online Play): what was edited is opened again. Else the scene to start on.
+        state->restoreKept = state->session->kept.has_value();
         state->startScene =
             state->session->reopenScene.empty() ? _options.scene : std::move(state->session->reopenScene);
         state->session->reopenScene.clear();

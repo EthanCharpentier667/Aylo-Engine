@@ -8,6 +8,7 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <string>
 
 #include "editor/Export.hpp"
@@ -16,6 +17,7 @@
 #include "editor/console/ScriptPrompt.hpp"
 #include "editor/play/OnlinePlay.hpp"
 #include "editor/process/ClientLauncher.hpp"
+#include "editor/scene/KeptEditor.hpp"
 #include "editor/server/ServerPanelState.hpp"
 #include "editor/server/ServerSupervisor.hpp"
 #include "editor/shipping/GameExport.hpp"
@@ -27,7 +29,8 @@ namespace aylo::editor {
 /// @details The editor lives in an App, and a rebuild (a reload, or Play online switching between standalone and a
 /// client) replaces the App, so the EditorState goes with it. What must survive is here: the child server and the
 /// detached clients (a rebuild must not kill them), the Console, its capture and its input line's history, what the
-/// Server panel remembers, and the steps of Play online. The program creates one session and gives it to every
+/// Server panel remembers, the steps of Play online, and what was being edited (the scene, the actor tabs, the unsaved
+/// capsules, the selection, the Scene camera). The program creates one session and gives it to every
 /// EditorPlugin it builds (EditorOptions::session); without one, each plugin makes its own.
 struct AYLO_EDITOR_API EditorSession {
     /// @param captureOutput Whether the Console shows the program's output (console::OutputCapture).
@@ -48,6 +51,8 @@ struct AYLO_EDITOR_API EditorSession {
     std::string reopenScene;  ///< The scene to open again once the editor is standalone again; consumed by the build.
     shipping::Exporter exporter;             ///< Exports the game (File > Export...); set by the program, may be empty.
     shipping::ExportPanelState exportPanel;  ///< What the Export panel remembers.
+    /// What was being edited, kept at the end of each frame spent editing; the next App's editor opens it again.
+    std::optional<scene::KeptEditor> kept;
 };
 
 }  // namespace aylo::editor

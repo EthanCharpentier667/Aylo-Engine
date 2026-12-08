@@ -99,6 +99,16 @@ AYLO_EDITOR_API void closeActor(EditorState& state, plugins::capsule::CapsuleId 
 /// @brief Leaves prefab mode: every Actor tab closes, and the scene is edited again.
 AYLO_EDITOR_API void closePrefab(EditorState& state);
 
+/// @brief Keeps in the session what is being edited (EditorSession::kept), for the next App's editor: the scene, the
+/// actor tabs, the selection by node paths, the Scene camera, and the unsaved capsules as text, written again only
+/// when one changed or was saved. Nothing is kept while playing: the last edit's state stays.
+AYLO_EDITOR_API void keepEditor(EditorState& state);
+
+/// @brief Opens again what the session kept: the unsaved capsules first, then the scene, the actor tabs, the actor
+/// shown, the selection and the Scene camera. A capsule, scene, actor or node that no longer exists is dropped with a
+/// line in the Console.
+AYLO_EDITOR_API void restoreEditor(EditorState& state);
+
 /// @brief The Console panel: the program's output (the scripts' `print`, the engine's and the renderer's messages),
 /// filtered by kind and by text, errors and warnings in colour.
 AYLO_EDITOR_API void drawConsolePanel(EditorState& state);
