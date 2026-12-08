@@ -311,6 +311,22 @@ void drawPathBar(EditorState& state) {
     ImGui::SliderFloat("##iconSize", &state.assetIconSize, kMinIcon, kMaxIcon, "");
 }
 
+/// @brief What a double-click on @p entry of @p root, of kind @p kind, does: enter a folder, open a capsule, an effect
+/// in the Particles panel, a script in the text editor.
+void openItem(EditorState& state, AssetRoot root, const std::filesystem::directory_entry& entry, AssetKind kind) {
+    const std::string relative = relativeOf(state, root, entry.path());
+    const bool inAssets = root == AssetRoot::kAssets;
+    if (entry.is_directory()) {
+        enter(state, root, relative);
+    } else if (inAssets && capsule::format::isCapsuleFile(relative)) {
+        openCapsule(state, relative);
+    } else if (inAssets && kind == AssetKind::kParticles) {
+        openEffect(state, relative);
+    } else if (isLuau(kind)) {
+        openText(state, entry.path());
+    }
+}
+
 /// @brief Draws one entry of the folder shown as an icon with its name: a click selects it, a double-click enters a
 /// folder, opens a capsule or a script, a drag carries an asset's path, a right-click opens its menu.
 void drawItem(EditorState& state, const std::filesystem::directory_entry& entry, const ImVec2& cell) {
@@ -334,13 +350,7 @@ void drawItem(EditorState& state, const std::filesystem::directory_entry& entry,
         }
     }
     if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-        if (isFolder) {
-            enter(state, root, relative);
-        } else if (isCapsule) {
-            openCapsule(state, relative);
-        } else if (isLuau(kind)) {
-            openText(state, entry.path());
-        }
+        openItem(state, root, entry, kind);
     }
     if (ImGui::IsItemHovered() && !isFolder) {
         gui::tooltip(std::format("{}: {}/{}", labelOf(kind), rootName(root), relative));

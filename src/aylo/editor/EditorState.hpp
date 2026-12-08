@@ -190,6 +190,10 @@ struct AYLO_EDITOR_API EditorState {
     contract::platform::IPlatform* platform{nullptr};     ///< The window of the frame being built: its clipboard.
     std::string clipboard;                                ///< The clipboard's text, kept for ImGui until its next read.
     std::optional<core::asset::AssetId> selectedEffect;   ///< The particle effect the Particles panel edits.
+    std::vector<core::asset::AssetId> unsavedEffects;     ///< The effects changed since they were read or saved.
+    std::array<char, 256> effectPath{};                   ///< The path the Particles panel's New and Save as ask for.
+    bool effectSaveAs{false};                             ///< Whether its popup saves the effect (else makes one).
+    bool openEffectPopup{false};                          ///< Whether the popup opens at the end of the panel.
     ecs::Entity preview;                                  ///< The entity playing that effect for a preview; null: none.
     scene::SceneCamera sceneCamera;                       ///< The Scene panel's camera.
     scene::GizmoTool gizmoTool{scene::GizmoTool::kMove};  ///< The Scene panel's tool (W, E, R).

@@ -205,6 +205,10 @@ architecture rules, and this file keeps the detail, which changes with every fea
       `measureText()` (`TextLayout.hpp`) and the `TextRenderer` component. A client Render system lays out each text and
       pushes it to the `SpriteQueue` as a `contract::renderer::Text`, drawn by `IRenderer::draw(Text)` (Vulkan batches
       its glyphs in the sprites' order, read by the default shader's glyph variant, `glyph.frag`). It requires the graphics and shader plugins. See `docs/Text.md`.
+    - `plugins/particle/` (`aylo::plugins::particle`) — `ParticlePlugin`: particle effects. `ParticleEffectAssets`
+      (effects by `AssetId`, from C++, scripts or `.particles` files read by `ParticleFile`), `ParticleEmitter`,
+      `SpawnParticles`, `ParticleSystems` and the CPU simulation; the GPU one is the renderer's. nlohmann_json is a
+      private package: only `particle/ParticleFile.cpp` includes it. See `docs/particles/design.md`.
     - `plugins/shader/` (`aylo::plugins::shader`) — `ShaderPlugin`: game shaders and materials. `ShaderAssets` (shaders
       by `AssetId`, written in the engine's GLSL dialect), `MaterialAssets` (`Material`: a shader and its values),
       the `MaterialInstance` component (an entity's own `instance uniform` values), `ShaderHandles`, which keeps the

@@ -11,10 +11,14 @@
 #include <cfloat>
 #include <cstddef>
 #include <exception>
+#include <filesystem>
 #include <format>
+#include <fstream>
 #include <glm/ext/vector_float2.hpp>
+#include <ios>
 #include <optional>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -28,10 +32,13 @@
 #include "core/asset/AssetId.hpp"
 #include "editor/EditorState.hpp"
 #include "editor/gui/Text.hpp"
+#include "plugins/graphics/TextureAssets.hpp"
 #include "plugins/graphics/VisibleArea.hpp"
 #include "plugins/particle/ParticleEffect.hpp"
 #include "plugins/particle/ParticleEffectAssets.hpp"
 #include "plugins/particle/ParticleEmitter.hpp"
+#include "plugins/particle/ParticleFile.hpp"
+#include "plugins/shader/MaterialAssets.hpp"
 #include "plugins/transform/Transform.hpp"
 
 namespace aylo::editor::panels {
@@ -147,12 +154,110 @@ void preview(EditorState& state, core::asset::AssetId id) {
                     ecs::Name{.value = ecs::String{"Particle preview"}});
 }
 
+/// @return Whether the effect @p id was read from a `.particles` file, which Save writes back.
+bool isEffectFile(const particle::ParticleEffectAssets& effects, core::asset::AssetId id) {
+    const particle::ParticleEffectAssets::Entry* entry = effects.getEntry(id);
+    return entry != nullptr && std::filesystem::path{entry->path}.extension() == particle::kParticleExtension;
+}
+
+/// @brief Writes @p effect to the file @p path of the assets, its folders made if needed.
+/// @return Why it could not, or nothing.
+std::optional<std::string> writeEffect(EditorState& state, const particle::ParticleEffect& effect,
+                                       const std::string& path) {
+    if (state.assets.empty()) {
+        return "The game has no assets folder";
+    }
+    const std::filesystem::path relative = std::filesystem::path{path}.lexically_normal();
+    if (relative.empty() || relative.is_absolute() || *relative.begin() == "..") {
+        return std::format("'{}' is not a path in the assets", path);
+    }
+    const auto* textures = state.world->getResources().get<plugins::graphics::TextureAssets>();
+    const auto* materials = state.world->getResources().get<plugins::shader::MaterialAssets>();
+    if (textures == nullptr || materials == nullptr) {
+        return "The game has no textures or materials to name the effect's";
+    }
+    const std::filesystem::path file = state.assets / relative;
+    std::error_code error;
+    std::filesystem::create_directories(file.parent_path(), error);
+    std::ofstream out{file, std::ios::binary | std::ios::trunc};
+    out << particle::describeParticleEffect(effect, *textures, *materials).write();
+    if (!out) {
+        return std::format("Cannot write {}", file.generic_string());
+    }
+    return std::nullopt;
+}
+
+/// @brief Marks the effect @p id saved.
+void markEffectSaved(EditorState& state, core::asset::AssetId id) { std::erase(state.unsavedEffects, id); }
+
+/// @brief The New and Save as popup: asks for the path of a `.particles` file, then writes the new effect, or the one
+/// selected, there, reads it and selects it.
+void drawEffectPopup(EditorState& state, particle::ParticleEffectAssets& effects) {
+    if (std::exchange(state.openEffectPopup, false)) {
+        ImGui::OpenPopup("Effect file");
+    }
+    if (!ImGui::BeginPopupModal("Effect file", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        return;
+    }
+    ImGui::TextUnformatted(state.effectSaveAs ? "Save the effect as (in assets/):" : "New effect file (in assets/):");
+    if (ImGui::IsWindowAppearing()) {
+        ImGui::SetKeyboardFocusHere();
+    }
+    bool confirmed = ImGui::InputText("##path", state.effectPath.data(), state.effectPath.size(),
+                                      ImGuiInputTextFlags_EnterReturnsTrue);
+    confirmed = ImGui::Button("OK") || confirmed;
+    ImGui::SameLine();
+    const bool cancelled = ImGui::Button("Cancel");
+    if (confirmed && state.effectPath.front() != '\0') {
+        std::string path{state.effectPath.data()};
+        if (std::filesystem::path{path}.extension() != particle::kParticleExtension) {
+            path += particle::kParticleExtension;
+        }
+        particle::ParticleEffect effect;
+        if (const particle::ParticleEffect* current =
+                state.effectSaveAs && state.selectedEffect ? effects.get(*state.selectedEffect) : nullptr) {
+            effect = *current;
+        } else {  // something to see at once in the preview
+            effect.desc.rate = 20.0F;
+            effect.desc.speed = renderer::Range{.min = 20.0F, .max = 40.0F};
+            effect.desc.size = renderer::Range{.min = 4.0F, .max = 4.0F};
+        }
+        if (const auto error = writeEffect(state, effect, path)) {
+            state.status = *error;
+        } else {
+            try {
+                if (state.selectedEffect && state.effectSaveAs) {
+                    markEffectSaved(state, *state.selectedEffect);
+                }
+                state.selectedEffect = effects.reload(path);
+                markEffectSaved(state, *state.selectedEffect);
+                state.status = std::format("Wrote {}", path);
+            } catch (const std::exception& error) {
+                state.status = error.what();
+            }
+        }
+    }
+    if (confirmed || cancelled) {
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+}
+
+/// @brief Asks the popup for a path, starting from @p path.
+void askEffectPath(EditorState& state, bool saveAs, const std::string& path) {
+    state.effectSaveAs = saveAs;
+    state.effectPath.fill('\0');
+    path.copy(state.effectPath.data(), state.effectPath.size() - 1);
+    state.openEffectPopup = true;
+}
+
 /// @brief The list of the effects, sorted by name: a click selects one.
 void drawEffectList(EditorState& state, const particle::ParticleEffectAssets& effects) {
     std::vector<core::asset::AssetId> ids = effects.getIds();
     std::ranges::sort(ids, {}, [&](core::asset::AssetId id) { return nameOf(effects, id); });
     for (const core::asset::AssetId id : ids) {
-        const std::string name = nameOf(effects, id);
+        const bool unsaved = std::ranges::find(state.unsavedEffects, id) != state.unsavedEffects.end();
+        const std::string name = std::format("{}{}###{}", nameOf(effects, id), unsaved ? " *" : "", id.value);
         ImGui::BeginDisabled(effects.get(id) == nullptr);
         if (ImGui::Selectable(name.c_str(), state.selectedEffect == id)) {
             state.selectedEffect = id;
@@ -175,15 +280,37 @@ void drawEffect(EditorState& state, particle::ParticleEffectAssets& effects, cor
     }
     ImGui::EndDisabled();
     ImGui::SameLine();
+    const bool isFile = isEffectFile(effects, id);
+    ImGui::BeginDisabled(!isFile);
+    if (ImGui::Button("Save")) {
+        if (const auto error = writeEffect(state, current, nameOf(effects, id))) {
+            state.status = *error;
+        } else {
+            markEffectSaved(state, id);
+            state.status = std::format("Saved {}", nameOf(effects, id));
+        }
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (ImGui::Button("Save as...")) {
+        askEffectPath(state, true,
+                      isFile ? nameOf(effects, id)
+                             : std::format("particles/{}{}", nameOf(effects, id), particle::kParticleExtension));
+    }
+    ImGui::SameLine();
     if (ImGui::Button("Copy as Luau")) {
         ImGui::SetClipboardText(toLuau(nameOf(effects, id), current.desc).c_str());
         state.status = "The effect's Luau is on the clipboard";
     }
-    gui::textDisabled("Changes last until the game stops: paste the Luau in your script to keep them.");
+    gui::textDisabled(isFile ? "Save writes the file; the game reads it with engine.assets.particle(\"<path>\")."
+                             : "Made by a script: Save as writes it to a file, or paste its Luau in the script.");
     particle::ParticleEffect edited = current;
     if (editDesc(edited.desc)) {
         try {
             effects.replace(id, std::move(edited));
+            if (std::ranges::find(state.unsavedEffects, id) == state.unsavedEffects.end()) {
+                state.unsavedEffects.push_back(id);
+            }
         } catch (const std::exception& error) {
             state.status = error.what();
         }
@@ -207,6 +334,9 @@ void drawParticlesPanel(EditorState& state) {
     }
     if (ImGui::BeginChild("##effects", ImVec2{ImGui::GetContentRegionAvail().x * 0.3F, 0.0F},
                           ImGuiChildFlags_ResizeX | ImGuiChildFlags_Borders)) {
+        if (ImGui::Button("New...")) {
+            askEffectPath(state, false, std::format("particles/effect{}", particle::kParticleExtension));
+        }
         drawEffectList(state, *effects);
     }
     ImGui::EndChild();
@@ -217,11 +347,34 @@ void drawParticlesPanel(EditorState& state) {
         if (selected && current != nullptr) {
             drawEffect(state, *effects, *selected, *current);
         } else {
-            ImGui::TextUnformatted("Select an effect: a script makes them with engine.assets.particle.");
+            ImGui::TextUnformatted(
+                "Select an effect, or make one with New: a file, or a script's engine.assets.particle.");
         }
     }
     ImGui::EndChild();
+    drawEffectPopup(state, *effects);
     ImGui::End();
+}
+
+void openEffect(EditorState& state, const std::string& path) {
+    auto effects = state.world->getResources().getMut<particle::ParticleEffectAssets>();
+    if (!effects) {
+        state.status = "The game has no particles: list aylo.Particle in its plugins";
+        return;
+    }
+    core::asset::AssetId id = effects->load(path);
+    if (effects->get(id) == nullptr) {  // it failed before: the file may be fixed since
+        try {
+            id = effects->reload(path);
+        } catch (const std::exception& error) {
+            state.status = error.what();
+            return;
+        }
+    }
+    state.selectedEffect = id;
+    state.showParticles = true;
+    ImGui::SetWindowFocus("Particles");
+    state.status = std::format("Editing {}", path);
 }
 
 }  // namespace aylo::editor::panels

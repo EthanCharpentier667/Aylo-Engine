@@ -24,16 +24,35 @@ namespace {
 using Extension = std::pair<std::string_view, AssetKind>;  ///< An extension in lower case, with its dot, and its kind.
 
 constexpr std::array kExtensions = std::to_array<Extension>({
-    {".scene", AssetKind::kScene}, {".actor", AssetKind::kActor}, {".capsule", AssetKind::kCapsule},
-    {".luau", AssetKind::kScript}, {".lua", AssetKind::kScript},  {".png", AssetKind::kImage},
-    {".jpg", AssetKind::kImage},   {".jpeg", AssetKind::kImage},  {".gif", AssetKind::kImage},
-    {".bmp", AssetKind::kImage},   {".tga", AssetKind::kImage},   {".mp3", AssetKind::kAudio},
-    {".ogg", AssetKind::kAudio},   {".wav", AssetKind::kAudio},   {".flac", AssetKind::kAudio},
-    {".ttf", AssetKind::kFont},    {".otf", AssetKind::kFont},    {".json", AssetKind::kData},
-    {".tmj", AssetKind::kData},    {".tmx", AssetKind::kData},    {".txt", AssetKind::kText},
-    {".md", AssetKind::kText},     {".glsl", AssetKind::kShader}, {".material", AssetKind::kMaterial},
-    {".glb", AssetKind::kModel},   {".gltf", AssetKind::kModel},  {".fbx", AssetKind::kModel},
+    {".scene", AssetKind::kScene},
+    {".actor", AssetKind::kActor},
+    {".capsule", AssetKind::kCapsule},
+    {".luau", AssetKind::kScript},
+    {".lua", AssetKind::kScript},
+    {".png", AssetKind::kImage},
+    {".jpg", AssetKind::kImage},
+    {".jpeg", AssetKind::kImage},
+    {".gif", AssetKind::kImage},
+    {".bmp", AssetKind::kImage},
+    {".tga", AssetKind::kImage},
+    {".mp3", AssetKind::kAudio},
+    {".ogg", AssetKind::kAudio},
+    {".wav", AssetKind::kAudio},
+    {".flac", AssetKind::kAudio},
+    {".ttf", AssetKind::kFont},
+    {".otf", AssetKind::kFont},
+    {".json", AssetKind::kData},
+    {".tmj", AssetKind::kData},
+    {".tmx", AssetKind::kData},
+    {".txt", AssetKind::kText},
+    {".md", AssetKind::kText},
+    {".glsl", AssetKind::kShader},
+    {".material", AssetKind::kMaterial},
+    {".glb", AssetKind::kModel},
+    {".gltf", AssetKind::kModel},
+    {".fbx", AssetKind::kModel},
     {".obj", AssetKind::kModel},
+    {".particles", AssetKind::kParticles},
 });
 
 constexpr std::size_t kUtf8TwoBytes = 0x80;
@@ -101,6 +120,8 @@ char32_t iconOf(AssetKind kind, bool open) {
             return U'\uf0d0';  // a magic wand
         case AssetKind::kMaterial:
             return U'\uf1fc';  // a paint brush
+        case AssetKind::kParticles:
+            return U'\uf06d';  // a flame
         case AssetKind::kModel:
             return U'\U000F01A7';  // an outlined cube (Material Design): the scene has the plain one
         case AssetKind::kData:
@@ -141,6 +162,8 @@ std::string_view labelOf(AssetKind kind) {
             return "Shader";
         case AssetKind::kMaterial:
             return "Material";
+        case AssetKind::kParticles:
+            return "Particle effect";
         case AssetKind::kModel:
             return "3D model";
         case AssetKind::kData:
@@ -181,6 +204,8 @@ std::uint32_t colorOf(AssetKind kind) {
             return 0xB57CF2;
         case AssetKind::kMaterial:
             return 0xF2795A;
+        case AssetKind::kParticles:
+            return 0xFFB347;
         case AssetKind::kModel:
             return 0x7AD9C2;
         case AssetKind::kData:

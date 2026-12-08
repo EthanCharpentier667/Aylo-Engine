@@ -327,14 +327,22 @@ the standard libraries. **Up** and **Down** browse the lines you ran before.
 
 ## Particles
 
-The Particles panel lists the effects your scripts make with [`engine.assets.particle`](particles.md). Pick one to tune
+The Particles panel lists your particle effects: the [effect files](particles.md#effect-files) your game loaded and the
+effects your scripts make with [`engine.assets.particle`](particles.md). Pick one to tune
 its spawning (rate, duration, loop, bursts, shape), each particle (lifetime, speed, angle, rotation, angular velocity,
 size, color) and its forces (gravity, drag). The emitters playing it restart with your values at once, while you edit
 too, and **Preview** plays it in the middle of the Game panel.
 
-Effects live in your scripts, so the editor cannot save them. **Copy as Luau** puts the table of what the panel edits on
-your clipboard: paste its fields in the `engine.assets.particle` call of your script. The curves, the texture and the
-blending are kept as your script gives them.
+| To | Do |
+|---|---|
+| Make an effect | **New...**, then a path in your assets (`particles/smoke.particles`): the file is written and opened |
+| Open an effect file | Double-click it in the Assets panel |
+| Keep your changes | **Save** writes the effect back to its file; an effect not saved has a `*` in the list |
+| Turn a script's effect into a file | **Save as...**, then a path; the panel edits the file from then on, and your script loads it with `engine.assets.particle("<path>")` |
+| Keep a script's effect in the script | **Copy as Luau** puts the table of what the panel edits on your clipboard: paste its fields in the `engine.assets.particle` call |
+
+The panel does not edit the curves, the texture, the material nor the blending: it keeps them, and you change them in the
+file (or the script).
 
 ## Pitfalls
 
