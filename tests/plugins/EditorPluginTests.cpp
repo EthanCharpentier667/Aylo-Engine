@@ -10,11 +10,16 @@
 #include <algorithm>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <glm/ext/vector_float2.hpp>
 #include <glm/ext/vector_uint2.hpp>
 #include <memory>
+#include <string>
 #include <string_view>
+#include <system_error>
+#include <utility>
 #include <variant>
+#include <vector>
 
 #include "FakeBackend.hpp"
 #include "aylo/contract/platform/event/Event.hpp"
@@ -26,7 +31,11 @@
 #include "aylo/ecs/resource/Resources.hpp"
 #include "aylo/ecs/schedule/RunMode.hpp"
 #include "editor/EditorPlugin.hpp"
+#include "editor/EditorSession.hpp"
+#include "editor/scene/KeptEditor.hpp"
+#include "plugins/AssetDirectory.hpp"
 #include "plugins/capsule/CapsulePlugin.hpp"
+#include "plugins/capsule/Capsules.hpp"
 #include "plugins/graphics/PlatformEventFilter.hpp"
 #include "plugins/graphics/ToolFrame.hpp"
 #include "plugins/graphics/WindowEvents.hpp"  // IWYU pragma: keep
@@ -43,12 +52,19 @@ using aylo::contract::platform::input::MouseButton;
 /// @brief An App with the drawing plugins over the fake backend, and the editor, which keeps no layout file.
 class EditorApp {
   public:
-    EditorApp() : _state{std::make_shared<aylo::test::plugins::FakeBackendState>()}, _app{aylo::ecs::RunMode::kClient} {
+    EditorApp()
+        : EditorApp{aylo::editor::EditorOptions{.layoutFile = std::filesystem::path{}, .captureOutput = false}} {}
+
+    /// @param options The editor's options; @p assets, when given, the game's assets.
+    explicit EditorApp(aylo::editor::EditorOptions options, const std::filesystem::path& assets = {})
+        : _state{std::make_shared<aylo::test::plugins::FakeBackendState>()}, _app{aylo::ecs::RunMode::kClient} {
+        if (!assets.empty()) {
+            _app.insertResource(aylo::plugins::AssetDirectory{.path = assets});
+        }
         aylo::test::plugins::addDrawingPlugins(_app, aylo::test::plugins::makeFakeRegistry(_state),
                                                aylo::test::plugins::makeFakeSettings());
         _app.addPlugin(aylo::plugins::capsule::CapsulePlugin{});
-        _app.addPlugin(aylo::editor::EditorPlugin{
-            aylo::editor::EditorOptions{.layoutFile = std::filesystem::path{}, .captureOutput = false}});
+        _app.addPlugin(aylo::editor::EditorPlugin{std::move(options)});
     }
     ~EditorApp() = default;
     EditorApp(const EditorApp& other) = delete;
@@ -237,6 +253,48 @@ TEST(EditorPlugin, GivesTheGameTheMouseOverItsPanelInTheScenePixels) {
     EXPECT_LE(position.x, static_cast<float>(scene.x));
     EXPECT_LE(position.y, static_cast<float>(scene.y));
     EXPECT_EQ(moves.begin()->delta, glm::vec2(10.0F, 10.0F));
+}
+
+TEST(EditorPlugin, ARebuiltEditorOpensWhatThePreviousOneEdited) {
+    const std::filesystem::path assets = std::filesystem::temp_directory_path() / "aylo-editor-rebuild" / "assets";
+    std::filesystem::create_directories(assets / "scenes");
+    std::ofstream{assets / "scenes" / "level.scene"} << "[capsule format=1]\n[node path=\".\"]\n[node path=\"Crate\"]\n"
+                                                        "[node path=\"Crate/Lid\"]\n";
+    const auto session = std::make_shared<aylo::editor::EditorSession>(false);
+    const auto options = [&](std::string scene) {
+        return aylo::editor::EditorOptions{.layoutFile = std::filesystem::path{},
+                                           .scene = std::move(scene),
+                                           .captureOutput = false,
+                                           .session = session};
+    };
+    {
+        EditorApp first{options("scenes/level.scene"), assets};
+        first.app().runFrame();
+        ASSERT_TRUE(session->kept.has_value());
+        EXPECT_EQ(session->kept->scene, "scenes/level.scene");
+        EXPECT_EQ(session->kept->selection.nodes, (std::vector<std::string>{"."}));
+    }
+    // What the first editor would have kept after a change: a Barrel not saved, the lid and a node since gone selected.
+    session->kept->unsaved = {aylo::editor::scene::KeptCapsule{
+        .path = "scenes/level.scene",
+        .text = "[capsule format=1]\n[node path=\".\"]\n[node path=\"Crate\"]\n[node path=\"Crate/Lid\"]\n"
+                "[node path=\"Barrel\"]\n"}};
+    session->kept->selection = {.capsule = "scenes/level.scene", .nodes = {"Crate/Lid", "Gone"}};
+    session->kept->camera.distance = 3.0F;
+
+    EditorApp second{options(""), assets};  // a reload: no start scene, the session's
+    second.app().runFrame();
+    EXPECT_EQ(session->kept->scene, "scenes/level.scene");
+    EXPECT_EQ(session->kept->selection.nodes, (std::vector<std::string>{"Crate/Lid"}));
+    EXPECT_FLOAT_EQ(session->kept->camera.distance, 3.0F);
+    ASSERT_EQ(session->kept->unsaved.size(), 1U);
+    EXPECT_NE(session->kept->unsaved.front().text.find("Barrel"), std::string::npos);
+    const auto* capsules = second.app().getWorld().getResources().get<aylo::plugins::capsule::Capsules>();
+    ASSERT_NE(capsules->find("scenes/level.scene"), nullptr);
+    EXPECT_EQ(capsules->find("scenes/level.scene")->getNodes().size(), 4U);
+
+    std::error_code error;
+    std::filesystem::remove_all(assets.parent_path(), error);
 }
 
 TEST(EditorPlugin, StartsEditingWithTheGameplayPaused) {
