@@ -210,10 +210,10 @@ bool editNodeComponents(EditorState& state, capsule::Capsule& edited, std::uint3
         bool removed = false;
         capsule::ComponentValues& values = edited.editNode(index).values;
         if (componentHeader(state, *info, slot, removed)) {
-            std::vector<std::byte> copy{values.get(id).begin(), values.get(id).end()};
+            ValueCopy copy{info->type, values.get(id)};
             ImGui::PushID(static_cast<int>(slot));
-            if (editFields(*state.world, info->type, copy)) {
-                values.set(components, id, copy);
+            if (editFields(*state.world, info->type, copy.getBytes(), &edited)) {
+                values.set(components, id, copy.getBytes());
                 changed = true;
             }
             ImGui::PopID();
@@ -300,13 +300,11 @@ void drawEntity(EditorState& state) {
         }
         bool remove = false;
         if (componentHeader(state, *info, index, remove)) {
-            std::vector<std::byte> copy{components.get(entity, id).begin(), components.get(entity, id).end()};
+            ValueCopy copy{info->type, components.get(entity, id)};
             ImGui::PushID(static_cast<int>(index));
-            if (editFields(world, info->type, copy)) {
-                // The copy shares what the value owns, so it is written back whole, through the access that marks it
-                // changed.
-                const std::span<std::byte> target = components.getMut(entity, id);
-                std::memcpy(target.data(), copy.data(), std::min(target.size(), copy.size()));
+            if (editFields(world, info->type, copy.getBytes())) {
+                // Written back through the access that marks it changed.
+                assignValue(info->type, components.getMut(entity, id), copy.getBytes());
             }
             ImGui::PopID();
         }
