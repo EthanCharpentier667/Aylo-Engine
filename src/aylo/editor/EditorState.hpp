@@ -164,14 +164,16 @@ struct AYLO_EDITOR_API EditorState {
     bool materialUnsaved{false};  ///< Whether it changed since it was read or saved.
     std::string materialError;    ///< Why it could not be read; "": it could.
     float assetIconSize{64.0F};   ///< How big the Assets panel draws an icon, in pixels.
-    std::array<char, 256> textField{};             ///< The text the popups and the rename fields edit.
-    std::array<char, 64> filter{};                 ///< What the Hierarchy keeps while playing: a component name.
-    std::array<char, 64> componentFilter{};        ///< What the Inspector's "Add component" list keeps.
-    std::string status;                            ///< The last thing that happened, shown in the menu bar.
-    bool cursorCaptured{false};                    ///< Whether the game held the cursor captured last frame.
-    std::string windowTitle;                       ///< The title the first frame gives the window; then empty.
-    std::string startScene;                        ///< The scene the first frame opens (`editor.scene`); then empty.
-    std::string textEditor;                        ///< The command that opens a file in a text editor.
+    std::array<char, 256> textField{};       ///< The text the popups and the rename fields edit.
+    std::array<char, 64> filter{};           ///< What the Hierarchy keeps while playing: a component name.
+    std::array<char, 64> componentFilter{};  ///< What the Inspector's "Add component" list keeps.
+    std::string status;                      ///< The last thing that happened, shown in the menu bar.
+    bool cursorCaptured{false};              ///< Whether the game held the cursor captured last frame.
+    std::string windowTitle;                 ///< The title the first frame gives the window; then empty.
+    std::string startScene;                  ///< The scene the first frame opens (`editor.scene`); then empty.
+    bool restoreKept{false};  ///< Whether the first frame opens what the session kept (EditorSession::kept) instead.
+    bool keptChanged{true};   ///< Whether a capsule changed or was saved since the unsaved ones were last kept.
+    std::string textEditor;   ///< The command that opens a file in a text editor.
     std::shared_ptr<console::ConsoleLog> console;  ///< The program's output; null if it could not be captured.
     server::ServerSupervisor* supervisor;          ///< The server run as a child process (Server panel); the session's.
     process::ClientLauncher* clients;              ///< The detached clients; the session's.

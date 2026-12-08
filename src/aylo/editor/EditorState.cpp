@@ -101,12 +101,14 @@ void EditorState::markEditedUnsaved() {
 }
 
 void EditorState::markEditedRestored() {
+    keptChanged = true;
     if (const auto edited = getEdited(); edited && !isEditedUnsaved()) {
         unsaved.push_back(*edited);
     }
 }
 
 void EditorState::markEditedSaved() {
+    keptChanged = true;
     if (const auto edited = getEdited()) {
         std::erase(unsaved, *edited);
     }
