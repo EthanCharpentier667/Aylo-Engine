@@ -21,7 +21,7 @@ engine.ecs.component("game.MisfireTimer", { fields = { remaining = "f32" }, pres
 | `defaults` | The starting value of some fields; a field not listed starts at zero. It can only name declared fields. Every new value starts from them: one a system spawns, one a [capsule](capsules.md) gives (the fields its file leaves out), one the editor adds. |
 | `replication` | `"none"` (default), `"everyChange"` (sent whenever it changes) or `"spawnOnly"` (sent once, when the entity appears). A tag (no fields) is sent too: its presence is what the clients get. |
 | `presence` | `"both"` (default), `"serverOnly"` or `"clientOnly"`: which side the component exists on. |
-| `interpolate` | `false` (default) or `true`: clients show a replicated component's values a little in the past, blended between the server's updates, so what moves glides instead of jumping. Needs a `replication` other than `"none"`. See [Smooth motion](networking.md#smooth-motion). |
+| `interpolate` | `false` (default) or `true`: clients show a replicated component's values a little in the past, blended between the server's updates, so what moves glides instead of jumping. The player's own entity (its `net.Owner` is this client) is shown as it comes, never blended. Needs a `replication` other than `"none"`. See [Smooth motion](networking.md#smooth-motion). |
 
 Any other option is an error. Names are conventionally `game.Name`; the `aylo.` and `net.` prefixes belong to the
 engine.
