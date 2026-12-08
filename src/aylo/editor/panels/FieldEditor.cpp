@@ -19,9 +19,12 @@
 #include <filesystem>
 #include <format>
 #include <iterator>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include "aylo/ecs/entity/Entity.hpp"
 #include "aylo/ecs/resource/Resources.hpp"
@@ -31,14 +34,17 @@
 #include "aylo/ecs/world/World.hpp"
 #include "core/asset/AssetFiles.hpp"
 #include "core/asset/AssetId.hpp"
+#include "plugins/capsule/Capsule.hpp"
 #include "plugins/capsule/Capsules.hpp"
+#include "plugins/capsule/NodeReference.hpp"
 #include "plugins/graphics/TextureAssets.hpp"
 #include "plugins/particle/ParticleEffectAssets.hpp"
 
 namespace aylo::editor::panels {
 
 namespace {
-constexpr float kDragSpeed = 0.1F;  ///< How much a float changes per pixel of a drag.
+constexpr float kDragSpeed = 0.1F;      ///< How much a float changes per pixel of a drag.
+constexpr std::size_t kTextRoom = 256;  ///< How many more characters a text box takes than its text has.
 constexpr std::array<std::string_view, 5> kImageExtensions{".png", ".jpg", ".jpeg", ".bmp", ".tga"};
 
 /// @brief The bytes of one value of a field, copied out of the value so a widget can change them.
@@ -120,10 +126,59 @@ bool editAsset(ecs::World& world, const char* label, std::byte* value) {
     return changed;
 }
 
+/// @return What an entity field of a node of @p capsule shows: the path of the node it names, "(none)", or "(missing)"
+/// for a node the capsule does not have.
+std::string referenceLabel(const plugins::capsule::Capsule& capsule, ecs::Entity held) {
+    if (held.isNull()) {
+        return "(none)";
+    }
+    const std::optional<std::uint32_t> node = plugins::capsule::referencedNode(held, capsule.getId());
+    if (!node || *node >= capsule.getNodes().size()) {
+        return "(missing)";
+    }
+    return capsule.getNodePath(*node);
+}
+
+/// @brief Shows an entity field of a node of @p capsule: the node it names, a list of every node, a node dropped from
+/// the Hierarchy.
+bool editNodeReference(const plugins::capsule::Capsule& capsule, const char* label, std::byte* value) {
+    ecs::Entity held;
+    std::memcpy(&held, value, sizeof(held));
+    std::optional<ecs::Entity> picked;
+    if (ImGui::BeginCombo(label, referenceLabel(capsule, held).c_str())) {
+        if (ImGui::Selectable("(none)", held.isNull())) {
+            picked = ecs::Entity{};
+        }
+        for (std::size_t node = 0; node < capsule.getNodes().size(); ++node) {
+            const ecs::Entity reference =
+                plugins::capsule::makeNodeReference(capsule.getId(), static_cast<std::uint32_t>(node));
+            if (ImGui::Selectable(capsule.getNodePath(node).c_str(), reference == held)) {
+                picked = reference;
+            }
+        }
+        ImGui::EndCombo();
+    }
+    if (ImGui::BeginDragDropTarget()) {
+        if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(kNodePayload);
+            payload != nullptr && payload->DataSize == sizeof(std::uint32_t)) {
+            std::uint32_t node = 0;
+            std::memcpy(&node, payload->Data, sizeof(node));
+            picked = plugins::capsule::makeNodeReference(capsule.getId(), node);
+        }
+        ImGui::EndDragDropTarget();
+    }
+    if (!picked || *picked == held) {
+        return false;
+    }
+    std::memcpy(value, &*picked, sizeof(*picked));
+    return true;
+}
+
 /// @brief Shows the value of a field with the widget of its type.
 /// @param value Where the value is: the widget changes it in place.
 /// @return Whether the user changed it.
-bool editValue(ecs::World& world, const char* label, ecs::FieldType type, std::byte* value) {
+bool editValue(ecs::World& world, const char* label, ecs::FieldType type, std::byte* value,
+               const plugins::capsule::Capsule* capsule) {
     // The widgets of ImGui take the typed pointer of the value; the scratch bytes are aligned for any field type.
     // NOLINTBEGIN(cppcoreguidelines-pro-type-reinterpret-cast)
     switch (type) {
@@ -140,9 +195,11 @@ bool editValue(ecs::World& world, const char* label, ecs::FieldType type, std::b
         case ecs::FieldType::kVec4:
             return ImGui::DragFloat4(label, reinterpret_cast<float*>(value), kDragSpeed);
         case ecs::FieldType::kEntity: {
-            std::uint64_t bits = 0;
-            std::memcpy(&bits, value, sizeof(bits));
-            const ecs::Entity target{static_cast<std::uint32_t>(bits), static_cast<std::uint32_t>(bits >> 32U)};
+            if (capsule != nullptr) {
+                return editNodeReference(*capsule, label, value);
+            }
+            ecs::Entity target;
+            std::memcpy(&target, value, sizeof(target));
             line(std::format("{}: {}", label, target.isNull() ? "null" : std::format("#{}", target.getIndex())));
             return false;
         }
@@ -224,16 +281,87 @@ bool editEnum(const char* label, const ecs::FieldInfo& field, std::byte* value) 
     return changed;
 }
 
-/// @brief Shows a list field: a text as text, any other list as its length. Lists are not edited.
-void showList(const ecs::FieldInfo& field, std::span<const std::byte> value) {
-    const std::span<const std::byte> elements = field.list->elements(value.subspan(field.offset).data());
-    if (field.type == ecs::FieldType::kText) {
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): the bytes of a text are its characters.
-        const std::string_view text{reinterpret_cast<const char*>(elements.data()), elements.size()};
-        line(std::format("{}: \"{}\"", field.name, text));
-        return;
+/// @brief Shows one value of a field (an enum by its names), in place.
+bool editOne(ecs::World& world, const ecs::FieldInfo& field, const char* label, std::byte* value,
+             const plugins::capsule::Capsule* capsule) {
+    return field.enumNames.empty() ? editValue(world, label, field.type, value, capsule)
+                                   : editEnum(label, field, value);
+}
+
+/// @brief Shows a text list field (`std::string`) as a text box.
+bool editText(const ecs::FieldInfo& field, std::span<std::byte> value) {
+    void* list = value.subspan(field.offset).data();
+    const std::span<const std::byte> elements = field.list->elements(list);
+    std::vector<char> buffer(elements.size() + kTextRoom, '\0');
+    std::memcpy(buffer.data(), elements.data(), elements.size());
+    if (!ImGui::InputText(field.name.c_str(), buffer.data(), buffer.size())) {
+        return false;
     }
-    line(std::format("{}: {} bytes of values", field.name, elements.size()));
+    field.list->assign(list, std::as_bytes(std::span{buffer.data(), std::strlen(buffer.data())}));
+    return true;
+}
+
+/// @brief Shows a list field: each item with the widget of its type, with buttons to move it up or down or remove it,
+/// and one to add an item at the end (the type's zero value: 0, false, "", none).
+bool editList(ecs::World& world, const ecs::FieldInfo& field, std::span<std::byte> value,
+              const plugins::capsule::Capsule* capsule) {
+    if (field.type == ecs::FieldType::kText) {
+        return editText(field, value);
+    }
+    void* list = value.subspan(field.offset).data();
+    const std::size_t size = ecs::getFieldLayout(field.type).size;
+    const std::span<const std::byte> elements = field.list->elements(list);
+    std::vector<std::byte> items{elements.begin(), elements.end()};
+    const std::size_t count = items.size() / size;
+    if (!ImGui::TreeNode(std::format("{} [{}]###{}", field.name, count, field.name).c_str())) {
+        return false;
+    }
+    bool changed = false;
+    std::optional<std::size_t> removed;
+    std::optional<std::pair<std::size_t, std::size_t>> swapped;
+    for (std::size_t item = 0; item < count; ++item) {
+        ImGui::PushID(static_cast<int>(item));
+        if (ImGui::SmallButton("^") && item > 0) {
+            swapped = std::pair{item - 1, item};
+        }
+        ImGui::SameLine();
+        if (ImGui::SmallButton("v") && item + 1 < count) {
+            swapped = std::pair{item, item + 1};
+        }
+        ImGui::SameLine();
+        if (ImGui::SmallButton("x")) {
+            removed = item;
+        }
+        ImGui::SameLine();
+        alignas(std::max_align_t) Scratch scratch{};
+        std::memcpy(scratch.data(), std::span{items}.subspan(item * size, size).data(), size);
+        const std::string label = std::format("[{}]", item);
+        if (editOne(world, field, label.c_str(), scratch.data(), capsule)) {
+            std::memcpy(std::span{items}.subspan(item * size, size).data(), scratch.data(), size);
+            changed = true;
+        }
+        ImGui::PopID();
+    }
+    if (ImGui::SmallButton("+ Add")) {
+        items.resize(items.size() + size);  // zero bytes: the zero value of every type a list holds
+        changed = true;
+    }
+    ImGui::TreePop();
+    if (swapped) {
+        std::swap_ranges(std::next(items.begin(), static_cast<std::ptrdiff_t>(swapped->first * size)),
+                         std::next(items.begin(), static_cast<std::ptrdiff_t>((swapped->first + 1) * size)),
+                         std::next(items.begin(), static_cast<std::ptrdiff_t>(swapped->second * size)));
+        changed = true;
+    }
+    if (removed) {
+        const auto from = std::next(items.begin(), static_cast<std::ptrdiff_t>(*removed * size));
+        items.erase(from, std::next(from, static_cast<std::ptrdiff_t>(size)));
+        changed = true;
+    }
+    if (changed) {
+        field.list->assign(list, items);
+    }
+    return changed;
 }
 }  // namespace
 
@@ -262,11 +390,50 @@ bool isHiddenComponent(std::string_view name, bool inScene) noexcept {
     return inScene && (name == "aylo.Name" || name == "aylo.GlobalTransform2D");
 }
 
-bool editFields(ecs::World& world, const ecs::TypeInfo& type, std::span<std::byte> value) {
+ValueCopy::ValueCopy(const ecs::TypeInfo& type, std::span<const std::byte> source)
+    : _type{&type}, _storage(((type.size + sizeof(std::max_align_t) - 1) / sizeof(std::max_align_t)) + 1) {
+    assert(type.alignment <= alignof(std::max_align_t));
+    if (_type->hooks.copy != nullptr) {
+        _type->hooks.copy(_storage.data(), source.data());
+    } else {
+        std::memcpy(_storage.data(), source.data(), std::min(source.size(), _type->size));
+    }
+}
+
+ValueCopy::~ValueCopy() {
+    if (_type->hooks.destruct != nullptr) {
+        _type->hooks.destruct(_storage.data());
+    }
+}
+
+std::span<std::byte> ValueCopy::getBytes() noexcept {
+    return std::as_writable_bytes(std::span{_storage}).first(_type->size);
+}
+
+void assignValue(const ecs::TypeInfo& type, std::span<std::byte> target, std::span<const std::byte> source) {
+    if (type.hooks.copy == nullptr) {
+        std::memcpy(target.data(), source.data(), std::min(target.size(), source.size()));
+        return;
+    }
+    ValueCopy copy{type, source};  // copied first: if copying throws, the target keeps its value
+    if (type.hooks.destruct != nullptr) {
+        type.hooks.destruct(target.data());
+    }
+    if (type.hooks.move != nullptr) {
+        type.hooks.move(target.data(), copy.getBytes().data());
+    } else {
+        type.hooks.copy(target.data(), copy.getBytes().data());
+    }
+}
+
+bool editFields(ecs::World& world, const ecs::TypeInfo& type, std::span<std::byte> value,
+                const plugins::capsule::Capsule* capsule) {
     bool changed = false;
     for (const ecs::FieldInfo& field : type.fields) {
         if (field.list != nullptr) {
-            showList(field, value);
+            ImGui::PushID(field.name.c_str());
+            changed = editList(world, field, value, capsule) || changed;
+            ImGui::PopID();
             continue;
         }
         const std::uint32_t size = ecs::getFieldLayout(field.type).size;
@@ -276,8 +443,7 @@ bool editFields(ecs::World& world, const ecs::TypeInfo& type, std::span<std::byt
             alignas(std::max_align_t) Scratch scratch{};
             std::memcpy(scratch.data(), value.subspan(offset, size).data(), size);
             ImGui::PushID(static_cast<int>(offset));
-            const bool edited = field.enumNames.empty() ? editValue(world, label.c_str(), field.type, scratch.data())
-                                                        : editEnum(label.c_str(), field, scratch.data());
+            const bool edited = editOne(world, field, label.c_str(), scratch.data(), capsule);
             if (edited) {
                 std::memcpy(value.subspan(offset, size).data(), scratch.data(), size);
                 changed = true;
