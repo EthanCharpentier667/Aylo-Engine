@@ -138,7 +138,7 @@ extend. It leaves out, on purpose:
 | I/O thread, room threads | The server is single-threaded: its `App` polls the socket in `PreUpdate` and runs the game in the same thread (N2 is not met yet) | NET-24, NET-25 |
 | Lobby and rooms | Every client that sends `kReady` joins the one game | NET-26 |
 | Per-entity confirmations, deltas | Built in the V1 form ([18](#18-network-v1)): deltas from the last snapshot a client applied whole, by comparing the encoded bytes; a complete snapshot when there is no usable base | NET-19, NET-20 |
-| Interpolation | Built ([18](#18-network-v1)): a component declared `interpolate` is shown about 100 ms in the past, blended between snapshots (`client/Interpolator`) | NET-22 |
+| Interpolation | Built ([18](#18-network-v1)): a component declared `interpolate` is shown two snapshot intervals plus the measured jitter in the past (at most 250 ms), blended between snapshots (`client/Interpolator`); the local player's entity is never blended | NET-22 |
 | Rate limits, error budget | Built ([18](#18-network-v1)): datagrams per session and connection requests per IP are rate limited, and a session over its error budget is disconnected with `kProtocolError` | NET-27 |
 | Reconnection | The server side of a resume is built (NET-30); a client connects again from a script ([18](#18-network-v1), #35), as a new session | NET-30 to NET-32 |
 | Custom packets, prefabs, quantization, prediction | Not available | M5, M6, M7 |

@@ -655,14 +655,19 @@ entities; an entity too big for a message of its own is left out, and the snapsh
 3. `kEntity` fields are resolved after the spawns, so they can refer to entities spawned by the same
    snapshot.
 4. Components that are interpolated are written to their `Interpolated` buffer instead of being displayed
-   directly. The entity the local player controls is the exception: it is predicted and reconciled instead
-   ([7.6](#76-client-prediction-and-reconciliation)).
+   directly. The entity the local player controls (its `Owner` is this client) is the exception: it is written as
+   each snapshot gives it, predicted and reconciled when the game predicts
+   ([7.6](#76-client-prediction-and-reconciliation)). Blending it would delay every input of the player by the
+   interpolation delay.
 
 **Interpolation.** Only the components registered as interpolated (`ComponentOptions::interpolated`,
 `interpolate = true` in Luau: replicated plain data) are interpolated; the others are written as each snapshot gives
 them. For those, the client (`client/Interpolator`) keeps the values of each `(NetworkId, component)` with their server
 ticks, and the system `net.interpolate` (PreUpdate, after `net.receive`) writes the blended value every frame. The
-display clock runs `max(2 snapshot intervals, 100 ms)` behind the newest snapshot applied, advanced by the frame time,
+display clock runs `2 snapshot intervals + jitter` behind the newest snapshot applied (at most 250 ms,
+`Interpolator::kMaxDelaySeconds`); the jitter is the spread of `arrival time - tick / tickRate` over the last 120
+snapshots (`kJitterWindow`), so a steady link pays two intervals and a shaky one what it needs. It is advanced by the
+frame time,
 at most 10 % faster or slower to catch up, set right when it drifts more than two delays. Ticks, not arrival times,
 give the spacing between snapshots, so network jitter does not make motion speed up and slow down. `f32`, `f64` and
 vector fields are blended; the others take the older snapshot's value. The display never goes past the newest value.
@@ -673,8 +678,8 @@ moving moves between that snapshot and `T`, not from `L`.
 
 **Snapshot rate:** set by the `snapshotRate` setting ([Configuration](#configuration)), not fixed in code. It
 must divide the tick rate (60 Hz): a room builds a snapshot every `tickRate / snapshotRate` ticks. The server
-sends the rate to the client with the manifest, and the interpolation delay is derived from it (at least two
-snapshot intervals, so there is always a snapshot to interpolate towards). The default is 60 Hz until
+sends the rate to the client with the manifest, and the interpolation delay is derived from it (two snapshot
+intervals plus the measured jitter, so there is always a snapshot to interpolate towards). The default is 60 Hz until
 benchmarks say otherwise ([12](#12-testing)).
 
 ### 7.5 Inputs (client → server)
@@ -730,8 +735,8 @@ times on one clock) and `aylo.net.rtt` (server).
 
 ### 7.6 Client prediction and reconciliation
 
-Without prediction, the local player's ship reacts only after a round trip plus the interpolation delay (100 ms
-or more), which feels sluggish in an action game. The client therefore **predicts its own entity** and corrects it
+Without prediction, the local player's ship reacts only after a round trip (it is never blended: see
+[7.4](#74-snapshots-server--client)), which still feels sluggish in an action game. The client therefore **predicts its own entity** and corrects it
 with the server's answer. Every other entity stays interpolated. The server stays authoritative: prediction is a
 local guess that is replaced as soon as the truth arrives.
 
@@ -754,7 +759,7 @@ session times out at 2 s of silence anyway ([6.8](#68-reconnecting-after-a-conne
 full when a new input is made (no snapshot has confirmed any input for 64 ticks), the client never drops an
 input silently, and never overwrites the oldest one: it **suspends prediction**. It keeps numbering and sending
 inputs (the server still needs them), stops storing them and stops running the predicted systems, and the
-entity is displayed as an ordinary interpolated one. The next snapshot applied resumes prediction from an empty
+entity is displayed as the server sends it. The next snapshot applied resumes prediction from an empty
 ring: the entity is restored from the authoritative state and snaps without the fading offset, since the
 inputs sent during the suspension cannot be replayed. Every input newer than the acknowledged sequence was
 therefore either kept for the replay or covered by this explicit resynchronization.
@@ -810,7 +815,7 @@ and never reconcile.
   entity this client owns (the `Owner` in the snapshot, or the entity's), by (NetworkId, ComponentId). `reconcile()`
   drops the inputs up to `last processed input`, writes the kept values where they differ, and replays the rest. It
   runs at the start of the next fixed tick and in `net.sendInput`, so a frame with no tick draws the corrected player.
-  An interpolated component of the predicted player is written as it comes, not blended.
+  An interpolated component of the player this client owns is written as it comes, not blended, predicted or not.
 - **No visual offset**: a correction snaps (NET-37 is after the V1). `ClientState::correctionCount()` counts them.
 - **Ring overflow** as planned, 64 inputs (`ClientState::kMaxUnconfirmedInputs`): the player is not moved while
   suspended, and the next snapshot restores it and empties the ring.
