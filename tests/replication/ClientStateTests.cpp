@@ -7,6 +7,7 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -818,7 +819,13 @@ TEST_F(ClientStateTest, OnlyASnapshotAppliedWholeIsTheBaseOfDeltas) {
 }
 
 TEST_F(ClientStateTest, AnInterpolatedComponentGlidesBetweenSnapshots) {
-    // 30 ticks and 15 snapshots a second: the display runs max(2 x 2, 30 x 0.1) = 4 ticks behind.
+    // 30 ticks and 15 snapshots a second, each snapshot arriving on time: the display runs 2 x 2 = 4 ticks behind.
+    network::TimePoint now{};
+    _state.setTimeSource([&now] { return now; });
+    const auto at = [&now](const std::uint32_t tick) {
+        now = network::TimePoint{std::chrono::duration_cast<network::TimePoint::duration>(
+            std::chrono::duration<double>{static_cast<double>(tick) / 30.0})};
+    };
     accept();
     const auto glide = [this](const float x) {
         network::Bytes bytes(sizeof(float));
@@ -829,14 +836,17 @@ TEST_F(ClientStateTest, AnInterpolatedComponentGlidesBetweenSnapshots) {
     };
     const auto shownX = [this] { return _world.getComponents().get<Glide>(_state.find(1))->x; };
 
+    at(60);
     ASSERT_TRUE(apply({.tick = 60, .spawns = {{.networkId = 1, .components = {glide(0.F)}}}}));
     EXPECT_FLOAT_EQ(shownX(), 0.F);  // a new component is there at once
+    at(64);
     ASSERT_TRUE(apply({.tick = 64, .updates = {{.networkId = 1, .components = {glide(8.F)}}}}));
     EXPECT_FLOAT_EQ(shownX(), 0.F);  // a later value waits for the display
 
     _state.interpolate(0.0, _commands);  // the display starts at 64 - 4 = 60
     _commands.flush();
     EXPECT_FLOAT_EQ(shownX(), 0.F);
+    at(66);
     ASSERT_TRUE(apply({.tick = 66, .updates = {{.networkId = 1, .components = {glide(8.F)}}}}));
     _state.interpolate(2.0 / 30.0, _commands);  // two ticks later: 62, halfway from 60 to 64
     _commands.flush();
@@ -845,6 +855,34 @@ TEST_F(ClientStateTest, AnInterpolatedComponentGlidesBetweenSnapshots) {
 
     ASSERT_TRUE(apply({.tick = 68, .despawns = {1}}));
     EXPECT_TRUE(_state.interpolator().keys().empty());
+}
+
+TEST_F(ClientStateTest, TheLocalPlayerIsShownAsItComesNotInterpolated) {
+    // Shown in the past, it would delay every input of the player by the interpolation delay, prediction or not.
+    accept();
+    _state.handle(network::client::ConnectionAccepted{.client = 7}, _layout, _commands);
+    const auto glide = [this](const float x) {
+        network::Bytes bytes(sizeof(float));
+        network::bytes::ByteWriter writer{bytes};
+        writer.writeF32(x);
+        return snapshot::ComponentValue{.shortId = shortId(_world.getComponents().find("test.client.Glide").value()),
+                                        .bytes = std::move(bytes)};
+    };
+    const auto shownX = [this](const std::uint32_t networkId) {
+        return _world.getComponents().get<Glide>(_state.find(networkId))->x;
+    };
+
+    ASSERT_TRUE(apply({.tick = 60,
+                       .spawns = {{.networkId = 1, .components = {owner(7), glide(0.F)}},
+                                  {.networkId = 2, .components = {owner(3), glide(0.F)}}}}));
+    ASSERT_TRUE(apply(
+        {.tick = 64,
+         .updates = {{.networkId = 1, .components = {glide(8.F)}}, {.networkId = 2, .components = {glide(8.F)}}}}));
+    _state.interpolate(0.0, _commands);
+    _commands.flush();
+    EXPECT_FLOAT_EQ(shownX(1), 8.F);  // this client's: the newest value
+    EXPECT_FLOAT_EQ(shownX(2), 0.F);  // another client's: in the past
+    EXPECT_EQ(_state.interpolator().keys().size(), 1U);
 }
 
 TEST_F(ClientStateTest, NamesWhereTheConnectionStandsForScripts) {

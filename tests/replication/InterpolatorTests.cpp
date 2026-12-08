@@ -80,8 +80,38 @@ class InterpolatorTest : public ::testing::Test {
 
 TEST_F(InterpolatorTest, RunsTwoSnapshotsBehind) {
     EXPECT_DOUBLE_EQ(interpolator.delayTicks(), 12.0);
-    interpolator.setRates(60, 60);  // a snapshot every tick: the 100 ms floor wins
-    EXPECT_DOUBLE_EQ(interpolator.delayTicks(), 6.0);
+    interpolator.setRates(60, 60);  // a snapshot every tick: two ticks, no floor
+    EXPECT_DOUBLE_EQ(interpolator.delayTicks(), 2.0);
+}
+
+TEST_F(InterpolatorTest, SnapshotsArrivingEvenlyAddNoDelay) {
+    for (std::uint32_t tick = 100; tick <= 160; tick += 6) {
+        interpolator.noteArrival(tick, 5.0 + (static_cast<double>(tick) / 60.0));  // each exactly on time
+    }
+    EXPECT_NEAR(interpolator.delayTicks(), 12.0, 1e-6);
+}
+
+TEST_F(InterpolatorTest, TheJitterLengthensTheDelay) {
+    interpolator.noteArrival(100, 100.0 / 60.0);
+    interpolator.noteArrival(106, (106.0 + 3.0) / 60.0);  // three ticks later than the first
+    interpolator.noteArrival(112, 112.0 / 60.0);
+    EXPECT_NEAR(interpolator.delayTicks(), 15.0, 1e-6);
+}
+
+TEST_F(InterpolatorTest, TheJitterNeverMakesTheDelayLongerThanTheMaximum) {
+    interpolator.noteArrival(100, 100.0 / 60.0);
+    interpolator.noteArrival(106, (106.0 / 60.0) + 2.0);  // two seconds late
+    EXPECT_NEAR(interpolator.delayTicks(), Interpolator::kMaxDelaySeconds * 60.0, 1e-6);
+}
+
+TEST_F(InterpolatorTest, AnOldLateArrivalIsForgotten) {
+    std::uint32_t tick = 100;
+    interpolator.noteArrival(tick, (static_cast<double>(tick) + 6.0) / 60.0);  // six ticks late, once
+    for (std::size_t count = 0; count < Interpolator::kJitterWindow; ++count) {
+        tick += 6;
+        interpolator.noteArrival(tick, static_cast<double>(tick) / 60.0);
+    }
+    EXPECT_NEAR(interpolator.delayTicks(), 12.0, 1e-6);
 }
 
 TEST_F(InterpolatorTest, ShowsNothingBeforeTheFirstSnapshot) {
