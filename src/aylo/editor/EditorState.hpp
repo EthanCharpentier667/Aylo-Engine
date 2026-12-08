@@ -11,6 +11,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <glm/ext/vector_float2.hpp>
+#include <glm/ext/vector_float3.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -82,6 +84,8 @@ struct SceneDrag {
     float startY{0.0F};                       ///< The mouse when it began, in panel pixels.
     std::optional<std::uint32_t> node;        ///< The node written back when it ends; none: while playing.
     std::vector<SceneFollower> followers;     ///< The other nodes selected, moved along; none while playing.
+    std::optional<glm::vec3> center3D;        ///< What they all turn and scale around (GizmoPivot::kCenter), in 3D.
+    std::optional<glm::vec2> center2D;        ///< The same in 2D; none: each node around its own origin.
 };
 
 /// @brief The nodes selected with EditorState::selectedNode, in a capsule as it was: a change of its tree (a new
@@ -187,7 +191,8 @@ struct AYLO_EDITOR_API EditorState {
     ecs::Entity preview;                                  ///< The entity playing that effect for a preview; null: none.
     scene::SceneCamera sceneCamera;                       ///< The Scene panel's camera.
     scene::GizmoTool gizmoTool{scene::GizmoTool::kMove};  ///< The Scene panel's tool (W, E, R).
-    std::optional<SceneDrag> sceneDrag;                   ///< The gizmo handle being dragged; none: none is.
+    scene::GizmoPivot gizmoPivot{scene::GizmoPivot::kPivot};  ///< Around what it turns several nodes (Pivot / Center).
+    std::optional<SceneDrag> sceneDrag;                       ///< The gizmo handle being dragged; none: none is.
     bool previewUsed{false};  ///< Whether a panel set the renderer's preview this frame; reset each frame.
 
     double lastTime{0.0};       ///< The platform's time at the previous frame, in seconds.
