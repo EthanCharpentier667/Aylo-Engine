@@ -55,6 +55,13 @@ bool EditorState::isEditedUnsaved() const noexcept {
 }
 
 void EditorState::markEditedUnsaved() {
+    if (const auto edited = getEdited()) {
+        history.changed(*edited);
+    }
+    markEditedRestored();
+}
+
+void EditorState::markEditedRestored() {
     if (const auto edited = getEdited(); edited && !isEditedUnsaved()) {
         unsaved.push_back(*edited);
     }

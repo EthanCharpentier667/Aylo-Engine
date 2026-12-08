@@ -28,6 +28,7 @@
 #include "editor/play/PlaySession.hpp"
 #include "editor/process/ClientLauncher.hpp"
 #include "editor/scene/Gizmo.hpp"
+#include "editor/scene/History.hpp"
 #include "editor/scene/Isolation.hpp"
 #include "editor/scene/SceneCamera.hpp"
 #include "editor/server/ServerPanelState.hpp"
@@ -124,6 +125,7 @@ struct AYLO_EDITOR_API EditorState {
     std::optional<plugins::capsule::CapsuleId> focusActor;  ///< The actor whose tab to bring to the front next frame.
     std::optional<std::uint32_t> selectedNode;              ///< The node of the edited capsule the Inspector shows.
     std::vector<plugins::capsule::CapsuleId> unsaved;       ///< The capsules changed since they were saved or opened.
+    scene::History history;                                 ///< The undo and redo of the capsules edited.
     ecs::Entity selected;                                   ///< The entity the Inspector shows while playing.
 
     AssetAction assetAction{AssetAction::kNone};    ///< What the Assets panel's popup asks for.
@@ -195,8 +197,11 @@ struct AYLO_EDITOR_API EditorState {
     /// @return Whether the edited capsule changed since it was saved.
     [[nodiscard]] bool isEditedUnsaved() const noexcept;
 
-    /// @brief Notes that the edited capsule changed.
+    /// @brief Notes that the edited capsule changed: it is not saved, and the change can be undone (History).
     void markEditedUnsaved();
+
+    /// @brief Notes that the edited capsule changed through the history itself (an undo, a redo): it is not saved.
+    void markEditedRestored();
 
     /// @brief Notes that the edited capsule was saved.
     void markEditedSaved();
