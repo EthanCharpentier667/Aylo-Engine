@@ -29,6 +29,7 @@
 #include "plugins/capsule/CapsulePlugin.hpp"
 #include "plugins/capsule/Capsules.hpp"
 #include "plugins/capsule/LoadedCapsule.hpp"
+#include "plugins/capsule/format/CapsuleText.hpp"
 
 namespace aylo::test::script_capsule {
 struct Health {
@@ -272,4 +273,46 @@ TEST(ScriptCapsule, ABehaviourSpawnsACapsuleWithItsSelf) {
         extras.push_back(armor.extra);
     }
     EXPECT_EQ(extras, std::vector<std::int32_t>{7});
+}
+
+TEST(ScriptCapsule, ABehavioursEntityFieldGetsTheNodeItsCapsuleNames) {
+    ScriptApp script;
+    ASSERT_EQ(script.run(R"(
+        local Door = engine.behaviour("game.Door", { fields = { switch = "entity" } })
+        function Door:onStart()
+            probe.switch = self.switch
+        end
+        engine.ecs.component("game.Switch", { fields = {} })
+    )"),
+              "");
+    // A capsule file naming the Switch node, which comes after the root.
+    auto& capsules = *script.app.getWorld().getResources().getMut<capsule::Capsules>();
+    capsules.define(capsule::format::readCapsule("actors/door.actor", R"([capsule format=1]
+[node path="."]
+game.Door = { switch = "Frame/Switch" }
+[node path="Frame"]
+[node path="Frame/Switch"]
+game.Switch = {})",
+                                                 script.app.getWorld().getComponents(), capsules));
+    ASSERT_EQ(script.run(R"(
+        engine.ecs.system("game.Open", {
+            phase = "Update",
+            query = { with = { "game.Switch" } },
+            calls = { "aylo.capsule.spawn" },
+            run = function(ctx)
+                if not probe.spawned then
+                    probe.spawned = true
+                    ctx.call("aylo.capsule.spawn", { capsule = "actors/door.actor" })
+                end
+                for entity in ctx.query do
+                    probe.named = entity
+                end
+            end,
+        })
+    )"),
+              "");
+    script.app.runFrame();  // the door is spawned
+    script.app.runFrame();  // its onStart reads its switch
+    script.app.runFrame();
+    EXPECT_EQ(script.run("assert(probe.named ~= nil and probe.switch == probe.named, tostring(probe.switch))"), "");
 }
