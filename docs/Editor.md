@@ -136,6 +136,18 @@ and given to every `EditorPlugin` through `EditorOptions::session`; without one 
 the client cannot be built, the Engine goes back to standalone (`Engine::requestReload(mode, args)`) and `OnlinePlay`
 gives up with a message in the bar.
 
+What was being edited survives any rebuild the same way (a reload after `project.luau` is saved, Play online and back).
+At the end of each frame spent editing, `panels::keepEditor()` writes it to `EditorSession::kept`
+(`scene/KeptEditor.hpp`): the open scene, the actor tabs and the one shown, the selection as node paths
+(`keepSelection()`), the Scene camera and tool, and each unsaved capsule as the text of its file (`keepCapsule()`), since
+its values hold the old world's component ids; the text is written again only when a capsule changed or was saved
+(`EditorState::keptChanged`). Nothing is kept while playing, so the last edit's state stays. A plugin built with a kept
+state opens it on its first frame (`restoreEditor()`) instead of `editor.scene`: the unsaved capsules are read back
+first (`restoreCapsules()`, twice, so one instancing another starts from its kept values) and marked unsaved, then the
+scene, the actors and the selection (`findSelection()`). A capsule that no longer reads (a component gone from the
+scripts), a scene, an actor or a node that no longer exists is dropped with a Console line. The undo history is not
+kept: its steps hold the old world's values.
+
 ### The Server panel
 
 The editor supervises the server as a child process (`process::ChildProcess`, which pipes its output and always ends
@@ -352,9 +364,8 @@ The window is titled `AYLO Editor - <Game>`, where `<Game>` is the game's `windo
 - The multiple selection is the Hierarchy's: a click in the Scene selects one node. In Center, the nodes turn around the
   mean of their local positions: right for siblings, approximate for nodes under different parents.
 - Particle effects are edited in memory only (Copy as Luau to keep them; ED-05, #195).
-- The App is built again on `Engine::requestReload()`: the editor is too, with its ImGui context, and loses its
-  selection and the open scene (Play online and Stop bring the scene back; a hot reload does not). The child server and
-  the Console survive: they are in the `EditorSession` (ED-04, #194).
+- A rebuild of the App (`Engine::requestReload()`) keeps the scene, the unsaved changes and the selection, but not the
+  undo history, the panels' scroll nor the game being played.
 
 The tasks ED-01 to ED-05 lift these limits for the V1; the epic is #190.
 - Online, edits are limited to the Server panel's World tab, and Play online needs a debug run (the admin channel).
