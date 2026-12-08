@@ -678,6 +678,7 @@ bool ClientState::applySnapshot(const std::span<const std::byte> message, ecs::C
 
     _lastAppliedTick = decoded->tick;
     _interpolator.noteSnapshot(decoded->tick);
+    _interpolator.noteArrival(decoded->tick, localSeconds());
     if (!isPart || _partsSeen.count() == _partCount) {
         _lastWholeTick = decoded->tick;  // a part alone is not the world: the server must not send deltas from it
     }

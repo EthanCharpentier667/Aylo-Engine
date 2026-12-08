@@ -12,7 +12,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <deque>
 #include <iterator>
+#include <limits>
 #include <optional>
 #include <span>
 #include <utility>
@@ -66,8 +68,34 @@ void Interpolator::setRates(const std::uint32_t tickRate, const std::uint32_t sn
         return;
     }
     _tickRate = static_cast<double>(tickRate);
-    const double interval = _tickRate / static_cast<double>(snapshotRate);
-    _delay = std::max(2.0 * interval, kMinDelaySeconds * _tickRate);
+    _interval = _tickRate / static_cast<double>(snapshotRate);
+    updateDelay();
+}
+
+void Interpolator::noteArrival(const std::uint32_t tick, const double seconds) {
+    _arrivals.push_back({.tick = tick, .seconds = seconds});
+    while (_arrivals.size() > kJitterWindow) {
+        _arrivals.pop_front();
+    }
+    updateDelay();
+}
+
+void Interpolator::updateDelay() noexcept {
+    const double base = 2.0 * _interval;
+    double jitter = 0.0;
+    if (!_arrivals.empty()) {
+        // Each arrival's time minus its tick's time: equal if every snapshot came as fast, the spread is the jitter.
+        // Computed here, from the rate known now: the first arrivals can come before the rates.
+        double earliest = std::numeric_limits<double>::max();
+        double latest = std::numeric_limits<double>::lowest();
+        for (const Arrival& arrival : _arrivals) {
+            const double offset = arrival.seconds - (static_cast<double>(arrival.tick) / _tickRate);
+            earliest = std::min(earliest, offset);
+            latest = std::max(latest, offset);
+        }
+        jitter = (latest - earliest) * _tickRate;
+    }
+    _delay = std::min(base + jitter, std::max(base, kMaxDelaySeconds * _tickRate));
 }
 
 double Interpolator::delayTicks() const noexcept { return _delay; }
