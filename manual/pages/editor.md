@@ -127,8 +127,14 @@ defaults is written, and the comments of a file you wrote by hand are lost.
 
 **Undo** (Ctrl+Z) takes back the last change, **Redo** (Ctrl+Shift+Z or Ctrl+Y) makes it again. A change is what you do
 in one gesture: a value dragged, a gizmo moved, a name typed, a node added, deleted or moved. Each scene and each actor
-has its own list, of the last 100 changes, kept until you close the editor; saving does not clear it. While you type in a
+has its own list, of the last 100 changes, kept until you close the editor or the game is rebuilt; saving does not
+clear it. While you type in a
 field, Ctrl+Z undoes the typing in that field. Changes made while playing are not in the list: Stop takes them back.
+
+When you save `project.luau`, the editor builds the game again with your new settings. It opens the scene and the
+actor tabs you had, with your changes not saved yet, the nodes you selected and the Scene camera where it was. If a
+change no longer fits the game (it uses a component your scripts stopped declaring) or a selected node is gone, the
+Console says what was dropped. The undo list starts empty again.
 
 Each entity a capsule spawns is named after its node (the file's name for the root), in the component `aylo.Name`.
 The editor shows those names; your scripts can read them, and give names to the entities they spawn.
