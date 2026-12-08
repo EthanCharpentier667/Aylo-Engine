@@ -32,6 +32,7 @@
 #include "plugins/capsule/CapsuleSpawn.hpp"
 #include "plugins/capsule/Capsules.hpp"
 #include "plugins/capsule/LoadedCapsule.hpp"
+#include "plugins/capsule/NodeReference.hpp"
 #include "plugins/capsule/exceptions/CapsuleException.hpp"
 #include "plugins/transform/Transform.hpp"
 
@@ -40,11 +41,17 @@ struct Health {
     std::int32_t value{0};
 };
 AYLO_ECS_COMPONENT(Health, "test.sceneEdit.Health", value);
+
+struct Aim {
+    aylo::ecs::Entity target;
+};
+AYLO_ECS_COMPONENT(Aim, "test.sceneEdit.Aim", target);
 }  // namespace aylo::test::scene_edit
 
 namespace {
 namespace capsule = aylo::plugins::capsule;
 namespace scene = aylo::editor::scene;
+using aylo::test::scene_edit::Aim;
 using aylo::test::scene_edit::Health;
 
 /// @brief An App with the capsule plugin over a game folder of its own, and a boss: a root with Left (and its Gun)
@@ -154,6 +161,27 @@ TEST_F(SceneEditTest, RenamesAMovedNodeWhoseNameItsNewSiblingsHave) {
     const capsule::Capsule copy =
         scene::copyCapsule(twins, app.getWorld().getComponents(), {.moved = std::pair{4U, 1U}});
     EXPECT_EQ(pathsOf(copy), (std::vector<std::string>{".", "Left", "Left/Gun", "Left/Gun2", "Right"}));
+}
+
+TEST_F(SceneEditTest, AnEntityFieldFollowsItsNodeWhenTheTreeChanges) {
+    // The root aims at Left (node 1) and Right at Left's Gun (node 2): moving Left under Right renumbers both, and
+    // removing Left leaves Right's aim naming no node, shown missing.
+    auto& components = app.getWorld().getComponents();
+    const capsule::CapsuleId id = boss().getId();
+    capsule::Capsule aimed = scene::copyCapsule(boss(), components);
+    aimed.editNode(0).values.set(components, Aim{.target = capsule::makeNodeReference(id, 1)});
+    aimed.editNode(3).values.set(components, Aim{.target = capsule::makeNodeReference(id, 2)});
+
+    const capsule::Capsule moved = scene::copyCapsule(aimed, components, {.moved = std::pair{1U, 3U}});
+    ASSERT_EQ(pathsOf(moved), (std::vector<std::string>{".", "Right", "Right/Left", "Right/Left/Gun"}));
+    EXPECT_EQ(capsule::referencedNode(moved.getNodes()[0].values.get<Aim>(components)->target, id), 2U);
+    EXPECT_EQ(capsule::referencedNode(moved.getNodes()[1].values.get<Aim>(components)->target, id), 3U);
+
+    const capsule::Capsule removed = scene::copyCapsule(aimed, components, {.removed = 1});
+    ASSERT_EQ(pathsOf(removed), (std::vector<std::string>{".", "Right"}));
+    const aylo::ecs::Entity missing = removed.getNodes()[1].values.get<Aim>(components)->target;
+    EXPECT_FALSE(missing.isNull());
+    EXPECT_GE(capsule::referencedNode(missing, id).value_or(0), removed.getNodes().size());
 }
 
 TEST_F(SceneEditTest, RefusesToRemoveOrMoveTheRootOrToMoveANodeUnderItself) {
