@@ -52,7 +52,8 @@ An `.actor` named there opens alone (see below).
 Drag a panel by its tab to dock it elsewhere. The editor remembers where they are, and **View**, **Reset layout** docks
 them as they were the first time. **File**, **Save scene** (Ctrl+S) saves the scene; **File**, **Quit** closes the editor.
 **Edit**, **Undo** (Ctrl+Z) and **Redo** (Ctrl+Shift+Z or Ctrl+Y) go back and forth through your changes to the scene or
-actor you are editing.
+actor you are editing; **Edit**, **Duplicate** (Ctrl+D) and **Delete** act on the selected nodes. On macOS, Cmd works
+wherever this page says Ctrl.
 
 ## The Scene panel
 
@@ -74,7 +75,8 @@ The 3D view draws a grid on the ground (y = 0), red along X and blue along Z. Th
 tool: drag a handle (red X, green Y, blue Z) to move, turn or stretch it along that axis. While editing, a click
 selects the scene's node the entity came from (the Hierarchy and the Inspector follow), and the change is written to
 that node when you let go, so **File**, **Save scene** keeps it. While playing, it moves the entity itself, and Stop
-puts it back.
+puts it back. With several nodes selected in the Hierarchy, the gizmo shows the first one you picked, and the others
+move, turn and scale by as much, each around its own origin.
 
 The handles follow the world's axes and change the entity's own `Transform3D` (or `Transform2D`): for a child of a
 turned parent, the move is along the parent's axes. A 3D entity is picked by a sphere as big as its scale, a 2D one
@@ -99,8 +101,10 @@ scene looks as it will.
 | To | Do |
 |---|---|
 | Select a node | Click it in the Hierarchy |
+| Select several nodes | Ctrl+click adds a node to the selection or takes it out; Shift+click selects every row between the last node you clicked and this one |
+| Duplicate nodes | Ctrl+D, or right-click, **Duplicate**: each selected node is copied with what is below it, next to itself, named like it with a number (`Crate2`). An entity field of a copy that names a node copied with it names that node's copy |
 | Add a node | Right-click a node, **Add child** |
-| Delete a node | Right-click it, **Delete** (with what is below it) |
+| Delete nodes | Right-click, **Delete**, or the Delete key in the Hierarchy: the selected nodes go, with what is below them |
 | Move a node | Drag it onto its new parent |
 | Place a prefab | Drag an `.actor` (or any capsule file) from the Assets onto a node: it becomes an instance of it |
 | Place a prefab where you look | Drag a capsule file from the Assets onto the **Scene** view: it goes under the root of the scene, at the point under the mouse (in 3D, on the ground, `y = 0`). Only its position changes: its rotation and scale stay the capsule's |
