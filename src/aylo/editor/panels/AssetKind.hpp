@@ -29,10 +29,11 @@ enum class AssetKind : std::uint8_t {
     kImage,
     kAudio,
     kFont,
-    kShader,    ///< A game shader (`.glsl`).
-    kMaterial,  ///< A material file (`.material`).
-    kModel,     ///< A 3D model (`.glb`, `.gltf`, `.fbx`, `.obj`).
-    kData,      ///< Structured data: JSON, tilemaps.
+    kShader,     ///< A game shader (`.glsl`).
+    kMaterial,   ///< A material file (`.material`).
+    kParticles,  ///< A particle effect file (`.particles`).
+    kModel,      ///< A 3D model (`.glb`, `.gltf`, `.fbx`, `.obj`).
+    kData,       ///< Structured data: JSON, tilemaps.
     kText,
     kOther,
 };

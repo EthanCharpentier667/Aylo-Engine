@@ -83,6 +83,9 @@ AYLO_EDITOR_API void openScene(EditorState& state, const std::string& path);
 /// `engine.assets.particle` table of the effect, to paste in the script that makes it.
 AYLO_EDITOR_API void drawParticlesPanel(EditorState& state);
 
+/// @brief Reads the effect file @p path (in the assets) if it is not known yet, and shows it in the Particles panel.
+AYLO_EDITOR_API void openEffect(EditorState& state, const std::string& path);
+
 /// @brief The Actor windows: one tab per capsule opened alone (openPrefab()), docked with the Game panel, which goes on
 /// showing the game. The tab in front is drawn from the renderer's preview and edited; the wheel zooms. None while no
 /// capsule is open alone.
