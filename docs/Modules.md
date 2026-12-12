@@ -265,7 +265,8 @@ architecture rules, and this file keeps the detail, which changes with every fea
 - `src/aylo/scripting/` — `scripting` target, static library (`aylo-scripting`): the Luau bridge, turning what scripts
   declare into ECS data (`aylo::scripting`, exported symbols marked `AYLO_SCRIPTING_API`). It has its own `Error` /
   `Result`, like `luau`. `component/` holds `ComponentDeclaration` and `registerComponent()`, which computes the
-  deterministic layout of a script component and registers it. `view/` (`aylo::scripting::view`) holds what scripts
+  deterministic layout of a script component and registers it, and `ListFields` (`findListAccess()`,
+  `giveListHooks()`), the `std::vector` storage and lifecycle hooks of its list fields (`{ "vec2" }`). `view/` (`aylo::scripting::view`) holds what scripts
   touch ECS data with: the `ComponentView` usertype (reads and writes a component's fields in place, checked against a
   `ViewScope` generation), the `Entity` usertype (`registerViewTypes()`) and the field conversions (`readField()`,
   `writeField()`, `fillFromTable()`). `system/` holds `SystemDeclaration`, its reader and `registerSystem()`, which
