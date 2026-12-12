@@ -31,9 +31,10 @@ engine.ecs.system("game.MoveShips", {
 | `components` | Optional. `{ read = {...}, write = {...} }`: components it reads or writes on [other entities](#other-entities) with `ctx:get`, checked when the script loads. |
 | `events` | Optional. `{ read = {...}, send = {...} }`: events it reads or sends, checked when the script loads. |
 | `calls` | Optional. [Engine calls](engine-calls.md) it makes, checked when the script loads. |
-| `after`, `before` | Names of systems it must run after or before. |
+| `after`, `before` | Names of systems (or [groups](#groups)) it must run after or before. |
 | `inState`, `onEnter`, `onExit` | `{ machine, value }`: runs only in a game state, or once when the game enters or leaves it. See [States](states.md). |
 | `whilePaused` | `true` (default) or `false`: whether it runs in a paused frame, see [Phases](#phases). |
+| `group` | A name several systems share, so others order against all of them at once. See [Groups](#groups). |
 | `predict` | `false` (default) or `true`: a client also runs this server system on its own player, ahead of the server. See [Prediction](networking.md#prediction). |
 
 Any other option is an error naming the system.
@@ -104,6 +105,34 @@ the game runs, it is a warning, written once:
 The game goes on: the systems keep running in the order they were added. Add `after` or `before` to one of them to
 make the order yours. In single player and in the editor, a server system that uses the data of a client system runs
 before it, as over the network, so that pair needs no order.
+
+### Groups
+
+`group` puts a system in a named group. An `after` or `before` that names the group orders against every system of the
+group in that phase, so you do not have to list them one by one:
+
+```luau
+for _, name in { "game.DrawShips", "game.DrawShots" } do
+	engine.ecs.system(name, {
+		phase = "Update", side = "client", group = "game.Draw",
+		query = { read = { "game.Ship" } },
+		run = function(ctx) end,
+	})
+end
+engine.ecs.system("game.DrawHud", {
+	phase = "Update", side = "client", after = { "game.Draw" }, -- after game.DrawShips and game.DrawShots
+	run = function(ctx) end,
+})
+```
+
+- A group with no system in a phase orders nothing there: naming it is not an error, as long as some system of any
+  phase belongs to it.
+- A system that names its own group runs after (or before) the other systems of the group.
+- A system in a group that names a system of another phase is not ordered by it, instead of failing. A group can span
+  phases, and its orders apply where they can.
+- A name is first a system's: a group never hides a system of the same name.
+- Each [Behaviour](behaviours.md#ordering-the-hooks) is the group of its name: `after = { "game.BallLook" }` orders a
+  system after the hooks of `game.BallLook` in its phase.
 
 ## Phases
 
@@ -512,7 +541,10 @@ See [Networking](networking.md).
 ## Errors
 
 A bad declaration (an unknown option, a missing `phase`, an unknown name in the query or in `calls`, `resources`,
-`components` or `events`) is an error naming the system, raised when the script loads, and the script fails to load. A mistake inside
+`components` or `events`) is an error naming the system, raised when the script loads, and the script fails to load. A name in `after` or `before` is checked when the
+game starts, once every script has loaded: one that is neither a system of the phase nor a group fails with `System
+'game.Hud' runs after 'game.Drw', which is not a system of phase Update nor a group of systems: only systems of one
+phase can be ordered`. A mistake inside
 `run` is a Luau error naming the cause. Read the output of the program.
 
 | Message inside `run` | Cause |
