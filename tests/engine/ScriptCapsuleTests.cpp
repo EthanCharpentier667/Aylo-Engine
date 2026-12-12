@@ -316,3 +316,47 @@ game.Switch = {})",
     script.app.runFrame();
     EXPECT_EQ(script.run("assert(probe.named ~= nil and probe.switch == probe.named, tostring(probe.switch))"), "");
 }
+
+TEST(ScriptCapsule, ACapsuleGivesTheListsOfAScriptComponent) {
+    ScriptApp script;
+    ASSERT_EQ(script.run(R"(
+        engine.ecs.component("game.Patrol", { fields = { waypoints = { "vec2" }, doors = { "entity" } } })
+    )"),
+              "");
+    auto& capsules = *script.app.getWorld().getResources().getMut<capsule::Capsules>();
+    const std::string text = R"([node path="."]
+game.Patrol = { waypoints = [(1, 2), (3, 4)], doors = ["Door"] }
+
+[node path="Door"]
+)";
+    capsule::Capsule guard =
+        capsule::format::readCapsule("actors/guard.actor", text, script.app.getWorld().getComponents(), capsules);
+    const std::string written = capsule::format::writeCapsule(guard, script.app.getWorld().getComponents(), capsules);
+    capsules.define(std::move(guard));
+    ASSERT_EQ(script.run(R"(
+        engine.ecs.system("game.SpawnGuard", {
+            phase = "Startup",
+            calls = { "aylo.capsule.spawn" },
+            run = function(ctx) ctx.call("aylo.capsule.spawn", { capsule = "actors/guard.actor" }) end,
+        })
+        engine.ecs.system("game.ReadGuard", {
+            phase = "Update",
+            query = { read = { "game.Patrol" } },
+            run = function(ctx)
+                for entity, patrol in ctx.query do
+                    probe.second = patrol.waypoints[2]
+                    probe.door = patrol.doors[1]
+                    probe.guard = entity
+                end
+            end,
+        })
+    )"),
+              "");
+
+    script.app.runFrame();
+
+    EXPECT_EQ(script.run("assert(probe.second.x == 3 and probe.second.y == 4)"), "");
+    EXPECT_EQ(script.run("assert(probe.door ~= nil and probe.door ~= probe.guard)"), "");
+    EXPECT_TRUE(written.contains("waypoints = [(1, 2), (3, 4)]")) << written;
+    EXPECT_TRUE(written.contains(R"(doors = ["Door"])")) << written;
+}

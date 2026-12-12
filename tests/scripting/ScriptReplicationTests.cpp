@@ -455,3 +455,47 @@ engine.ecs.system("game.Charge", {
     EXPECT_GT(pair.server.read<std::uint32_t>(ship, "hp"), 0U);
     EXPECT_EQ(pair.client.read<std::uint32_t>(mine, "hp"), pair.server.read<std::uint32_t>(ship, "hp"));
 }
+
+namespace {
+/// @brief `game.Shield` with a list of points: its values own memory, so it is built and copied with its hooks.
+std::vector<sc::FieldDeclaration> pointFields() {
+    return {{.name = "hp", .type = FieldType::kU32},
+            {.name = "points", .type = FieldType::kVec2, .defaultValue = {}, .list = true}};
+}
+
+/// @return The points of the shield of an entity.
+std::vector<float> pointsOf(const Game& game, const Entity entity) {
+    const auto bytes = game.app->getWorld().getComponents().get(entity, game.shield.id);
+    for (const auto& field : game.shield.fields) {
+        if (field.name == "points" && !bytes.empty()) {
+            const auto values = field.list->elements(bytes.subspan(field.offset).data());
+            std::vector<float> points(values.size() / sizeof(float));
+            std::memcpy(points.data(), values.data(), values.size());
+            return points;
+        }
+    }
+    return {};
+}
+}  // namespace
+
+TEST(ScriptReplication, SendsTheListOfAScriptComponentToTheClient) {
+    Pair pair{makeShield(pointFields()), makeShield(pointFields())};
+    const auto& type = pair.server.app->getWorld().getComponents().getRegistry().findById(pair.server.shield.id)->type;
+    std::vector<std::max_align_t> storage(type.size / sizeof(std::max_align_t) + 1);
+    type.hooks.construct(storage.data(), type.hooks.context);
+    const std::span<std::byte> value = std::as_writable_bytes(std::span{storage}).first(type.size);
+    for (const auto& field : type.fields) {
+        if (field.name == "points") {
+            const std::vector<float> points{1, 2, 3, 4};
+            field.list->assign(value.subspan(field.offset).data(), std::as_bytes(std::span{points}));
+        }
+    }
+    const Entity shield = pair.server.app->getWorld().spawn();
+    EXPECT_TRUE(pair.server.app->getWorld().getComponents().add(shield, pair.server.shield.id, value));
+    type.hooks.destruct(storage.data(), type.hooks.context);
+
+    ASSERT_TRUE(runUntil(pair.server, pair.client, [&] { return pair.clientState().find(1) != Entity{}; }));
+
+    EXPECT_EQ(pair.clientState().manifestStatus(), ManifestStatus::kAccepted);
+    EXPECT_EQ(pointsOf(pair.client, pair.clientState().find(1)), (std::vector<float>{1, 2, 3, 4}));
+}
