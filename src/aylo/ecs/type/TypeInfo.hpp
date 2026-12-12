@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -53,8 +54,10 @@ struct TypeInfo {
     Presence presence{Presence::kBoth};                   ///< On which side of the network it exists.
     ReplicationMode replication{ReplicationMode::kNone};  ///< How the server sends it.
     TypeHooks hooks;                                      ///< Lifecycle of the bytes; null when trivial.
-    bool copyable{true};                                  ///< Whether a value can be copied (false for move-only).
-    std::vector<FieldInfo> fields;                        ///< Reflected fields.
+    /// Owns `hooks.context`, for a type described at run time: whoever keeps the hooks keeps a copy of it.
+    std::shared_ptr<const void> hookContext;
+    bool copyable{true};            ///< Whether a value can be copied (false for move-only).
+    std::vector<FieldInfo> fields;  ///< Reflected fields.
     /// @brief The bytes a new value starts from when the type has no construct hook: a type declared in Luau gives
     /// its declared defaults here. Empty: zero-filled. Not part of the layout, so changing them is no layout mismatch.
     std::vector<std::byte> defaults;

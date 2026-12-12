@@ -189,8 +189,9 @@ TEST(ComponentRegistry, RefusesTheSameLayoutWithOtherHooks) {
     aylo::ecs::ComponentRegistry registry;
     ASSERT_TRUE(registry.registerType(makeShield()));
     aylo::ecs::ComponentInfo managed = makeShield();  // same name, size and fields, but needs destroying
-    managed.type.hooks.destruct = [](void* /*target*/) noexcept {};
-    managed.type.hooks.copy = [](void* /*destination*/, const void* /*source*/) {};  // consistent: valid on its own
+    managed.type.hooks.destruct = [](void* /*target*/, const void* /*context*/) noexcept {};
+    managed.type.hooks.copy = [](void* /*destination*/, const void* /*source*/, const void* /*context*/) {
+    };  // consistent: valid on its own
     const aylo::ecs::Result<aylo::ecs::ComponentId> id = registry.registerType(std::move(managed));
     ASSERT_FALSE(id);
     EXPECT_EQ(id.error().getKind(), aylo::ecs::ErrorKind::kLayoutMismatch);

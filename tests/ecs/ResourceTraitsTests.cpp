@@ -146,8 +146,8 @@ TEST(ResourceTraits, HooksMoveAndDestroy) {
     const aylo::ecs::ResourceInfo info = aylo::ecs::ResourceTraits<traits::Settings>::makeInfo();
     traits::Settings source{"config.toml"};
     alignas(traits::Settings) std::array<std::byte, sizeof(traits::Settings)> buffer{};
-    info.type.hooks.move(buffer.data(), &source);
+    info.type.hooks.move(buffer.data(), &source, info.type.hooks.context);
     auto* moved = std::launder(reinterpret_cast<traits::Settings*>(buffer.data()));
     EXPECT_EQ(moved->getPath(), "config.toml");
-    info.type.hooks.destruct(moved);
+    info.type.hooks.destruct(moved, info.type.hooks.context);
 }

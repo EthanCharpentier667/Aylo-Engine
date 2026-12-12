@@ -51,16 +51,18 @@ class LiveValue {
   public:
     /// @brief Allocates the value and constructs it with the type's construct hook, which must be set.
     explicit LiveValue(const ecs::TypeInfo& type)
-        : _destruct{type.hooks.destruct},
+        : _hooks{type.hooks},
+          _hookContext{type.hookContext},
           _size{type.size},
           _storage{static_cast<std::byte*>(::operator new(type.size, std::align_val_t{type.alignment})),
                    AlignedDelete{.alignment = type.alignment}} {
-        type.hooks.construct(_storage.get());  // if it throws, the storage is freed and nothing is destroyed
+        type.hooks.construct(_storage.get(),
+                             type.hooks.context);  // if it throws, the storage is freed and nothing is destroyed
     }
 
     ~LiveValue() {
-        if (_storage != nullptr && _destruct != nullptr) {
-            _destruct(_storage.get());
+        if (_storage != nullptr && _hooks.destruct != nullptr) {
+            _hooks.destruct(_storage.get(), _hooks.context);
         }
     }
     LiveValue(const LiveValue& other) = delete;
@@ -72,7 +74,8 @@ class LiveValue {
     [[nodiscard]] std::span<std::byte> bytes() noexcept { return {_storage.get(), _size}; }
 
   private:
-    void (*_destruct)(void* target) noexcept;            ///< The type's destruct hook; null if trivial.
+    ecs::TypeHooks _hooks;                               ///< The type's hooks: its destruct hook is null if trivial.
+    std::shared_ptr<const void> _hookContext;            ///< Keeps `_hooks.context` alive.
     std::size_t _size;                                   ///< The type's size.
     std::unique_ptr<std::byte, AlignedDelete> _storage;  ///< The value; null once moved from.
 };
@@ -129,7 +132,7 @@ void checkAlive(const ScriptCommands& handle) {
 [[nodiscard]] std::vector<std::byte> defaultsOf(const ecs::TypeInfo& type) {
     std::vector<std::byte> bytes(type.size);
     if (type.hooks.construct != nullptr && !bytes.empty()) {
-        type.hooks.construct(bytes.data());
+        type.hooks.construct(bytes.data(), type.hooks.context);
     }
     return bytes;
 }
@@ -143,23 +146,41 @@ void checkAlive(const ScriptCommands& handle) {
     return Built{.id = info.type.id, .bytes = {}, .live = std::make_optional<LiveValue>(info.type)};
 }
 
+/// @return The value a script builds a component from: its declared defaults, or a default-constructed value of a C++
+/// component, or of a script component with lists, whose values own memory; with the component's fields.
+/// @throws luau::exceptions::RuntimeError If the component is unknown or refused.
+[[nodiscard]] Built startOf(const ScriptCommands& handle, const std::string& name) {
+    const auto layout = handle.layouts->find(name);
+    if (layout == handle.layouts->end()) {
+        const ecs::ComponentInfo& info = requireEngineComponent(handle, name);
+        Built built = defaultsOf(info);
+        built.fields = info.type.fields;
+        return built;
+    }
+    if (handle.clientSide && !layout->second.clientWritable) {
+        throw luau::exceptions::RuntimeError{
+            std::format("a client system cannot add '{}': it is replicated or server-only", name)};
+    }
+    if (!layout->second.hasLists) {
+        return Built{.id = layout->second.id,
+                     .bytes = layout->second.defaults,
+                     .live = std::nullopt,
+                     .fields = layout->second.fields};
+    }
+    // Its values own their lists: built live, as a C++ type's.
+    const ecs::ComponentInfo* info = handle.registry != nullptr ? handle.registry->findByName(name) : nullptr;
+    if (info == nullptr) {
+        throw luau::exceptions::RuntimeError{std::format("cannot build '{}': the world does not know it", name)};
+    }
+    Built built = defaultsOf(*info);
+    built.fields = layout->second.fields;
+    return built;
+}
+
 /// @brief Builds the value of a component from its defaults and the fields of a table.
 /// @throws luau::exceptions::RuntimeError If the component is unknown or refused, or a field is refused.
 [[nodiscard]] Built build(const ScriptCommands& handle, const std::string& name, const luau::Table* fields) {
-    const auto layout = handle.layouts->find(name);
-    const ecs::ComponentInfo* info = nullptr;
-    if (layout != handle.layouts->end()) {
-        if (handle.clientSide && !layout->second.clientWritable) {
-            throw luau::exceptions::RuntimeError{
-                std::format("a client system cannot add '{}': it is replicated or server-only", name)};
-        }
-    } else {
-        info = &requireEngineComponent(handle, name);
-    }
-    Built built = info == nullptr
-                      ? Built{.id = layout->second.id, .bytes = layout->second.defaults, .live = std::nullopt}
-                      : defaultsOf(*info);
-    built.fields = info == nullptr ? std::span<const ecs::FieldInfo>{layout->second.fields} : info->type.fields;
+    Built built = startOf(handle, name);
     if (fields != nullptr) {
         ecs::TypeInfo description;
         description.name = name;

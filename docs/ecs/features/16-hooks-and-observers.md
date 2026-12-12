@@ -39,17 +39,25 @@ Our ECS has hooks from v1, but **only for memory**. Observers are left for later
 
 ```c++
 struct TypeHooks {
-    void (*construct)(void* dst){nullptr};
-    void (*destruct)(void* dst){nullptr};
-    void (*move)(void* dst, void* src){nullptr};
-    void (*copy)(void* dst, const void* src){nullptr};
+    void (*construct)(void* dst, const void* context){nullptr};
+    void (*destruct)(void* dst, const void* context){nullptr};
+    void (*move)(void* dst, void* src, const void* context){nullptr};
+    void (*copy)(void* dst, const void* src, const void* context){nullptr};
+    const void* context{nullptr};  // owned by TypeInfo::hookContext
 };
 ```
+
+Every hook gets `context`. A C++ type ignores it (it is null). A type described at run time cannot be a template
+argument, so its hooks find what they need there: a Luau component with list fields (`{ "vec2" }`) has the hooks of
+`scripting::component::giveListHooks()`, whose context holds the declared defaults and the offset and lifecycle of each
+of its `std::vector`s. `TypeInfo::hookContext` (a `shared_ptr`) owns the context; whoever keeps hooks past the call
+that read them (a `ByteColumn`, a `CallBuffer`, a value a script builds) keeps a copy of it, so the context outlives
+every value made with it. Registering the same layout again takes the new context, as it takes new defaults.
 
 `detail::makeHooks<T>()` (in the type core, used by `AYLO_ECS_COMPONENT` and later by resources)
 generates them from the C++ type, and leaves them **null** when the operation is trivial, or when the type
 does not support it (no default constructor: no `construct`; move-only: no `copy`). A null hook means "use `memset` / `memcpy` / nothing", which is the fast path and
-the case for every Luau component. A type without a `construct` hook may give **default bytes** instead
+the case for every Luau component without a list field. A type without a `construct` hook may give **default bytes** instead
 (`TypeInfo::defaults`, the size of a value, outside the layout hash): a Luau component puts its declared `defaults`
 there, so a value made anywhere (a capsule, the editor's Add component, C++) starts from them, not from zeros.
 Registering the same layout again takes its new defaults; a column keeps those it was made with.

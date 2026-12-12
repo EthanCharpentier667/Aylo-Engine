@@ -43,9 +43,14 @@ Result<TypeId> TypeRegistry<Info>::registerType(Info info) {
         if (Result<void> same = Traits::checkSameOptions(*registered, info); !same) {
             return tl::unexpected<Error>{std::move(same.error())};
         }
-        // The same layout may come with new defaults (a script saved with other ones): the new values start from them.
+        // The same layout may come with new defaults (a script saved with other ones): the new values start from them,
+        // given by the defaults or, for a type with lists, by the context of its hooks. Values already stored keep the
+        // context they were made with.
         const TypeId id = registered->type.id;
-        std::next(_infos.begin(), static_cast<std::ptrdiff_t>(id))->type.defaults = std::move(info.type.defaults);
+        TypeInfo& kept = std::next(_infos.begin(), static_cast<std::ptrdiff_t>(id))->type;
+        kept.defaults = std::move(info.type.defaults);
+        kept.hooks.context = info.type.hooks.context;
+        kept.hookContext = std::move(info.type.hookContext);
         return id;
     }
     if (_infos.size() >= kInvalidTypeId) {

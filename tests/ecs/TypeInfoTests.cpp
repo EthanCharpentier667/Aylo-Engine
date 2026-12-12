@@ -60,7 +60,8 @@ TEST(TypeInfo, MessagesNameTheKindWhenTheNameIsMissing) {
 
 TEST(TypeInfo, RejectsACopyableTypeWithoutCopyHook) {
     aylo::ecs::TypeInfo info = makeScore();
-    info.hooks.destruct = [](void* /*target*/) noexcept {};  // owns memory: memcpy would not copy it
+    info.hooks.destruct = [](void* /*target*/, const void* /*context*/) noexcept {
+    };  // owns memory: memcpy would not copy it
     const aylo::ecs::Result<void> result = aylo::ecs::validateType(info, "resource");
     ASSERT_FALSE(result);
     EXPECT_NE(std::string{result.error().getMessage()}.find("no copy hook"), std::string::npos);
@@ -82,7 +83,7 @@ TEST(TypeInfo, RejectsDefaultBytesOfAnotherSize) {
 TEST(TypeInfo, RejectsDefaultBytesNextToAConstructHook) {
     aylo::ecs::TypeInfo info = makeScore();
     info.defaults.resize(8);
-    info.hooks.construct = [](void* /*destination*/) {};
+    info.hooks.construct = [](void* /*destination*/, const void* /*context*/) {};
     const aylo::ecs::Result<void> result = aylo::ecs::validateType(info, "component");
     ASSERT_FALSE(result);
     EXPECT_NE(std::string{result.error().getMessage()}.find("both a construct hook and default bytes"),
@@ -109,8 +110,8 @@ aylo::ecs::ComponentInfo interpolatedComponent() {
     return info;
 }
 
-void destroyNothing(void* /*target*/) noexcept {}
-void copyNothing(void* /*destination*/, const void* /*source*/) {}
+void destroyNothing(void* /*target*/, const void* /*context*/) noexcept {}
+void copyNothing(void* /*destination*/, const void* /*source*/, const void* /*context*/) {}
 }  // namespace
 
 TEST(ComponentInfo, AcceptsAnInterpolatedReplicatedComponentOfPlainData) {

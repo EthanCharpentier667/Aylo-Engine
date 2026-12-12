@@ -18,8 +18,9 @@ namespace aylo::scripting::component {
 /// @brief One field of a component, as a script declares it.
 struct FieldDeclaration {
     std::string name;                            ///< Field name, unique within the component.
-    ecs::FieldType type{ecs::FieldType::kBool};  ///< Type of the field's value.
-    std::vector<std::byte> defaultValue;         ///< Bytes of the default value; empty for zeros.
+    ecs::FieldType type{ecs::FieldType::kBool};  ///< Type of the field's value, or of each value of a list.
+    std::vector<std::byte> defaultValue;         ///< Bytes of the default value; empty for zeros (a list: empty).
+    bool list{false};                            ///< A list of values of `type` (`{ "vec2" }`), which starts empty.
 };
 
 /// @brief A component as a script declares it: fields in declaration order, before any layout is computed.

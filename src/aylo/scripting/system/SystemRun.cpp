@@ -72,22 +72,22 @@ namespace {
     auto* raw = static_cast<std::byte*>(::operator new(std::max<std::size_t>(type.size, 1), alignment));
     try {
         if (!source.empty() && type.hooks.copy != nullptr) {
-            type.hooks.copy(raw, source.data());
+            type.hooks.copy(raw, source.data(), type.hooks.context);
         } else if (!source.empty()) {
             std::ranges::copy(source, raw);
         } else {
             std::fill_n(raw, type.size, std::byte{0});
             if (type.hooks.construct != nullptr) {
-                type.hooks.construct(raw);  // the defaults the type's members declare
+                type.hooks.construct(raw, type.hooks.context);  // the defaults the type's members declare
             }
         }
     } catch (...) {
         ::operator delete(raw, alignment);
         throw;
     }
-    return {raw, [alignment, destruct = type.hooks.destruct](std::byte* bytes) {
-                if (destruct != nullptr) {
-                    destruct(bytes);
+    return {raw, [alignment, hooks = type.hooks, owner = type.hookContext](std::byte* bytes) {
+                if (hooks.destruct != nullptr) {
+                    hooks.destruct(bytes, hooks.context);
                 }
                 ::operator delete(bytes, alignment);
             }};

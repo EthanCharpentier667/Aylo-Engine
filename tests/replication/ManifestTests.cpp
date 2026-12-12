@@ -171,9 +171,9 @@ TEST(Manifest, RefusesAReplicatedComponentThatCannotBeSerialized) {
     info.type.alignment = alignof(float);
     info.type.replication = ReplicationMode::kEveryChange;
     info.type.fields = {{.name = "value", .type = FieldType::kF32, .offset = 0, .count = 1}};
-    info.type.hooks.destruct = [](void*) noexcept {};
-    info.type.hooks.move = [](void*, void*) noexcept {};
-    info.type.hooks.copy = [](void*, const void*) {};
+    info.type.hooks.destruct = [](void*, const void* /*context*/) noexcept {};
+    info.type.hooks.move = [](void*, void*, const void* /*context*/) noexcept {};
+    info.type.hooks.copy = [](void*, const void*, const void* /*context*/) {};
     ASSERT_TRUE(world.getComponents().registerType(std::move(info)).has_value());
     const InputLayout inputs;
 

@@ -369,13 +369,13 @@ DefaultValue::DefaultValue(const ecs::TypeInfo& type)
     : _type{&type}, _storage(((type.size + sizeof(std::max_align_t) - 1) / sizeof(std::max_align_t)) + 1) {
     assert(type.alignment <= alignof(std::max_align_t));
     if (_type->hooks.construct != nullptr) {
-        _type->hooks.construct(_storage.data());
+        _type->hooks.construct(_storage.data(), _type->hooks.context);
     }
 }
 
 DefaultValue::~DefaultValue() {
     if (_type->hooks.destruct != nullptr) {
-        _type->hooks.destruct(_storage.data());
+        _type->hooks.destruct(_storage.data(), _type->hooks.context);
     }
 }
 
@@ -394,7 +394,7 @@ ValueCopy::ValueCopy(const ecs::TypeInfo& type, std::span<const std::byte> sourc
     : _type{&type}, _storage(((type.size + sizeof(std::max_align_t) - 1) / sizeof(std::max_align_t)) + 1) {
     assert(type.alignment <= alignof(std::max_align_t));
     if (_type->hooks.copy != nullptr) {
-        _type->hooks.copy(_storage.data(), source.data());
+        _type->hooks.copy(_storage.data(), source.data(), _type->hooks.context);
     } else {
         std::memcpy(_storage.data(), source.data(), std::min(source.size(), _type->size));
     }
@@ -402,7 +402,7 @@ ValueCopy::ValueCopy(const ecs::TypeInfo& type, std::span<const std::byte> sourc
 
 ValueCopy::~ValueCopy() {
     if (_type->hooks.destruct != nullptr) {
-        _type->hooks.destruct(_storage.data());
+        _type->hooks.destruct(_storage.data(), _type->hooks.context);
     }
 }
 
@@ -417,12 +417,12 @@ void assignValue(const ecs::TypeInfo& type, std::span<std::byte> target, std::sp
     }
     ValueCopy copy{type, source};  // copied first: if copying throws, the target keeps its value
     if (type.hooks.destruct != nullptr) {
-        type.hooks.destruct(target.data());
+        type.hooks.destruct(target.data(), type.hooks.context);
     }
     if (type.hooks.move != nullptr) {
-        type.hooks.move(target.data(), copy.getBytes().data());
+        type.hooks.move(target.data(), copy.getBytes().data(), type.hooks.context);
     } else {
-        type.hooks.copy(target.data(), copy.getBytes().data());
+        type.hooks.copy(target.data(), copy.getBytes().data(), type.hooks.context);
     }
 }
 

@@ -220,7 +220,7 @@ TEST(LayoutHash, ChangesWithTheLayout) {
     EXPECT_NE(aylo::ecs::computeLayoutHash(array.type), original);
 
     aylo::ecs::ComponentInfo destroyed = makeHealth();
-    destroyed.type.hooks.destruct = [](void* /*target*/) noexcept {};
+    destroyed.type.hooks.destruct = [](void* /*target*/, const void* /*context*/) noexcept {};
     EXPECT_NE(aylo::ecs::computeLayoutHash(destroyed.type), original);
 
     aylo::ecs::ComponentInfo moveOnly = makeHealth();
@@ -239,9 +239,11 @@ TEST(LayoutHash, IgnoresTheOptions) {
 TEST(LayoutHash, DependsOnWhichHooksExistNotOnTheirAddress) {
     aylo::ecs::ComponentInfo first = makeHealth();
     aylo::ecs::ComponentInfo second = makeHealth();
-    first.type.hooks.destruct = [](void* /*target*/) noexcept {};
-    second.type.hooks.destruct = [](void* target) noexcept { static_cast<void>(target); };  // another function
+    first.type.hooks.destruct = [](void* /*target*/, const void* /*context*/) noexcept {};
+    second.type.hooks.destruct = [](void* target, const void* /*context*/) noexcept {
+        static_cast<void>(target);
+    };  // another function
     EXPECT_EQ(aylo::ecs::computeLayoutHash(first.type), aylo::ecs::computeLayoutHash(second.type));
-    second.type.hooks.copy = [](void* /*destination*/, const void* /*source*/) {};
+    second.type.hooks.copy = [](void* /*destination*/, const void* /*source*/, const void* /*context*/) {};
     EXPECT_NE(aylo::ecs::computeLayoutHash(first.type), aylo::ecs::computeLayoutHash(second.type));
 }

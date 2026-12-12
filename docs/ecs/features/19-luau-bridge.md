@@ -75,6 +75,20 @@ flowchart LR
   `type = "Shield"` option.
 - **Fallback** if annotation parsing is not possible: typed defaults (`strength = ecs.f32(50)`).
 
+### List fields
+
+A field declared `{ "vec2" }` (a table holding one type name, `component::readFields`) is a list of values of that type,
+any scalar type but `string`. `component::layOut` gives it the size and alignment of a `std::vector` and the
+`ListAccess` of `findListAccess(type)` (`component/ListFields.hpp`): one `std::vector` per size of value (`f32` and `u32`
+lists are both `std::vector<std::uint32_t>`), so capsules, replication, the Inspector and the component views, which
+reach every list through `FieldInfo::list`, treat it as an engine list. Its values own memory, so `giveListHooks()`
+gives the type construct, destruct, move and copy hooks; their context (`TypeHooks::context`, owned by
+`TypeInfo::hookContext`) holds the declared defaults and where each vector is. The construct hook writes the defaults
+and builds empty lists, so the type has no `defaults` bytes. `ComponentLayout::hasLists` makes `spawn` and `add` build
+the value live (`LiveValue`), as for a C++ component that owns memory. A list takes no default (it starts empty), an
+`interpolate` component or an event takes no list, and the network sends at most 65535 values a list and 65535 bytes a
+value (a larger one is not sent; a received count is checked against the bytes left before anything is allocated).
+
 ### Generated declarations for script components
 
 `generateTypes()` is extended to emit declarations for **script-defined** components, resources,

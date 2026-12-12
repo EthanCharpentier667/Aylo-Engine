@@ -93,7 +93,7 @@ class AYLO_ECS_API SparseSetStorage {
 `ByteColumn` is a `std::vector`-like buffer of `size × count` bytes, allocated with the component's
 alignment. It never knows the C++ type; it calls the [hooks](16-hooks-and-observers.md) from
 `ComponentInfo` when it must construct, move or destroy elements, or uses `memcpy` / nothing when the
-hooks are null (plain data, and every Luau component).
+hooks are null (plain data, and every Luau component without a list field).
 
 ### Operations
 
