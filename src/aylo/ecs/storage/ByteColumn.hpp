@@ -114,13 +114,14 @@ class AYLO_ECS_API ByteColumn {
     /// @return The bytes of the value at `position` in a buffer of this column's capacity.
     [[nodiscard]] std::span<std::byte> slot(std::byte* data, std::size_t position) const noexcept;
 
-    std::size_t _elementSize;              ///< Bytes per value; 0 for a tag.
-    std::size_t _alignment;                ///< Alignment of every value.
-    TypeHooks _hooks;                      ///< Lifecycle of the values; `nullptr` hooks mean plain bytes.
-    std::vector<std::byte> _defaults;      ///< What a new value starts from without a construct hook; empty: zeros.
-    std::pmr::memory_resource* _resource;  ///< Where the buffer comes from.
-    Buffer _data;                          ///< The values, `_elementSize` bytes each; null until the first growth.
-    std::size_t _size{0};                  ///< Number of values.
-    std::size_t _capacity{0};              ///< Number of values the buffer holds.
+    std::size_t _elementSize;                  ///< Bytes per value; 0 for a tag.
+    std::size_t _alignment;                    ///< Alignment of every value.
+    TypeHooks _hooks;                          ///< Lifecycle of the values; `nullptr` hooks mean plain bytes.
+    std::shared_ptr<const void> _hookContext;  ///< Keeps `_hooks.context` alive as long as the values.
+    std::vector<std::byte> _defaults;          ///< What a new value starts from without a construct hook; empty: zeros.
+    std::pmr::memory_resource* _resource;      ///< Where the buffer comes from.
+    Buffer _data;                              ///< The values, `_elementSize` bytes each; null until the first growth.
+    std::size_t _size{0};                      ///< Number of values.
+    std::size_t _capacity{0};                  ///< Number of values the buffer holds.
 };
 }  // namespace aylo::ecs::storage

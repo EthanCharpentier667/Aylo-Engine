@@ -51,16 +51,18 @@ class LiveValue {
   public:
     /// @brief Allocates the value and constructs it with the type's construct hook, which must be set.
     explicit LiveValue(const ecs::TypeInfo& type)
-        : _destruct{type.hooks.destruct},
+        : _hooks{type.hooks},
+          _hookContext{type.hookContext},
           _size{type.size},
           _storage{static_cast<std::byte*>(::operator new(type.size, std::align_val_t{type.alignment})),
                    AlignedDelete{.alignment = type.alignment}} {
-        type.hooks.construct(_storage.get());  // if it throws, the storage is freed and nothing is destroyed
+        type.hooks.construct(_storage.get(),
+                             type.hooks.context);  // if it throws, the storage is freed and nothing is destroyed
     }
 
     ~LiveValue() {
-        if (_storage != nullptr && _destruct != nullptr) {
-            _destruct(_storage.get());
+        if (_storage != nullptr && _hooks.destruct != nullptr) {
+            _hooks.destruct(_storage.get(), _hooks.context);
         }
     }
     LiveValue(const LiveValue& other) = delete;
@@ -72,7 +74,8 @@ class LiveValue {
     [[nodiscard]] std::span<std::byte> bytes() noexcept { return {_storage.get(), _size}; }
 
   private:
-    void (*_destruct)(void* target) noexcept;            ///< The type's destruct hook; null if trivial.
+    ecs::TypeHooks _hooks;                               ///< The type's hooks: its destruct hook is null if trivial.
+    std::shared_ptr<const void> _hookContext;            ///< Keeps `_hooks.context` alive.
     std::size_t _size;                                   ///< The type's size.
     std::unique_ptr<std::byte, AlignedDelete> _storage;  ///< The value; null once moved from.
 };
@@ -129,7 +132,7 @@ void checkAlive(const ScriptCommands& handle) {
 [[nodiscard]] std::vector<std::byte> defaultsOf(const ecs::TypeInfo& type) {
     std::vector<std::byte> bytes(type.size);
     if (type.hooks.construct != nullptr && !bytes.empty()) {
-        type.hooks.construct(bytes.data());
+        type.hooks.construct(bytes.data(), type.hooks.context);
     }
     return bytes;
 }

@@ -32,14 +32,14 @@ class LiveCopy {
     LiveCopy(const ecs::TypeInfo& type, std::span<const std::byte> source)
         : _type{&type}, _storage(((type.size + sizeof(std::max_align_t) - 1) / sizeof(std::max_align_t)) + 1) {
         if (_type->hooks.copy != nullptr) {
-            _type->hooks.copy(_storage.data(), source.data());
+            _type->hooks.copy(_storage.data(), source.data(), _type->hooks.context);
         } else {
             std::memcpy(_storage.data(), source.data(), _type->size);
         }
     }
     ~LiveCopy() {
         if (_type->hooks.destruct != nullptr) {
-            _type->hooks.destruct(_storage.data());
+            _type->hooks.destruct(_storage.data(), _type->hooks.context);
         }
     }
     LiveCopy(const LiveCopy& other) = delete;

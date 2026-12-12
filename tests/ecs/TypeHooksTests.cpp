@@ -59,10 +59,10 @@ TEST(TypeHooks, MovesAndDestroysAMoveOnlyValue) {
     constexpr aylo::ecs::TypeHooks kHooks = aylo::ecs::detail::makeHooks<MoveOnly>();
     MoveOnly source{.value = std::make_unique<int>(7)};
     Storage<MoveOnly> destination{};
-    kHooks.move(destination.raw(), &source);
+    kHooks.move(destination.raw(), &source, kHooks.context);
     EXPECT_EQ(*destination.get().value, 7);
     EXPECT_EQ(source.value, nullptr);  // NOLINT(bugprone-use-after-move): moved-from by the hook, on purpose
-    kHooks.destruct(destination.raw());
+    kHooks.destruct(destination.raw(), kHooks.context);
 }
 
 TEST(TypeHooks, ATypeWithoutDefaultConstructorHasNoConstructHook) {
@@ -77,8 +77,8 @@ TEST(TypeHooks, CopiesATypeWithoutDefaultConstructor) {
     constexpr aylo::ecs::TypeHooks kHooks = aylo::ecs::detail::makeHooks<NoDefault>();
     const NoDefault source{4};
     Storage<NoDefault> destination{};
-    kHooks.copy(destination.raw(), &source);
+    kHooks.copy(destination.raw(), &source, kHooks.context);
     EXPECT_EQ(destination.get().get(), 4);
     EXPECT_EQ(source.get(), 4);
-    kHooks.destruct(destination.raw());
+    kHooks.destruct(destination.raw(), kHooks.context);
 }

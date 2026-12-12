@@ -27,13 +27,15 @@ CallBuffer::CallBuffer(const std::optional<TypeInfo>& type) {
     std::fill_n(_data, _size, std::byte{0});
     if (type->hooks.construct != nullptr) {
         try {
-            type->hooks.construct(_data);
+            type->hooks.construct(_data, type->hooks.context);
         } catch (...) {
             ::operator delete(_data, _alignment);
             throw;
         }
     }
     _destruct = type->hooks.destruct;
+    _context = type->hooks.context;
+    _hookContext = type->hookContext;
 }
 
 CallBuffer::~CallBuffer() {
@@ -41,7 +43,7 @@ CallBuffer::~CallBuffer() {
         return;
     }
     if (_destruct != nullptr) {
-        _destruct(_data);
+        _destruct(_data, _context);
     }
     ::operator delete(_data, _alignment);
 }

@@ -431,15 +431,15 @@ TEST(FieldSerializer, ATypeWithoutFieldsIsSerializableOnlyAsATag) {
 
 TEST(FieldSerializer, ATypeWithLifecycleHooksIsNotSerializable) {
     TypeInfo withDestruct = makeSmallInfo();
-    withDestruct.hooks.destruct = [](void* /*target*/) noexcept {};
+    withDestruct.hooks.destruct = [](void* /*target*/, const void* /*context*/) noexcept {};
     EXPECT_FALSE(isSerializable(withDestruct));
 
     TypeInfo withMove = makeSmallInfo();
-    withMove.hooks.move = [](void* /*destination*/, void* /*source*/) noexcept {};
+    withMove.hooks.move = [](void* /*destination*/, void* /*source*/, const void* /*context*/) noexcept {};
     EXPECT_FALSE(isSerializable(withMove));
 
     TypeInfo withCopy = makeSmallInfo();
-    withCopy.hooks.copy = [](void* /*destination*/, const void* /*source*/) {};
+    withCopy.hooks.copy = [](void* /*destination*/, const void* /*source*/, const void* /*context*/) {};
     EXPECT_FALSE(isSerializable(withCopy));
 }
 

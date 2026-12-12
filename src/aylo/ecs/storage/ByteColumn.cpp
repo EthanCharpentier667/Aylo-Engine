@@ -31,6 +31,7 @@ ByteColumn::ByteColumn(const TypeInfo& info, std::pmr::memory_resource* resource
     : _elementSize{info.size},
       _alignment{info.alignment},
       _hooks{info.hooks},
+      _hookContext{info.hookContext},
       _defaults{info.defaults},
       _resource{resource},
       _data{nullptr, BufferDelete{.resource = resource, .bytes = 0, .alignment = info.alignment}} {}
@@ -41,6 +42,7 @@ ByteColumn::ByteColumn(ByteColumn&& other) noexcept
     : _elementSize{other._elementSize},
       _alignment{other._alignment},
       _hooks{other._hooks},
+      _hookContext{std::move(other._hookContext)},
       _defaults{std::move(other._defaults)},
       _resource{other._resource},
       _data{std::move(other._data)},
@@ -53,6 +55,7 @@ ByteColumn& ByteColumn::operator=(ByteColumn&& other) noexcept {
         _elementSize = other._elementSize;
         _alignment = other._alignment;
         _hooks = other._hooks;
+        _hookContext = std::move(other._hookContext);
         _defaults = std::move(other._defaults);
         _resource = other._resource;
         _data = std::move(other._data);  // frees this column's old buffer
@@ -76,7 +79,7 @@ std::span<std::byte> ByteColumn::emplaceBack() {
     }
     const std::span<std::byte> destination = slot(_data.get(), _size);
     if (_hooks.construct != nullptr) {
-        _hooks.construct(destination.data());
+        _hooks.construct(destination.data(), _hooks.context);
     } else if (!_defaults.empty()) {
         std::memcpy(destination.data(), _defaults.data(), _elementSize);
     } else {
@@ -95,7 +98,7 @@ std::span<std::byte> ByteColumn::emplaceBackCopy(std::span<const std::byte> sour
     }
     const std::span<std::byte> destination = slot(_data.get(), _size);
     if (_hooks.copy != nullptr) {
-        _hooks.copy(destination.data(), source.data());
+        _hooks.copy(destination.data(), source.data(), _hooks.context);
     } else {
         std::memcpy(destination.data(), source.data(), _elementSize);
     }
@@ -112,7 +115,7 @@ std::span<std::byte> ByteColumn::emplaceBackMove(std::span<std::byte> source) {
     }
     const std::span<std::byte> destination = slot(_data.get(), _size);
     if (_hooks.move != nullptr) {
-        _hooks.move(destination.data(), source.data());
+        _hooks.move(destination.data(), source.data(), _hooks.context);
     } else {
         std::memcpy(destination.data(), source.data(), _elementSize);
     }
@@ -126,14 +129,14 @@ void ByteColumn::swapRemove(std::size_t position) noexcept {
     if (_elementSize != 0) {
         std::byte* removed = slot(_data.get(), position).data();
         if (_hooks.destruct != nullptr) {
-            _hooks.destruct(removed);
+            _hooks.destruct(removed, _hooks.context);
         }
         if (position != last) {
             std::byte* moved = slot(_data.get(), last).data();
             if (_hooks.move != nullptr) {
-                _hooks.move(removed, moved);
+                _hooks.move(removed, moved, _hooks.context);
                 if (_hooks.destruct != nullptr) {
-                    _hooks.destruct(moved);
+                    _hooks.destruct(moved, _hooks.context);
                 }
             } else {
                 std::memcpy(removed, moved, _elementSize);
@@ -162,7 +165,7 @@ void ByteColumn::reserve(std::size_t capacity) {
 void ByteColumn::clear() noexcept {
     if (_hooks.destruct != nullptr) {
         for (std::size_t position = 0; position < _size; ++position) {
-            _hooks.destruct(slot(_data.get(), position).data());
+            _hooks.destruct(slot(_data.get(), position).data(), _hooks.context);
         }
     }
     _size = 0;
@@ -189,9 +192,9 @@ void ByteColumn::growTo(std::size_t capacity) {
         } else {
             for (std::size_t position = 0; position < _size; ++position) {
                 std::byte* old = slot(_data.get(), position).data();
-                _hooks.move(slot(fresh.get(), position).data(), old);
+                _hooks.move(slot(fresh.get(), position).data(), old, _hooks.context);
                 if (_hooks.destruct != nullptr) {
-                    _hooks.destruct(old);
+                    _hooks.destruct(old, _hooks.context);
                 }
             }
         }

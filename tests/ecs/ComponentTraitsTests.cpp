@@ -164,7 +164,7 @@ TEST(TypeHooks, ConstructAppliesDefaultMemberInitializers) {
     EXPECT_EQ(hooks.copy, nullptr);
 
     Storage<aylo::test::traits::Scaled> storage{};
-    hooks.construct(storage.raw());
+    hooks.construct(storage.raw(), hooks.context);
     EXPECT_EQ(storage.get().scale, 1.0F);
 }
 
@@ -176,22 +176,22 @@ TEST(TypeHooks, ManageNonTrivialMembers) {
     ASSERT_NE(hooks.copy, nullptr);
 
     Storage<aylo::test::traits::Inventory> original{};
-    hooks.construct(original.raw());
+    hooks.construct(original.raw(), hooks.context);
     EXPECT_EQ(original.get().gold, 5);
     original.get().items = {1, 2, 3};
 
     Storage<aylo::test::traits::Inventory> copy{};
-    hooks.copy(copy.raw(), original.raw());
+    hooks.copy(copy.raw(), original.raw(), hooks.context);
     EXPECT_EQ(copy.get().items, (std::vector<std::int32_t>{1, 2, 3}));
 
     Storage<aylo::test::traits::Inventory> moved{};
-    hooks.move(moved.raw(), copy.raw());
+    hooks.move(moved.raw(), copy.raw(), hooks.context);
     EXPECT_EQ(moved.get().items, (std::vector<std::int32_t>{1, 2, 3}));
     EXPECT_EQ(original.get().items.size(), 3U);
 
-    hooks.destruct(original.raw());
-    hooks.destruct(copy.raw());
-    hooks.destruct(moved.raw());
+    hooks.destruct(original.raw(), hooks.context);
+    hooks.destruct(copy.raw(), hooks.context);
+    hooks.destruct(moved.raw(), hooks.context);
 }
 
 TEST(ComponentTraits, LayoutHashMatchesTheRunTimeHash) {

@@ -156,13 +156,13 @@ class ReceivedValue {
   public:
     explicit ReceivedValue(const ecs::TypeInfo& type) : _bytes(type.size) {
         if (type.hooks.destruct != nullptr) {
-            type.hooks.construct(_bytes.data());
+            type.hooks.construct(_bytes.data(), type.hooks.context);
             _owned = &type;
         }
     }
     ~ReceivedValue() {
         if (_owned != nullptr) {
-            _owned->hooks.destruct(_bytes.data());
+            _owned->hooks.destruct(_bytes.data(), _owned->hooks.context);
         }
     }
     ReceivedValue(const ReceivedValue& other) = delete;

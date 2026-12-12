@@ -8,6 +8,7 @@
 #pragma once
 
 #include <cstddef>
+#include <memory>
 #include <new>
 #include <optional>
 #include <span>
@@ -42,10 +43,12 @@ class AYLO_ECS_API CallBuffer {
     [[nodiscard]] std::span<std::byte> get() const noexcept { return {_data, _size}; }
 
   private:
-    std::byte* _data{nullptr};                               ///< The value, or null.
-    std::size_t _size{0};                                    ///< Its size in bytes.
-    std::align_val_t _alignment{alignof(std::max_align_t)};  ///< Its alignment, for the delete.
-    void (*_destruct)(void* target) noexcept = nullptr;      ///< Destroys the value; null when it is plain data.
+    std::byte* _data{nullptr};                                                ///< The value, or null.
+    std::size_t _size{0};                                                     ///< Its size in bytes.
+    std::align_val_t _alignment{alignof(std::max_align_t)};                   ///< Its alignment, for the delete.
+    void (*_destruct)(void* target, const void* context) noexcept = nullptr;  ///< Destroys the value; null: plain.
+    const void* _context{nullptr};                                            ///< What `_destruct` is given.
+    std::shared_ptr<const void> _hookContext;                                 ///< Keeps `_context` alive.
 };
 
 }  // namespace aylo::ecs
