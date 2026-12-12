@@ -172,7 +172,7 @@ void drawShader(EditorState& state, const MaterialResources& resources, core::as
     ImGui::Button(std::format("{}  {}", toUtf8(iconOf(AssetKind::kShader)), shown).c_str());
     if (const std::optional<std::string> dropped = droppedFile(AssetKind::kShader)) {
         resources.materials->setShader(id, resources.shaders->load(*dropped));
-        state.materialUnsaved = true;
+        state.markMaterialChanged("Change the shader");
     }
     if (entry != nullptr && !entry->error.empty()) {
         ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(240, 110, 110, 255));
@@ -192,7 +192,7 @@ void drawValues(EditorState& state, const MaterialResources& resources, core::as
         shader::MaterialValue value = currentValue(material, compiled, declared);
         if (editValue(declared.name, value)) {
             resources.materials->setValue(id, declared.name, value);
-            state.materialUnsaved = true;
+            state.markMaterialChanged(std::format("Edit '{}'", declared.name));
         }
     }
     if (!compiled.instanceValues.empty()) {
@@ -219,7 +219,7 @@ void drawValues(EditorState& state, const MaterialResources& resources, core::as
         ImGui::PopID();
         if (const std::optional<std::string> dropped = droppedFile(AssetKind::kImage)) {
             resources.materials->setTexture(id, declared.name, resources.textures->load(*dropped));
-            state.materialUnsaved = true;
+            state.markMaterialChanged(std::format("Set the texture '{}'", declared.name));
         }
     }
 }
@@ -286,7 +286,7 @@ void drawRenderState(EditorState& state, const MaterialResources& resources, cor
     changed = editRenderNumber("Depth bias slope", inherited.depthBiasSlope, edited.depthBiasSlope) || changed;
     if (changed) {
         resources.materials->setRenderState(id, edited);
-        state.materialUnsaved = true;
+        state.markMaterialChanged("Edit the render state");
     }
 }
 /// @brief The material drawn after this one on a model: a drop target for a `.material`, and a button to clear it.
@@ -310,7 +310,7 @@ void drawNextPass(EditorState& state, const MaterialResources& resources, core::
             }
             if (nextId != id) {
                 resources.materials->setNextPass(id, nextId);
-                state.materialUnsaved = true;
+                state.markMaterialChanged("Set the next pass");
             }
         } catch (const core::asset::exceptions::AssetLoadException& error) {
             state.status = error.what();
@@ -320,7 +320,7 @@ void drawNextPass(EditorState& state, const MaterialResources& resources, core::
         ImGui::SameLine();
         if (ImGui::SmallButton("Clear")) {
             resources.materials->setNextPass(id, core::asset::AssetId{});
-            state.materialUnsaved = true;
+            state.markMaterialChanged("Clear the next pass");
         }
     }
 }

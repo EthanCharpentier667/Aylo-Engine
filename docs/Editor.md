@@ -43,14 +43,14 @@ A program of its own, not a feature of a game and not a mode of the runtime. Gam
 | `editor/` | `EditorPlugin` (the two hooks, the frame, the default layout), `EditorState` (everything kept between frames) |
 | `gui/` | `GuiContext` (the ImGui context and the UI fonts), `Theme` (the Catppuccin Mocha colors, shapes and tone widgets), `GuiInput` (the window's events to ImGui and to the game), `GameViewport`, `GuiMesh` (ImGui's draw data and textures for the renderer) |
 | `play/` | `PlaySession`: Play, Pause, Step and Stop; `OnlinePlay`: the steps of Play online |
-| `scene/` | `SceneEdit`: the capsule changes (copy a tree with a node removed or moved, add, rename), commit, open, save, new files; `Isolation`: a capsule shown alone (prefab mode); `History`: undo and redo, by whole copies of the capsule |
+| `scene/` | `SceneEdit`: the capsule changes (copy a tree with a node removed or moved, add, rename), commit, open, save, new files; `Isolation`: a capsule shown alone (prefab mode); `Timeline` / `KeyedHistory`: undo and redo of any document by whole copies, and `History`, the capsules' |
 | `console/` | `ConsoleLog` (the last lines, from any thread), `OutputCapture` (the process's output into it) |
 | `fonts/` | JetBrains Mono Nerd Font, Regular (the text) and Bold (`gui::pushEmphasisFont()`: dark text on a filled button or chip, where thin strokes look faded), with its OFL license. Embedded in the program by `utils.bin2c`, so the editor needs no file at run time; the Nerd Font icons (Font Awesome in the Play controls) come with it |
 | `shell/` | `TextEditor`: a file opened in an external text editor |
 | `panels/` | The panels, `FieldEditor` (the widgets of a reflected value, the drag-and-drop of assets) and `WorldView` |
 
 `play/`, `scene/`, `console/` and `shell/` include no ImGui: the tests (`tests/plugins/EditorPlaySessionTests.cpp`,
-`EditorSceneEditTests.cpp`, `EditorHistoryTests.cpp`, `EditorIsolationTests.cpp`, `EditorConsoleTests.cpp`, `EditorPluginInfoTests.cpp`, `EditorAssetKindTests.cpp`) drive them without a window.
+`EditorSceneEditTests.cpp`, `EditorHistoryTests.cpp`, `EditorTimelineTests.cpp`, `EditorIsolationTests.cpp`, `EditorConsoleTests.cpp`, `EditorPluginInfoTests.cpp`, `EditorAssetKindTests.cpp`) drive them without a window.
 
 ## How it reaches the screen and the window
 
@@ -180,6 +180,17 @@ editor edits is the capsule, the data the file holds, and the world only shows i
   nested instances through their outermost capsule. That system and its queue are there with or without hot reload.
 - **Save.** `scene::save()` writes `format::writeCapsule()` to the file (comments are lost, see the format). With hot
   reload on, the engine reads the saved file again, which changes nothing.
+- **Undo.** `scene::Timeline<Value>` is the undo and redo of one document, by whole copies: a step is what changes
+  between two `endStep()` calls, which `panels::endEditStep()` makes once a frame when no widget is held and no gizmo
+  dragged. `KeyedHistory<Key, Value>` keeps one per document: `History` for the capsules (`copyCapsule()`),
+  `EditorState::materialHistory` and `effectHistory` for the material the Inspector shows and the particle effects.
+  Every edit names its step (`markEditedUnsaved("Move 'ship'")`, `markMaterialChanged()`, `markEffectChanged()`) and
+  stamps it from `EditorState::editClock`: Undo takes back the newest step of what is shown (the edited capsule while
+  editing, the material shown, the effect selected), and the Edit menu says which (`nextEditText()`). Each state has a
+  version and the timeline knows the saved one (`markSaved()`, noted every frame the document is not unsaved), so an
+  undo back to it clears the unsaved mark. A document whose revision (`Capsule::getVersion()`,
+  `ParticleEffectAssets::getVersion()`) changed with no edit nor undo was read again from its file: its timeline starts
+  over, saved. A capsule file deleted or renamed in the Assets panel is forgotten (`History::forget()`).
 - **Names.** A capsule's spawn gives each entity a `aylo.Name` (`ecs/entity/Name.hpp`), the name of its node, the
   file's name for the root, unless the node gives one. In a scene the name *is* the node's: renaming changes the node.
 
@@ -363,8 +374,8 @@ The window is titled `AYLO Editor - <Game>`, where `<Game>` is the game's `windo
 ## Limits
 
 - One window: no ImGui viewports outside it. A renderer without the tool calls of `IRenderer` shows no panel.
-- Undo covers the capsules only, not materials nor particle effects. The gizmos are in the Scene panel only, along the world's axes (not the parent's turned
-  ones).
+- A material has no revision: one read again by hot reload keeps its undo history. The gizmos are in the Scene panel
+  only, along the world's axes (not the parent's turned ones).
 - An entity with no component is not listed. An entity field names a node of the edited capsule only; while playing it
   is shown, not edited. Lists of a Luau component do not exist yet: the list editor serves the engine's components.
 - The multiple selection is the Hierarchy's: a click in the Scene selects one node. In Center, the nodes turn around the

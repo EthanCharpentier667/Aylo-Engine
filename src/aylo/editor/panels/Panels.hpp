@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <optional>
 #include <string>
 
 #include "aylo/contract/platform/IPlatform.hpp"
@@ -24,11 +25,16 @@ namespace aylo::editor::panels {
 /// Step / Stop buttons, what is being edited and the last message.
 AYLO_EDITOR_API void drawToolbar(EditorState& state, contract::platform::IPlatform& platform);
 
-/// @brief Undoes the last edit of the capsule being edited (Edit > Undo, Ctrl+Z). Nothing while playing.
+/// @brief Undoes the newest edit of what is shown (Edit > Undo, Ctrl+Z): of the scene or actor being edited (not
+/// while playing), of the material the Inspector shows, or of the particle effect the Particles panel shows.
 AYLO_EDITOR_API void undoEdit(EditorState& state);
 
-/// @brief Redoes the last undone edit of the capsule being edited (Edit > Redo, Ctrl+Shift+Z or Ctrl+Y).
+/// @brief Redoes the newest undone edit of what is shown (Edit > Redo, Ctrl+Shift+Z or Ctrl+Y).
 AYLO_EDITOR_API void redoEdit(EditorState& state);
+
+/// @return The Edit menu's text for the next undo (or redo, @p redo), with what it takes back: "Undo Move 'ship'";
+/// none: there is nothing to undo.
+[[nodiscard]] AYLO_EDITOR_API std::optional<std::string> nextEditText(const EditorState& state, bool redo);
 
 /// @brief Duplicates the nodes selected in the capsule being edited (Edit > Duplicate, Ctrl+D), and selects the
 /// copies. Nothing while playing, or with only the root selected.

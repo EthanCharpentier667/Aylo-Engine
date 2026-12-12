@@ -185,6 +185,42 @@ void drawNode(EditorState& state, const capsule::Capsule& capsule, std::uint32_t
     ImGui::PopID();
 }
 
+/// @return The name of node @p index of @p capsule, for a step of the history: the file's name for the root.
+std::string nodeName(const capsule::Capsule& capsule, std::uint32_t index) {
+    if (index == 0 || index >= capsule.getNodes().size()) {
+        return std::filesystem::path{capsule.getPath()}.stem().string();
+    }
+    return std::next(capsule.getNodes().begin(), index)->name;
+}
+
+/// @return "<verb> 'name'" for one of @p nodes, "<verb> N nodes" for several.
+std::string nodesLabel(const capsule::Capsule& capsule, const char* verb, const std::vector<std::uint32_t>& nodes) {
+    if (nodes.size() == 1) {
+        return std::format("{} '{}'", verb, nodeName(capsule, nodes.front()));
+    }
+    return std::format("{} {} nodes", verb, nodes.size());
+}
+
+/// @return The step of the history @p request makes in @p current.
+std::string labelOf(const capsule::Capsule& current, const TreeRequest& request) {
+    switch (request.kind) {
+        case TreeRequest::Kind::kAdd:
+            return std::format("Add a node to '{}'", nodeName(current, request.node));
+        case TreeRequest::Kind::kInstance:
+            return std::format("Place '{}'", std::filesystem::path{request.path}.stem().string());
+        case TreeRequest::Kind::kRemove:
+            return nodesLabel(current, "Delete", scene::topmostNodes(current, request.nodes));
+        case TreeRequest::Kind::kDuplicate:
+            return nodesLabel(current, "Duplicate", scene::topmostNodes(current, request.nodes));
+        case TreeRequest::Kind::kMove:
+            return std::format("Move '{}' under '{}'", nodeName(current, request.node),
+                               nodeName(current, request.target));
+        case TreeRequest::Kind::kNone:
+            break;
+    }
+    return {};
+}
+
 /// @brief Applies what the tree asked for to the scene, and selects what it made.
 void apply(EditorState& state, const capsule::Capsule& current, const TreeRequest& request) {
     const ecs::Components& components = state.world->getComponents();
@@ -223,9 +259,10 @@ void apply(EditorState& state, const capsule::Capsule& current, const TreeReques
             break;
         }
     }
+    const std::string label = labelOf(current, request);  // before the commit: current is the version it replaces
     scene::commit(*state.world, std::move(changed));
     state.selectNodes(selected);  // after the commit: the selection belongs to the new version
-    state.markEditedUnsaved();
+    state.markEditedUnsaved(label);
 }
 
 /// @return The capsule being edited, while editing; null: none, or playing.

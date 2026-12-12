@@ -11,6 +11,7 @@
 #include <array>
 #include <cstdint>
 #include <format>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -187,14 +188,16 @@ void drawFileMenuItems(EditorState& state, contract::platform::IPlatform& platfo
     }
 }
 
-/// @brief The items of the Edit menu: undo and redo the edits of the capsule being edited.
+/// @brief The items of the Edit menu: undo and redo, named after the step they take back, duplicate and delete.
 void drawEditMenuItems(EditorState& state) {
     const auto edited = state.getEdited();
     const bool editing = edited && !state.play.isPlaying();
-    if (ImGui::MenuItem("Undo", "Ctrl+Z", false, editing && state.history.canUndo(*edited))) {
+    const std::optional<std::string> undo = nextEditText(state, false);
+    if (ImGui::MenuItem(undo.value_or("Undo").c_str(), "Ctrl+Z", false, undo.has_value())) {
         undoEdit(state);
     }
-    if (ImGui::MenuItem("Redo", "Ctrl+Shift+Z", false, editing && state.history.canRedo(*edited))) {
+    const std::optional<std::string> redo = nextEditText(state, true);
+    if (ImGui::MenuItem(redo.value_or("Redo").c_str(), "Ctrl+Shift+Z", false, redo.has_value())) {
         redoEdit(state);
     }
     ImGui::Separator();

@@ -52,7 +52,7 @@ An `.actor` named there opens alone (see below).
 Drag a panel by its tab to dock it elsewhere. The editor remembers where they are, and **View**, **Reset layout** docks
 them as they were the first time. **File**, **Save scene** (Ctrl+S) saves the scene; **File**, **Quit** closes the editor.
 **Edit**, **Undo** (Ctrl+Z) and **Redo** (Ctrl+Shift+Z or Ctrl+Y) go back and forth through your changes to the scene or
-actor you are editing; **Edit**, **Duplicate** (Ctrl+D) and **Delete** act on the selected nodes. On macOS, Cmd works
+actor you are editing, the material and the particle effect; **Edit**, **Duplicate** (Ctrl+D) and **Delete** act on the selected nodes. On macOS, Cmd works
 wherever this page says Ctrl.
 
 ## The Scene panel
@@ -126,10 +126,17 @@ Ctrl+S. The file is written by the engine, as described in
 defaults is written, and the comments of a file you wrote by hand are lost.
 
 **Undo** (Ctrl+Z) takes back the last change, **Redo** (Ctrl+Shift+Z or Ctrl+Y) makes it again. A change is what you do
-in one gesture: a value dragged, a gizmo moved, a name typed, a node added, deleted or moved. Each scene and each actor
-has its own list, of the last 100 changes, kept until you close the editor or the game is rebuilt; saving does not
-clear it. While you type in a
-field, Ctrl+Z undoes the typing in that field. Changes made while playing are not in the list: Stop takes them back.
+in one gesture: a value dragged, a gizmo moved, a name typed, a node added, deleted or moved. The **Edit** menu names
+it: **Undo Move 'ship'**, **Redo Delete 3 nodes**.
+
+Each scene, each actor, each material and each particle effect has its own list of the last 100 changes, kept until you
+close the editor or the game is rebuilt; saving does not clear it. Undo takes back the newest change among what you see:
+the scene or actor you are editing, the material the Inspector shows and the effect the Particles panel shows. When
+undoing brings a file back to what you last saved, it is no longer marked as not saved. If a file changes on disk and is
+read again (hot reload), its list starts over from the new file.
+
+While you type in a field, Ctrl+Z undoes the typing in that field. Changes made to the scene while playing are not in
+the list: Stop takes them back.
 
 When you save `project.luau`, the editor builds the game again with your new settings. It opens the scene and the
 actor tabs you had, with your changes not saved yet, the nodes you selected and the Scene camera where it was. If a
@@ -352,7 +359,7 @@ file (or the script).
     have its `Startup` set it up, and restart the editor.
 
 - An entity with no component does not appear in the Hierarchy.
-- Undo covers scenes and actors only: the changes of a material and of a particle effect are not in it.
+- A material read again by hot reload keeps its undo list: an undo can bring back a value from before the reload.
 - A scene cannot be opened while playing: press Stop first.
 - The editor draws through the renderer you named. It needs one that can draw into a texture, which `vulkan` does.
 - The Scene panel and an Actor tab share one picture: when both are in front, the Actor tab keeps it.

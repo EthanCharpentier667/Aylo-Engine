@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <format>
 #include <glm/ext/vector_float2.hpp>
 #include <glm/ext/vector_float3.hpp>
 #include <glm/ext/vector_uint2.hpp>
@@ -358,6 +359,24 @@ bool moveCamera(EditorState& state, const Picture& picture, bool hovered) {
     return flying;
 }
 
+/// @return The step of the history @p drag makes: "Move 'ship'", "Rotate 3 nodes".
+std::string dragLabel(GizmoTool tool, const plugins::capsule::Capsule& capsule, const SceneDrag& drag) {
+    const char* verb = "Scale";
+    if (tool == GizmoTool::kMove) {
+        verb = "Move";
+    } else if (tool == GizmoTool::kRotate) {
+        verb = "Rotate";
+    }
+    if (!drag.followers.empty()) {
+        return std::format("{} {} nodes", verb, drag.followers.size() + 1);
+    }
+    const std::uint32_t node = drag.node.value_or(0);
+    const std::string name = node == 0 || node >= capsule.getNodes().size()
+                                 ? std::filesystem::path{capsule.getPath()}.stem().string()
+                                 : std::next(capsule.getNodes().begin(), node)->name;
+    return std::format("{} '{}'", verb, name);
+}
+
 /// @brief Ends the drag: while editing, writes the entity's Transform to its node and respawns the scene.
 void endDrag(EditorState& state) {
     const std::optional<SceneDrag> drag = std::exchange(state.sceneDrag, std::nullopt);
@@ -387,7 +406,7 @@ void endDrag(EditorState& state) {
         writeBack(follower.node, follower.entity);
     }
     scene::respawn(*state.world, capsule->getId());
-    state.markEditedUnsaved();
+    state.markEditedUnsaved(dragLabel(state.gizmoTool, *capsule, *drag));
 }
 
 /// @brief In GizmoPivot::kCenter with other nodes moving along, gives @p drag the center of their local positions to
@@ -541,7 +560,7 @@ void acceptCapsuleDrop(EditorState& state, const Picture& picture) {
     scene::commit(*state.world, std::move(changed));
     state.selectedNode = added;
     state.inspectedMaterial.clear();
-    state.markEditedUnsaved();
+    state.markEditedUnsaved(std::format("Place '{}'", std::filesystem::path{path}.stem().string()));
 }
 
 /// @brief W, E, R pick the tool and F frames the selection, while the panel has the keyboard.

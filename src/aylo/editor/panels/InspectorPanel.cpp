@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <format>
 #include <optional>
 #include <span>
@@ -241,6 +242,10 @@ void drawNode(EditorState& state, capsule::CapsuleId id, std::uint32_t index) {
     }
     const ecs::Components& components = state.world->getComponents();
     line(std::format("Node: {}", index == 0 ? std::string{edited.getPath()} : edited.getNodePath(index)));
+    // Named before a rename changes it: the step says which node it was.
+    const std::string shown =
+        index == 0 ? std::filesystem::path{edited.getPath()}.stem().string() : edited.editNode(index).name;
+    std::string label = std::format("Edit '{}'", shown);
     bool changed = index != 0 && editNameAndSide(state, edited, index);
     if (const capsule::CapsuleNode& node = edited.editNode(index); node.instance) {
         line(std::format("Instance of {}", node.instance->path));
@@ -264,11 +269,12 @@ void drawNode(EditorState& state, capsule::CapsuleId id, std::uint32_t index) {
             pickComponent(state, true, [&values](ecs::ComponentId value) { return values.has(value); })) {
         const DefaultValue added{components.getRegistry().findById(*picked)->type};
         values.set(components, *picked, added.getBytes());
+        label = std::format("Add a component to '{}'", shown);
         changed = true;
     }
     if (changed) {
         scene::respawn(*state.world, id);
-        state.markEditedUnsaved();
+        state.markEditedUnsaved(label);
     }
 }
 
