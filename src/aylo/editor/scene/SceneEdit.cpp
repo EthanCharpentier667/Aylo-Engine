@@ -15,6 +15,7 @@
 #include <fstream>
 #include <ios>
 #include <iterator>
+#include <limits>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -26,6 +27,7 @@
 
 #include "aylo/ecs/command/Commands.hpp"
 #include "aylo/ecs/component/Components.hpp"
+#include "aylo/ecs/entity/Entity.hpp"
 #include "aylo/ecs/resource/Resources.hpp"
 #include "aylo/ecs/world/World.hpp"
 #include "core/asset/AssetFiles.hpp"
@@ -35,6 +37,7 @@
 #include "plugins/capsule/Capsules.hpp"
 #include "plugins/capsule/ComponentValues.hpp"
 #include "plugins/capsule/LoadedCapsule.hpp"
+#include "plugins/capsule/NodeReference.hpp"
 #include "plugins/capsule/ReloadedCapsules.hpp"
 #include "plugins/capsule/exceptions/CapsuleException.hpp"
 #include "plugins/capsule/format/CapsuleText.hpp"
@@ -44,6 +47,9 @@ namespace aylo::editor::scene {
 
 namespace {
 namespace capsule = plugins::capsule;
+
+/// @brief The node an entity field names once its node was removed: none, an index past any capsule's last.
+constexpr std::uint32_t kMissingNode = std::numeric_limits<std::uint32_t>::max();
 
 /// @brief What a new capsule file holds: a root and nothing else.
 constexpr std::string_view kEmptyCapsule = "[capsule format=1]\n\n[node path=\".\"]\n";
@@ -105,7 +111,7 @@ std::string uniqueChildName(const capsule::Capsule& capsule, std::uint32_t paren
 }
 
 capsule::Capsule copyCapsule(const capsule::Capsule& source, const ecs::Components& components, const TreeEdit& edit) {
-    if (edit.removed == 0U) {
+    if (std::ranges::find(edit.removed, 0U) != edit.removed.end()) {
         throw capsule::exceptions::CapsuleException{"The root of a capsule cannot be removed"};
     }
     if (edit.moved && (edit.moved->first == 0 || isInSubtree(source, edit.moved->second, edit.moved->first))) {
@@ -115,7 +121,7 @@ capsule::Capsule copyCapsule(const capsule::Capsule& source, const ecs::Componen
     std::vector<std::vector<std::uint32_t>> children(count);
     for (std::size_t index = 1; index < count; ++index) {
         const auto node = static_cast<std::uint32_t>(index);
-        if (edit.removed == node || (edit.moved && edit.moved->first == node)) {
+        if (std::ranges::find(edit.removed, node) != edit.removed.end() || (edit.moved && edit.moved->first == node)) {
             continue;
         }
         children.at(nodeAt(source, index).parent).push_back(node);
@@ -125,6 +131,8 @@ capsule::Capsule copyCapsule(const capsule::Capsule& source, const ecs::Componen
     }
     capsule::Capsule result{source.getPath()};
     copyNode(result.editNode(0), nodeAt(source, 0), components);
+    std::vector<std::optional<std::uint32_t>> numbered(count);  // each source node's new index; none: removed
+    numbered.front() = 0U;
     // Depth first from the root: every parent is added before its children, as a capsule wants.
     std::vector<std::pair<std::uint32_t, std::uint32_t>> pending;  // a source node and its new parent's index
     for (const std::uint32_t child : std::views::reverse(children.front())) {
@@ -136,11 +144,88 @@ capsule::Capsule copyCapsule(const capsule::Capsule& source, const ecs::Componen
         const capsule::CapsuleNode& original = nodeAt(source, node);
         const std::uint32_t added = result.addNode(uniqueChildName(result, parent, original.name), parent);
         copyNode(result.editNode(added), original, components);
+        numbered.at(node) = added;
         for (const std::uint32_t child : std::views::reverse(children.at(node))) {
             pending.emplace_back(child, added);
         }
     }
+    // The entity fields name the nodes by index: they follow the new numbering. One naming a removed node names no
+    // node any more (an index past the last): the Inspector shows it missing, a spawn gives null, a save writes "".
+    const capsule::CapsuleId id = result.getId();
+    for (std::size_t index = 0; index < result.getNodes().size(); ++index) {
+        static_cast<void>(capsule::mapEntities(result.editNode(index).values, components, [&](const ecs::Entity held) {
+            const std::optional<std::uint32_t> node = capsule::referencedNode(held, id);
+            if (!node) {
+                return held;
+            }
+            const std::optional<std::uint32_t> renumbered = *node < numbered.size() ? numbered.at(*node) : std::nullopt;
+            return capsule::makeNodeReference(id, renumbered.value_or(kMissingNode));
+        }));
+    }
     return result;
+}
+
+std::vector<std::uint32_t> topmostNodes(const capsule::Capsule& capsule, std::span<const std::uint32_t> nodes) {
+    std::vector<std::uint32_t> topmost;
+    const std::size_t count = capsule.getNodes().size();
+    for (const std::uint32_t node : nodes) {
+        if (node == 0 || node >= count || std::ranges::find(topmost, node) != topmost.end()) {
+            continue;
+        }
+        const bool inside = std::ranges::any_of(nodes, [&](const std::uint32_t other) {
+            return other != node && other != 0 && other < count && isInSubtree(capsule, node, other);
+        });
+        if (!inside) {
+            topmost.push_back(node);
+        }
+    }
+    return topmost;
+}
+
+std::vector<std::uint32_t> duplicateNodes(capsule::Capsule& capsule, const ecs::Components& components,
+                                          std::span<const std::uint32_t> nodes) {
+    const std::vector<std::uint32_t> topmost = topmostNodes(capsule, nodes);
+    const std::size_t before = capsule.getNodes().size();
+    std::vector<std::optional<std::uint32_t>> copyOf(before);  // each node copied: its copy
+    std::vector<std::uint32_t> copies;
+    for (const std::uint32_t top : topmost) {
+        const std::uint32_t parent = nodeAt(capsule, top).parent;
+        const std::uint32_t added =
+            capsule.addNode(uniqueChildName(capsule, parent, nodeAt(capsule, top).name), parent);
+        copyNode(capsule.editNode(added), nodeAt(capsule, top), components);
+        copyOf.at(top) = added;
+        copies.push_back(added);
+        // Its subtree, depth first: a parent before its children, as a capsule wants. Only the nodes there before.
+        std::vector<std::uint32_t> pending{top};
+        while (!pending.empty()) {
+            const std::uint32_t source = pending.back();
+            pending.pop_back();
+            const std::optional<std::uint32_t> parentCopy = copyOf.at(source);
+            if (!parentCopy) {
+                continue;
+            }
+            for (const std::uint32_t child : childrenOf(capsule, source)) {
+                if (child >= before) {
+                    continue;
+                }
+                const std::uint32_t copied = capsule.addNode(nodeAt(capsule, child).name, *parentCopy);
+                copyNode(capsule.editNode(copied), nodeAt(capsule, child), components);
+                copyOf.at(child) = copied;
+                pending.push_back(child);
+            }
+        }
+    }
+    const capsule::CapsuleId id = capsule.getId();
+    for (std::size_t index = before; index < capsule.getNodes().size(); ++index) {
+        static_cast<void>(capsule::mapEntities(capsule.editNode(index).values, components, [&](const ecs::Entity held) {
+            const std::optional<std::uint32_t> node = capsule::referencedNode(held, id);
+            if (!node || *node >= before || !copyOf.at(*node)) {
+                return held;
+            }
+            return capsule::makeNodeReference(id, *copyOf.at(*node));
+        }));
+    }
+    return copies;
 }
 
 std::uint32_t addChild(capsule::Capsule& capsule, std::uint32_t parent, std::string_view name,

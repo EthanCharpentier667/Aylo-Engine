@@ -12,8 +12,10 @@
 #include <glm/ext/vector_float2.hpp>
 #include <memory>
 #include <span>
+#include <string>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include "FakeBackend.hpp"
 #include "TestImages.hpp"
@@ -26,6 +28,7 @@
 #include "aylo/ecs/time/TimePlugin.hpp"
 #include "aylo/ecs/world/World.hpp"
 #include "core/asset/AssetId.hpp"
+#include "plugins/AssetLoaders.hpp"
 #include "plugins/graphics/GraphicsPlugin.hpp"
 #include "plugins/graphics/TextureAssets.hpp"
 #include "plugins/particle/CpuSimulation.hpp"
@@ -180,6 +183,16 @@ TEST(ParticlePlugin, ComesWithTheGraphicsPlugin) {
     EXPECT_TRUE(app.world().getResources().has<ParticleSystems>());
     EXPECT_TRUE(app.world().getComponents().find("aylo.ParticleEmitter"));
     EXPECT_TRUE(app.world().getComponents().find("aylo.ParticleOneShot"));
+}
+
+TEST(ParticlePlugin, ReadsTheEffectFilesACapsuleOrAScriptNames) {
+    // The plugin reads `.particles` files, and loads one a capsule names (AssetLoaders), as it loads a model.
+    ParticleApp app;
+    EXPECT_EQ(app.effects().getLoaderExtensions(), (std::vector<std::string>{".particles"}));
+    const auto* loaders = app.world().getResources().get<aylo::plugins::AssetLoaders>();
+    ASSERT_NE(loaders, nullptr);
+    static_cast<void>(loaders->load("particles/missing.particles"));
+    EXPECT_NE(app.effects().getEntry(AssetId::fromPath("particles/missing.particles")), nullptr);
 }
 
 TEST(ParticlePlugin, DrawsACpuEmitterAtItsLayer) {

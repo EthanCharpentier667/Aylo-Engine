@@ -9,20 +9,25 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
+#include <iterator>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "aylo/ecs/app/App.hpp"
+#include "aylo/ecs/resource/Resources.hpp"
 #include "aylo/ecs/world/World.hpp"
 #include "editor/EditorSession.hpp"
 #include "editor/gui/GuiContext.hpp"
 #include "editor/gui/GuiInput.hpp"
 #include "plugins/AssetDirectory.hpp"
 #include "plugins/capsule/Capsule.hpp"
+#include "plugins/capsule/Capsules.hpp"
 
 namespace aylo::editor {
 
@@ -49,6 +54,40 @@ std::optional<plugins::capsule::CapsuleId> EditorState::getEdited() const noexce
     return prefab ? std::optional{prefab->capsule} : scene;
 }
 
+std::vector<std::uint32_t> EditorState::getSelectedNodes() const {
+    const auto edited = getEdited();
+    const auto* capsules = world->getResources().get<plugins::capsule::Capsules>();
+    const plugins::capsule::Capsule* capsule = edited && capsules != nullptr ? capsules->find(*edited) : nullptr;
+    if (capsule == nullptr || !selectedNode || *selectedNode >= capsule->getNodes().size()) {
+        return {};
+    }
+    std::vector<std::uint32_t> nodes{*selectedNode};
+    if (alsoSelected && edited == alsoSelected->capsule && alsoSelected->version == capsule->getVersion()) {
+        for (const std::uint32_t node : alsoSelected->nodes) {
+            if (node < capsule->getNodes().size() && std::ranges::find(nodes, node) == nodes.end()) {
+                nodes.push_back(node);
+            }
+        }
+    }
+    return nodes;
+}
+
+void EditorState::selectNodes(std::span<const std::uint32_t> nodes) {
+    alsoSelected.reset();
+    if (nodes.empty()) {
+        selectedNode.reset();
+        return;
+    }
+    selectedNode = nodes.front();
+    const auto edited = getEdited();
+    const auto* capsules = world->getResources().get<plugins::capsule::Capsules>();
+    const plugins::capsule::Capsule* capsule = edited && capsules != nullptr ? capsules->find(*edited) : nullptr;
+    if (edited && capsule != nullptr && nodes.size() > 1) {
+        alsoSelected = NodeSelection{
+            .capsule = *edited, .version = capsule->getVersion(), .nodes = {std::next(nodes.begin()), nodes.end()}};
+    }
+}
+
 bool EditorState::isEditedUnsaved() const noexcept {
     const auto edited = getEdited();
     return edited && std::ranges::find(unsaved, *edited) != unsaved.end();
@@ -62,12 +101,14 @@ void EditorState::markEditedUnsaved() {
 }
 
 void EditorState::markEditedRestored() {
+    keptChanged = true;
     if (const auto edited = getEdited(); edited && !isEditedUnsaved()) {
         unsaved.push_back(*edited);
     }
 }
 
 void EditorState::markEditedSaved() {
+    keptChanged = true;
     if (const auto edited = getEdited()) {
         std::erase(unsaved, *edited);
     }

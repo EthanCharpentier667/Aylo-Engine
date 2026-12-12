@@ -10,7 +10,9 @@
 #include <array>
 #include <cstdint>
 #include <exception>
+#include <filesystem>
 #include <iostream>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -24,6 +26,7 @@
 #include "aylo/contract/renderer/drawing/Texture.hpp"
 #include "aylo/contract/renderer/particle/Particle.hpp"
 #include "aylo/contract/renderer/particle/ParticleSystemDesc.hpp"
+#include "aylo/core/reload/HotReloader.hpp"
 #include "aylo/ecs/app/App.hpp"
 #include "aylo/ecs/command/Commands.hpp"
 #include "aylo/ecs/entity/Entity.hpp"
@@ -38,6 +41,8 @@
 #include "aylo/ecs/time/Time.hpp"
 #include "core/asset/AssetId.hpp"
 #include "plugins/AssetDirectory.hpp"
+#include "plugins/AssetLoaders.hpp"
+#include "plugins/HotReload.hpp"
 #include "plugins/graphics/BackendRegistry.hpp"
 #include "plugins/graphics/GraphicsPlugin.hpp"
 #include "plugins/graphics/GraphicsResources.hpp"  // IWYU pragma: keep
@@ -49,9 +54,13 @@
 #include "plugins/particle/ParticleEffectAssets.hpp"
 #include "plugins/particle/ParticleEmitter.hpp"
 #include "plugins/particle/ParticleEvents.hpp"
+#include "plugins/particle/ParticleFile.hpp"
+#include "plugins/particle/ParticleReloadable.hpp"
 #include "plugins/particle/ParticleSpawn.hpp"
 #include "plugins/particle/ParticleSystems.hpp"
+#include "plugins/shader/MaterialAssets.hpp"
 #include "plugins/shader/MaterialInstance.hpp"
+#include "plugins/shader/ShaderAssets.hpp"
 #include "plugins/shader/ShaderHandles.hpp"
 #include "plugins/shader/ShaderPlugin.hpp"
 #include "plugins/transform/Transform.hpp"
@@ -306,6 +315,17 @@ void ParticlePlugin::build(ecs::App& app) {
     resources.insertIfAbsent<ParticleSystems>();
     resources.insertIfAbsent<graphics::TextureAssets>();
     resources.insertIfAbsent<graphics::SpriteQueue>();
+    resources.insertIfAbsent<shader::ShaderAssets>();
+    resources.insertIfAbsent<shader::MaterialAssets>();
+    // The effect files: read by ParticleEffectAssets::load(), named by a capsule (AssetLoaders.hpp) or by a script.
+    resources.getMut<ParticleEffectAssets>()->addLoader(
+        std::string{kParticleExtension},
+        std::make_unique<ParticleFileLoader>(&*resources.getMut<graphics::TextureAssets>(),
+                                             &*resources.getMut<shader::ShaderAssets>(),
+                                             &*resources.getMut<shader::MaterialAssets>()));
+    addAssetLoader(resources, {kParticleExtension}, [&resources](const std::filesystem::path& path) {
+        static_cast<void>(resources.requireMut<ParticleEffectAssets>()->load(path));
+    });
     static_cast<void>(app.getWorld().getComponents().registerType<ParticleEmitter>());
     static_cast<void>(app.getWorld().getComponents().registerType<ParticleOneShot>());
     static_cast<void>(app.getWorld().getEvents().registerType<SpawnParticles>());
@@ -321,6 +341,16 @@ void ParticlePlugin::build(ecs::App& app) {
         .after(std::string{graphics::GraphicsPlugin::kCameraSystem})
         .before(std::string{graphics::GraphicsPlugin::kSpritesSystem})
         .setSide(ecs::Side::kClient);
+    // Only files on disk are followed: a pack has none to watch.
+    const std::filesystem::path directory = assetDirectoryOf(resources);
+    core::reload::HotReloader* reloader = hotReloaderOf(resources);
+    if (reloader != nullptr && !directory.empty()) {
+        // The reloader's paths are relative to the game; the assets' directory is a folder of it.
+        const std::filesystem::path assets = directory.lexically_relative(reloader->root());
+        if (!assets.empty() && *assets.begin() != "..") {
+            reloader->add(std::make_unique<ParticleReloadable>(&*resources.getMut<ParticleEffectAssets>(), assets));
+        }
+    }
 }
 
 }  // namespace aylo::plugins::particle

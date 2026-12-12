@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <format>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -45,7 +46,7 @@ void openCarrier(EditorState& state, const behaviour::BehaviourCarrier& carrier)
         openPrefab(state, carrier.capsule);
     }
     if (state.getEdited() == plugins::capsule::CapsuleId::fromPath(carrier.capsule)) {
-        state.selectedNode = carrier.node;
+        state.selectNodes(std::span{&carrier.node, 1});
     }
 }
 

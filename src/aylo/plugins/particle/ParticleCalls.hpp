@@ -33,6 +33,7 @@ inline constexpr std::string_view kAddBurstCall = "aylo.particle.addBurst";     
 inline constexpr std::string_view kAddColorKeyCall = "aylo.particle.addColorKey";  ///< Adds to its colorOverLife.
 inline constexpr std::string_view kAddCurveKeyCall = "aylo.particle.addCurveKey";  ///< Adds to its size or speed.
 inline constexpr std::string_view kAddEffectCall = "aylo.particle.addEffect";      ///< ParticleEffectAssets::add().
+inline constexpr std::string_view kLoadEffectCall = "aylo.particle.loadEffect";    ///< ParticleEffectAssets::load().
 
 /// @brief The effects a script is describing, by name: `aylo.particle.beginEffect` starts one, the `add*Key` and
 /// `addBurst` calls fill it, and `aylo.particle.addEffect` checks it and moves it to the ParticleEffectAssets. An
@@ -132,14 +133,21 @@ struct AddEffectArguments {
 };
 AYLO_ECS_CALL_DATA(AddEffectArguments, "aylo.particle.AddEffectArguments", name);
 
-/// @brief The result of `aylo.particle.addEffect`.
+/// @brief The arguments of `aylo.particle.loadEffect`.
+struct LoadEffectArguments {
+    ecs::String path;  ///< The `.particles` file, in the assets.
+};
+AYLO_ECS_CALL_DATA(LoadEffectArguments, "aylo.particle.LoadEffectArguments", path);
+
+/// @brief The result of `aylo.particle.addEffect` and `aylo.particle.loadEffect`.
 struct EffectResult {
     core::asset::AssetId effect;  ///< For a ParticleEmitter or a SpawnParticles.
 };
 AYLO_ECS_CALL_DATA(EffectResult, "aylo.particle.EffectResult", effect);
 
 /// @brief Registers the particle engine calls on @p app, for scripts: `aylo.particle.beginEffect`, `addBurst`,
-/// `addColorKey`, `addCurveKey` and `addEffect`. They throw a contract::renderer::exceptions::ParticleException
+/// `addColorKey`, `addCurveKey`, `addEffect` and `loadEffect` (a `.particles` file: its id at once; a file that
+/// cannot be read is reported and draws nothing). They throw a contract::renderer::exceptions::ParticleException
 /// naming what is wrong (an unknown name or draft, an invalid effect). Called by the ParticlePlugin.
 void addParticleCalls(ecs::App& app);
 

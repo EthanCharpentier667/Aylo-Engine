@@ -126,10 +126,32 @@ What a value must look like depends on the type of the field it fills (`ecs::Fie
 | text | `std::string` | `"any length"` | |
 | fixed array | `std::array<T, N>` | `[a, b, c]` | exactly `N` values of the element's type (`[(0, 0), (1, 0)]` for vectors) |
 | list | `std::vector<T>` | `[a, b, c]`, `[]` | any number of values, replacing the starting list |
-| entity | `ecs::Entity` | | not yet: `cannot be set in a capsule file yet` |
+| entity | `ecs::Entity` | `"Frame/Switch"`, `"."`, `""` | the path of a node of the same capsule, from the root; `""` for none. Read as a node reference (below) |
 
 A vector holds numbers only. A value of the wrong kind names what the field takes: `field 'position' of
 'aylo.Transform2D' takes a vector of 2, not 3`.
+
+### Node references
+
+A capsule holds no entity: an entity field of a node holds a **node reference** (`plugins/capsule/NodeReference.hpp`),
+an `ecs::Entity` whose index is the node's and whose generation is `kNodeReferenceTag` (the top bit) with the low 31
+bits of the capsule's id. No live entity reaches such a generation (two billion reuses of one index), so a reference is
+never taken for an entity.
+
+- **Reading.** A path may name a node that comes later in the file: the reader writes a placeholder (the reference's
+  index is a slot in a list of the paths read) and, once every node is read, turns each into the node's index, or fails
+  with `field 'f' of 'x' names no node 'A/B' of this capsule`.
+- **Spawning.** `detail::spawnTree()` creates every node's entity first, then adds the values with each reference
+  turned into its node's entity (`withMappedEntities()`, a live copy made with the type's hooks): one of this capsule's
+  nodes, or, when the capsule bits are those of the capsule an instance node instances, one of the entities that spawn
+  made. That second case is a value an instance node starts from its instanced root: the root's references name the
+  instanced capsule's nodes, and keep doing so. A node not spawned here (the other side's, a client part that cannot
+  see the server's nodes) gives the null entity.
+- **Writing.** A reference to one of the capsule's nodes is written as that node's path; anything else (a reference
+  past the last node, one of another capsule, an entity) as `""`. A field equal to where reading starts is not written,
+  as any field.
+- **Editing.** `editor::scene::copyCapsule()` renumbers the references with the nodes, and one naming a removed node
+  points past the last node: the Inspector shows it missing, a spawn gives null, a save writes `""`.
 
 ## Errors
 
@@ -157,6 +179,7 @@ actors/boss.actor:7:31: field 'value' of 'game.Health' takes a whole number from
 | `unknown component 'x'` | a name no plugin or script registered |
 | `component 'x' is set twice on this node` / `field 'f' is set twice` | |
 | `component 'x' has no field 'f'` | |
+| `field 'f' of 'x' names no node 'A/B' of this capsule` | an entity field naming a path the capsule does not have |
 | `field 'f' of 'x' takes ..., not ...` | a value of the wrong kind, a number out of range, a vector or array of the wrong size, a string over 255 bytes |
 
 At start-up a file that cannot be read stops the game. Read again by hot reload, it keeps its previous version, and the
@@ -171,7 +194,7 @@ file, change it in memory and save it.
 - A node's header gives its full `path`, its `instance` and its `side` (left out when `server`).
 - Its components come in the order they were read or added, one per line, `name = { field = value, ... }`.
 - **Only the fields that differ from the starting value** are written: from the defaults, or from the instanced root's
-  value on an instance node. `{}` when none differs. Entity fields are not written.
+  value on an instance node. `{}` when none differs. An entity field is written as the path of the node it names.
 - Floats are written in the shortest form that reads back exactly. Plain decimals (`-40`, `0.1`) are used for
   magnitudes from 1e-4 to 1e15, an exponent otherwise; `-0` is written `0`.
 - Integers are written in decimal. Booleans are `true` / `false`. Vectors are `(a, b)`, arrays and lists `[a, b]`.
@@ -188,6 +211,7 @@ something (a new attribute, a new value form) keeps the version.
 
 ## Limits
 
-- Entity fields cannot be set yet (they would name a node of the same capsule).
+- An entity field names a node of its own capsule only, not one of an instanced capsule below an instance node, nor
+  one of the capsule that instances it.
 - `Capsule::addNode()` checks a name against every node, so a level of thousands of nodes under one parent reads in
   quadratic time (about 40 ms for 5,000 nodes, see the benchmark).

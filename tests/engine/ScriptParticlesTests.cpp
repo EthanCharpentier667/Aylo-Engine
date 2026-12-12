@@ -8,7 +8,11 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <filesystem>
+#include <format>
+#include <fstream>
 #include <memory>
+#include <random>
 #include <string>
 #include <utility>
 
@@ -19,8 +23,11 @@
 #include "aylo/ecs/schedule/RunMode.hpp"
 #include "aylo/ecs/time/TimePlugin.hpp"
 #include "aylo/scripting/ScriptHost.hpp"
+#include "core/asset/AssetId.hpp"
+#include "plugins/AssetDirectory.hpp"
 #include "plugins/graphics/GraphicsPlugin.hpp"
 #include "plugins/input/InputPlugin.hpp"
+#include "plugins/particle/ParticleEffectAssets.hpp"
 #include "plugins/particle/ParticlePlugin.hpp"
 #include "plugins/particle/ParticleSystems.hpp"
 #include "plugins/shader/ShaderPlugin.hpp"
@@ -32,7 +39,11 @@ struct ClientScripts {
     aylo::ecs::App app{aylo::ecs::RunMode::kClient};
     std::unique_ptr<aylo::scripting::ScriptHost> host;
 
-    ClientScripts() {
+    /// @param assets The game's assets on disk, read by the plugins; empty: none.
+    explicit ClientScripts(const std::filesystem::path& assets = {}) {
+        if (!assets.empty()) {
+            app.insertResource(aylo::plugins::AssetDirectory{.path = assets});
+        }
         app.addPlugin(aylo::ecs::TimePlugin::manual(std::chrono::milliseconds{100}));
         app.addPlugin(aylo::plugins::transform::TransformPlugin{});
         app.addPlugin(aylo::plugins::input::InputPlugin{});
@@ -209,4 +220,25 @@ TEST(ScriptParticles, TheManualsRecipesRun) {
         client.app.runFrame();
     }
     EXPECT_EQ(client.playing(), 2U);  // the ship's trail and the laser's sparks
+}
+
+TEST(ScriptParticles, AScriptLoadsAnEffectFile) {
+    const std::filesystem::path assets =
+        std::filesystem::temp_directory_path() / std::format("aylo_particle_script_{:08x}", std::random_device{}());
+    std::filesystem::create_directories(assets / "particles");
+    std::ofstream{assets / "particles/smoke.particles"} << R"({ "rate": 12, "lifetime": 0.5 })";
+    {
+        ClientScripts client{assets};
+        ASSERT_EQ(client.run(R"(
+            local smoke = engine.assets.particle("particles/smoke.particles")
+            assert(smoke == engine.assetId("particles/smoke.particles"), "the id of its path")
+        )"),
+                  "");
+        const auto& effects =
+            client.app.getWorld().getResources().require<aylo::plugins::particle::ParticleEffectAssets>();
+        const auto* smoke = effects.get(aylo::core::asset::AssetId::fromPath("particles/smoke.particles"));
+        ASSERT_NE(smoke, nullptr);
+        EXPECT_FLOAT_EQ(smoke->desc.rate, 12.0F);
+    }
+    std::filesystem::remove_all(assets);
 }

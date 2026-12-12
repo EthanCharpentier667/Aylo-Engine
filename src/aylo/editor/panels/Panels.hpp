@@ -30,6 +30,14 @@ AYLO_EDITOR_API void undoEdit(EditorState& state);
 /// @brief Redoes the last undone edit of the capsule being edited (Edit > Redo, Ctrl+Shift+Z or Ctrl+Y).
 AYLO_EDITOR_API void redoEdit(EditorState& state);
 
+/// @brief Duplicates the nodes selected in the capsule being edited (Edit > Duplicate, Ctrl+D), and selects the
+/// copies. Nothing while playing, or with only the root selected.
+AYLO_EDITOR_API void duplicateSelection(EditorState& state);
+
+/// @brief Removes the nodes selected in the capsule being edited, with their subtrees (Edit > Delete, the Delete key
+/// in the Hierarchy), and selects the root. Nothing while playing; the root stays.
+AYLO_EDITOR_API void deleteSelection(EditorState& state);
+
 /// @brief Ends the step of the history of the capsule being edited once no widget is held and no gizmo dragged, so a
 /// slider dragged over many frames undoes in one go. Called once a frame, after the panels.
 AYLO_EDITOR_API void endEditStep(EditorState& state);
@@ -75,6 +83,9 @@ AYLO_EDITOR_API void openScene(EditorState& state, const std::string& path);
 /// `engine.assets.particle` table of the effect, to paste in the script that makes it.
 AYLO_EDITOR_API void drawParticlesPanel(EditorState& state);
 
+/// @brief Reads the effect file @p path (in the assets) if it is not known yet, and shows it in the Particles panel.
+AYLO_EDITOR_API void openEffect(EditorState& state, const std::string& path);
+
 /// @brief The Actor windows: one tab per capsule opened alone (openPrefab()), docked with the Game panel, which goes on
 /// showing the game. The tab in front is drawn from the renderer's preview and edited; the wheel zooms. None while no
 /// capsule is open alone.
@@ -90,6 +101,16 @@ AYLO_EDITOR_API void closeActor(EditorState& state, plugins::capsule::CapsuleId 
 
 /// @brief Leaves prefab mode: every Actor tab closes, and the scene is edited again.
 AYLO_EDITOR_API void closePrefab(EditorState& state);
+
+/// @brief Keeps in the session what is being edited (EditorSession::kept), for the next App's editor: the scene, the
+/// actor tabs, the selection by node paths, the Scene camera, and the unsaved capsules as text, written again only
+/// when one changed or was saved. Nothing is kept while playing: the last edit's state stays.
+AYLO_EDITOR_API void keepEditor(EditorState& state);
+
+/// @brief Opens again what the session kept: the unsaved capsules first, then the scene, the actor tabs, the actor
+/// shown, the selection and the Scene camera. A capsule, scene, actor or node that no longer exists is dropped with a
+/// line in the Console.
+AYLO_EDITOR_API void restoreEditor(EditorState& state);
 
 /// @brief The Console panel: the program's output (the scripts' `print`, the engine's and the renderer's messages),
 /// filtered by kind and by text, errors and warnings in colour.

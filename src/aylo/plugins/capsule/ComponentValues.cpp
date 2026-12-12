@@ -47,6 +47,11 @@ bool ComponentValues::isReplicated(std::size_t index) const noexcept {
     return std::next(_entries.begin(), static_cast<std::ptrdiff_t>(index))->replicated;
 }
 
+const ecs::TypeInfo& ComponentValues::getType(std::size_t index) const noexcept {
+    assert(index < _entries.size());
+    return *std::next(_entries.begin(), static_cast<std::ptrdiff_t>(index))->type;
+}
+
 bool ComponentValues::has(ecs::ComponentId id) const noexcept { return find(id) != nullptr; }
 
 std::span<const std::byte> ComponentValues::get(ecs::ComponentId id) const noexcept {
@@ -100,6 +105,7 @@ void ComponentValues::store(const ecs::ComponentInfo& info, ecs::storage::ByteCo
         return;
     }
     _entries.push_back(Entry{.id = info.type.id,
+                             .type = &info.type,
                              .presence = info.type.presence,
                              .replicated = info.type.replication != ecs::ReplicationMode::kNone,
                              .column = std::move(column)});

@@ -36,7 +36,7 @@ namespace aylo::editor::scene {
 
 /// @brief A change of the tree of a capsule that copyCapsule() applies.
 struct TreeEdit {
-    std::optional<std::uint32_t> removed;  ///< A node to leave out, with its subtree; never the root.
+    std::vector<std::uint32_t> removed;  ///< Nodes to leave out, each with its subtree; never the root.
     std::optional<std::pair<std::uint32_t, std::uint32_t>> moved;  ///< A node and its new parent: it goes last there.
 };
 
@@ -56,13 +56,29 @@ struct TreeEdit {
 [[nodiscard]] AYLO_EDITOR_API std::string uniqueChildName(const plugins::capsule::Capsule& capsule,
                                                           std::uint32_t parent, std::string_view base);
 
-/// @return A copy of @p capsule, at the same path, with @p edit applied: the nodes are numbered again, each parent
-/// before its children, and a moved node whose name its new siblings have gets another one (uniqueChildName()).
+/// @return A copy of @p source, at the same path, with @p edit applied: the nodes are numbered again, each parent
+/// before its children, and a moved node whose name its new siblings have gets another one (uniqueChildName()). The
+/// entity fields follow their nodes (plugins/capsule/NodeReference.hpp); one naming a removed node then names no node.
 /// @throws plugins::capsule::exceptions::CapsuleException When @p edit removes the root, or moves a node into its own
 /// subtree or the root anywhere.
-[[nodiscard]] AYLO_EDITOR_API plugins::capsule::Capsule copyCapsule(const plugins::capsule::Capsule& capsule,
+/// @pre A node @p edit moves is not one it removes.
+[[nodiscard]] AYLO_EDITOR_API plugins::capsule::Capsule copyCapsule(const plugins::capsule::Capsule& source,
                                                                     const ecs::Components& components,
                                                                     const TreeEdit& edit = {});
+
+/// @return @p nodes in their order without the root, the nodes repeated and those in the subtree of another of them:
+/// what is removed, duplicated or moved when they are all selected.
+[[nodiscard]] AYLO_EDITOR_API std::vector<std::uint32_t> topmostNodes(const plugins::capsule::Capsule& capsule,
+                                                                      std::span<const std::uint32_t> nodes);
+
+/// @brief Adds, next to each of the topmost @p nodes (topmostNodes()), a copy of it and its subtree: the same values,
+/// side and instance, under the same parent, last there, named like it but free among its siblings (`platform2`,
+/// uniqueChildName()). An entity field of a copy that names a node copied too names its copy; one naming any other node
+/// keeps it.
+/// @return The copies of the topmost nodes, in their order.
+AYLO_EDITOR_API std::vector<std::uint32_t> duplicateNodes(plugins::capsule::Capsule& capsule,
+                                                          const ecs::Components& components,
+                                                          std::span<const std::uint32_t> nodes);
 
 /// @brief Adds a child to @p parent, named @p name or, if a sibling has it, a free name like it (uniqueChildName()),
 /// that instances @p instance if given.

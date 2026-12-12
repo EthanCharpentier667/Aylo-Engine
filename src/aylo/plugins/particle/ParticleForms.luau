@@ -131,9 +131,17 @@ local function readKeys(spec, key, isColor)
 	return keys
 end
 
-forms.describe("engine.assets.particle", "(spec: Fields) -> AssetId")
+forms.describe("engine.assets.particle", "(spec: Fields | string) -> AssetId")
 engine.assets.particle = function(...)
 	forms.arguments(form, 1, ...)
+	if type((...)) == "string" then
+		-- An effect file: engine.assets.particle("particles/sparks.particles").
+		local path = (...)
+		if not engine.hasCall("aylo.particle.loadEffect") then
+			return engine.assetId(path)
+		end
+		return forms.call(form, "aylo.particle.loadEffect", { path = path })
+	end
 	local spec = forms.table(form, (...), {
 		"name", "texture", "source", "blend", "alignment", "stretch", "flipbook", "material",
 		"simulation", "capacity", "space", "sortByAge",

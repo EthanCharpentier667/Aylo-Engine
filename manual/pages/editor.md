@@ -52,7 +52,8 @@ An `.actor` named there opens alone (see below).
 Drag a panel by its tab to dock it elsewhere. The editor remembers where they are, and **View**, **Reset layout** docks
 them as they were the first time. **File**, **Save scene** (Ctrl+S) saves the scene; **File**, **Quit** closes the editor.
 **Edit**, **Undo** (Ctrl+Z) and **Redo** (Ctrl+Shift+Z or Ctrl+Y) go back and forth through your changes to the scene or
-actor you are editing.
+actor you are editing; **Edit**, **Duplicate** (Ctrl+D) and **Delete** act on the selected nodes. On macOS, Cmd works
+wherever this page says Ctrl.
 
 ## The Scene panel
 
@@ -74,7 +75,13 @@ The 3D view draws a grid on the ground (y = 0), red along X and blue along Z. Th
 tool: drag a handle (red X, green Y, blue Z) to move, turn or stretch it along that axis. While editing, a click
 selects the scene's node the entity came from (the Hierarchy and the Inspector follow), and the change is written to
 that node when you let go, so **File**, **Save scene** keeps it. While playing, it moves the entity itself, and Stop
-puts it back.
+puts it back. With several nodes selected in the Hierarchy, they all move, turn and scale together. The button next to
+the tools chooses around what, as in Unity:
+
+| Button | Gizmo | Rotate and scale |
+|---|---|---|
+| **Pivot** (crosshairs) | on the first node you picked | each node around its own origin |
+| **Center** (dot in a circle) | at the center of the selected nodes | the selection as one, around that center |
 
 The handles follow the world's axes and change the entity's own `Transform3D` (or `Transform2D`): for a child of a
 turned parent, the move is along the parent's axes. A 3D entity is picked by a sphere as big as its scale, a 2D one
@@ -99,8 +106,10 @@ scene looks as it will.
 | To | Do |
 |---|---|
 | Select a node | Click it in the Hierarchy |
+| Select several nodes | Ctrl+click adds a node to the selection or takes it out; Shift+click selects every row between the last node you clicked and this one |
+| Duplicate nodes | Ctrl+D, or right-click, **Duplicate**: each selected node is copied with what is below it, next to itself, named like it with a number (`Crate2`). An entity field of a copy that names a node copied with it names that node's copy |
 | Add a node | Right-click a node, **Add child** |
-| Delete a node | Right-click it, **Delete** (with what is below it) |
+| Delete nodes | Right-click, **Delete**, or the Delete key in the Hierarchy: the selected nodes go, with what is below them |
 | Move a node | Drag it onto its new parent |
 | Place a prefab | Drag an `.actor` (or any capsule file) from the Assets onto a node: it becomes an instance of it |
 | Place a prefab where you look | Drag a capsule file from the Assets onto the **Scene** view: it goes under the root of the scene, at the point under the mouse (in 3D, on the ground, `y = 0`). Only its position changes: its rotation and scale stay the capsule's |
@@ -118,8 +127,14 @@ defaults is written, and the comments of a file you wrote by hand are lost.
 
 **Undo** (Ctrl+Z) takes back the last change, **Redo** (Ctrl+Shift+Z or Ctrl+Y) makes it again. A change is what you do
 in one gesture: a value dragged, a gizmo moved, a name typed, a node added, deleted or moved. Each scene and each actor
-has its own list, of the last 100 changes, kept until you close the editor; saving does not clear it. While you type in a
+has its own list, of the last 100 changes, kept until you close the editor or the game is rebuilt; saving does not
+clear it. While you type in a
 field, Ctrl+Z undoes the typing in that field. Changes made while playing are not in the list: Stop takes them back.
+
+When you save `project.luau`, the editor builds the game again with your new settings. It opens the scene and the
+actor tabs you had, with your changes not saved yet, the nodes you selected and the Scene camera where it was. If a
+change no longer fits the game (it uses a component your scripts stopped declaring) or a selected node is gone, the
+Console says what was dropped. The undo list starts empty again.
 
 Each entity a capsule spawns is named after its node (the file's name for the root), in the component `aylo.Name`.
 The editor shows those names; your scripts can read them, and give names to the entities they spawn.
@@ -194,7 +209,9 @@ its lifecycle in (`game.Spinner.Started`, `game.Spinner.Active`) never show.
 | Fixed arrays | One line per value, `name[0]`, `name[1]`... |
 | Text of 255 bytes at most (`string`) | Edit it |
 | Assets | The path of the file, or the name of a particle effect; drop a file from the Assets to change it |
-| Entity references, lists | Read only |
+| Entity references | In a scene or an actor: the path of the node they name. Pick another node in the list, drop a node from the Hierarchy on it, or pick **(none)**. **(missing)** means the node it named was removed (saving writes it as none). While playing: read only |
+| Lists | One line per item, with **^** and **v** to move it, **x** to remove it, and **+ Add** for a new one at the end |
+| Text of any length | Edit it |
 
 ## Play
 
@@ -310,14 +327,22 @@ the standard libraries. **Up** and **Down** browse the lines you ran before.
 
 ## Particles
 
-The Particles panel lists the effects your scripts make with [`engine.assets.particle`](particles.md). Pick one to tune
+The Particles panel lists your particle effects: the [effect files](particles.md#effect-files) your game loaded and the
+effects your scripts make with [`engine.assets.particle`](particles.md). Pick one to tune
 its spawning (rate, duration, loop, bursts, shape), each particle (lifetime, speed, angle, rotation, angular velocity,
 size, color) and its forces (gravity, drag). The emitters playing it restart with your values at once, while you edit
 too, and **Preview** plays it in the middle of the Game panel.
 
-Effects live in your scripts, so the editor cannot save them. **Copy as Luau** puts the table of what the panel edits on
-your clipboard: paste its fields in the `engine.assets.particle` call of your script. The curves, the texture and the
-blending are kept as your script gives them.
+| To | Do |
+|---|---|
+| Make an effect | **New...**, then a path in your assets (`particles/smoke.particles`): the file is written and opened |
+| Open an effect file | Double-click it in the Assets panel |
+| Keep your changes | **Save** writes the effect back to its file; an effect not saved has a `*` in the list |
+| Turn a script's effect into a file | **Save as...**, then a path; the panel edits the file from then on, and your script loads it with `engine.assets.particle("<path>")` |
+| Keep a script's effect in the script | **Copy as Luau** puts the table of what the panel edits on your clipboard: paste its fields in the `engine.assets.particle` call |
+
+The panel does not edit the curves, the texture, the material nor the blending: it keeps them, and you change them in the
+file (or the script).
 
 ## Pitfalls
 

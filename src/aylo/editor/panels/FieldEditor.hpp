@@ -19,6 +19,10 @@ namespace aylo::ecs {
 class World;
 }  // namespace aylo::ecs
 
+namespace aylo::plugins::capsule {
+class Capsule;
+}  // namespace aylo::plugins::capsule
+
 namespace aylo::editor::panels {
 
 /// @brief The ImGui drag-and-drop payload of a file of the assets: its path in them, as text without a terminator.
@@ -46,17 +50,47 @@ class AYLO_EDITOR_API DefaultValue {
     std::vector<std::max_align_t> _storage;  ///< Aligned for any field type; the value lives at its start.
 };
 
+/// @brief A copy of a value, made with its type's hooks and destroyed with this: it owns what it holds (a list's
+/// elements), so the fields editor can change a list in it.
+class AYLO_EDITOR_API ValueCopy {
+  public:
+    /// @param source A live value of @p type.
+    /// @pre @p type's alignment is at most alignof(std::max_align_t).
+    ValueCopy(const ecs::TypeInfo& type, std::span<const std::byte> source);
+    ~ValueCopy();
+    ValueCopy(const ValueCopy& other) = delete;
+    ValueCopy& operator=(const ValueCopy& other) = delete;
+    ValueCopy(ValueCopy&& other) = delete;
+    ValueCopy& operator=(ValueCopy&& other) = delete;
+
+    /// @return The value's bytes, the type's size.
+    [[nodiscard]] std::span<std::byte> getBytes() noexcept;
+
+  private:
+    const ecs::TypeInfo* _type;              ///< The value's type.
+    std::vector<std::max_align_t> _storage;  ///< Aligned for any field type; the value lives at its start.
+};
+
+/// @brief Replaces the live value @p target of @p type by a copy of @p source, with the type's hooks.
+AYLO_EDITOR_API void assignValue(const ecs::TypeInfo& type, std::span<std::byte> target,
+                                 std::span<const std::byte> source);
+
 /// @return Whether @p name is a component the editor never shows, adds or removes: the hierarchy (Parent, Children,
 /// set by the tree), what a capsule's spawn sets (CapsuleInstance) and, in a scene, what the node itself gives
 /// (Name, its name) or the engine computes (GlobalTransform2D).
 [[nodiscard]] AYLO_EDITOR_API bool isHiddenComponent(std::string_view name, bool inScene) noexcept;
 
 /// @brief Shows the fields of a value with the widget of their type, and lets the user change them in place.
-/// @details @p value is a copy of the value's bytes that the caller writes back when this returns true: copied byte for
-/// byte, it shares what the value owns (a list's elements) and must not be destroyed, and only plain fields are
-/// changed. An asset field shows the path the capsules know it by, takes a file dropped from the Assets panel, and an
-/// image dropped there is loaded as a texture (TextureAssets) so it shows at once.
+/// @details @p value is a live value the caller owns (a ValueCopy) and writes back when this returns true: a list is
+/// changed in it through its field's ListAccess. An asset field shows the path the capsules know it by, takes a file
+/// dropped from the Assets panel, and an image dropped there is loaded as a texture (TextureAssets) so it shows at
+/// once. A list shows its items, each with the widget of its type, with add, remove and move up and down. An entity
+/// field of a capsule's node names another node of @p capsule: it shows the node's path, offers every node, takes a
+/// node dropped from the Hierarchy, and "(missing)" when it names a node the capsule no longer has.
+/// @param capsule The capsule whose node @p value belongs to; null for a value of the world (an entity field is then
+/// shown, not edited).
 /// @return Whether a field changed.
-AYLO_EDITOR_API bool editFields(ecs::World& world, const ecs::TypeInfo& type, std::span<std::byte> value);
+AYLO_EDITOR_API bool editFields(ecs::World& world, const ecs::TypeInfo& type, std::span<std::byte> value,
+                                const plugins::capsule::Capsule* capsule = nullptr);
 
 }  // namespace aylo::editor::panels

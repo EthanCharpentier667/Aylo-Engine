@@ -129,6 +129,49 @@ straight line; before the first and after the last it stays. Two keys at the sam
 | `sortByAge` | boolean | `false` | Draws the oldest first; always on with `"alpha"` |
 | `simulation` | string | `"auto"` | `"auto"`, `"gpu"` or `"cpu"`: where particles are computed. Leave it to `"auto"` |
 
+## Effect files
+
+An effect can also live in a file of your `assets/` folder, ending in `.particles`, instead of a script. The editor's
+[Particles panel](editor.md#particles) writes them, and you can write one by hand: it is JSON, with the same keys as the
+table of `engine.assets.particle`, except `name` (the path is the effect's name). The texture and the material are
+paths in your assets.
+
+```json
+{
+  "texture": "particles/spark.png",
+  "blend": "additive",
+  "rate": 40,
+  "lifetime": { "min": 0.4, "max": 0.8 },
+  "speed": { "min": 80, "max": 160 },
+  "shape": { "type": "circle", "radius": 8 },
+  "bursts": [ { "time": 0, "count": 16 } ],
+  "colorOverLife": [ { "t": 0, "color": [1, 0.8, 0.2, 1] }, { "t": 1, "color": [1, 0.2, 0, 0] } ],
+  "sizeOverLife": [ { "t": 0, "value": 1 }, { "t": 1, "value": 0 } ]
+}
+```
+
+In JSON a colour, a vector (`gravity`, `size` of a `rect` shape, `position` of `source`) is a list of numbers:
+`[1, 0.5, 0]`, `[0, 98]`. A range is a number or `{ "min": , "max": }`, as in Luau.
+
+Give the path to `engine.assets.particle` to get the effect's id:
+
+```luau
+local sparks = engine.assets.particle("particles/sparks.particles")
+```
+
+A [capsule file](capsule-format.md) names it by its path too, and the engine reads it when it reads the capsule:
+
+```
+[node path="Torch"]
+aylo.Transform2D = { position = (120, 80) }
+aylo.ParticleEmitter = { effect = "particles/fire.particles" }
+```
+
+With [hot reload](hot-reload.md) on, saving the file changes the effect at once: the emitters playing it start again
+with it. A file that cannot be read is reported in the output (`ParticleEffect 'particles/fire.particles': unknown key
+'name' ...`) and draws nothing; once fixed and saved, it is read again. On a server, `engine.assets.particle(path)` only
+gives the id of the path, as the table form does.
+
 ## Playing an effect
 
 ### Once, at a point
@@ -198,6 +241,15 @@ The form checks its whole table and names the part that is wrong:
 
 Building an effect twice with the same `name` keeps the first one.
 
+An effect file is checked the same way, and the reason is printed with the file's path instead of stopping the script:
+
+| Message | Cause |
+|---|---|
+| `ParticleEffect 'p': not a JSON object` | The file is not JSON, or not an object `{ ... }` |
+| `ParticleEffect 'p': unknown key 'name' (...)` | A key the file format does not know: `name` is the path |
+| `ParticleEffect 'p': 'speed' must be a number or { "min", "max" }` | A range of the wrong type |
+| `ParticleEffect 'p': 'blend' must be one of "additive", "alpha", "cutout"` | A name of no known choice |
+
 !!! warning "Only on the client"
     `aylo.ParticleEmitter`, `aylo.SpawnParticles` and `aylo.ParticlesFinished` exist only where `aylo.Particle`
     is, on the client. Declare the systems that name them with `side = "client"`, in files only the client entry requires (see
@@ -206,5 +258,6 @@ Building an effect twice with the same `name` keeps the first one.
 ## See also
 
 - [Setup forms](setup-forms.md): textures and materials an effect uses.
+- [The editor](editor.md#particles): make, tune and save effect files.
 - [Systems](systems.md): events, commands and sides.
 - [Components](components.md): the engine's components and client-only data.

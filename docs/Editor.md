@@ -136,6 +136,18 @@ and given to every `EditorPlugin` through `EditorOptions::session`; without one 
 the client cannot be built, the Engine goes back to standalone (`Engine::requestReload(mode, args)`) and `OnlinePlay`
 gives up with a message in the bar.
 
+What was being edited survives any rebuild the same way (a reload after `project.luau` is saved, Play online and back).
+At the end of each frame spent editing, `panels::keepEditor()` writes it to `EditorSession::kept`
+(`scene/KeptEditor.hpp`): the open scene, the actor tabs and the one shown, the selection as node paths
+(`keepSelection()`), the Scene camera and tool, and each unsaved capsule as the text of its file (`keepCapsule()`), since
+its values hold the old world's component ids; the text is written again only when a capsule changed or was saved
+(`EditorState::keptChanged`). Nothing is kept while playing, so the last edit's state stays. A plugin built with a kept
+state opens it on its first frame (`restoreEditor()`) instead of `editor.scene`: the unsaved capsules are read back
+first (`restoreCapsules()`, twice, so one instancing another starts from its kept values) and marked unsaved, then the
+scene, the actors and the selection (`findSelection()`). A capsule that no longer reads (a component gone from the
+scripts), a scene, an actor or a node that no longer exists is dropped with a Console line. The undo history is not
+kept: its steps hold the old world's values.
+
 ### The Server panel
 
 The editor supervises the server as a child process (`process::ChildProcess`, which pipes its output and always ends
@@ -206,7 +218,11 @@ game's camera). Its parts are plain code the tests drive without a window:
   entities, from the root the capsule spawned (its `CapsuleInstance`, not nested) down by the nodes' names; an entity
   inside an instance of another capsule gives the instance's node.
 - `scene/Gizmo`: the handles in panel pixels, `hitGizmo()`, and `dragGizmo()` / `dragGizmo2D()`, which turn a mouse move
-  along (move, scale) or across (rotate) a handle into a new Transform.
+  along (move, scale) or across (rotate) a handle into a new Transform. `followGizmo()` / `followGizmo2D()` move the
+  other selected nodes as the dragged one moved: around their own origin, or with a center (`GizmoPivot::kCenter`, the
+  Pivot / Center button of the tool row, in `EditorState::gizmoPivot`) their positions also turn and scale around it.
+  In Center, the gizmo sits at the mean of the moved nodes' `GlobalTransform` positions, and the drag turns them around
+  the mean of their local positions (`SceneDrag::center3D`, `center2D`), the dragged node included.
 
 The panel asks for the renderer's preview (`ScenePreview`) with the camera's `view3D` and the grid as the preview's own
 `lines` (3D, `world2D` false), or its `view2D` (2D). A drag changes the entity's `Transform3D`/`Transform2D` as it goes
@@ -267,15 +283,15 @@ background it would fail out of sight.
 
 | Panel | File | What it does |
 |---|---|---|
-| Toolbar | `panels/ToolbarPanel.cpp` | One padded row (`gui::beginToolbar()`): on the left File (Save scene, Ctrl+S; Quit, through `IPlatform::close()`), Edit (Undo, Ctrl+Z; Redo, Ctrl+Shift+Z or Ctrl+Y: `panels/EditHistory.cpp`) and View (panels, Reset layout), as flat buttons opening popups; in the center the mode chip and the last message; on the right the Standalone / Online choice and Play / Pause / Step / Stop. The three groups are placed by `gui::beginToolbarGroup()` |
+| Toolbar | `panels/ToolbarPanel.cpp` | One padded row (`gui::beginToolbar()`): on the left File (Save scene, Ctrl+S; Quit, through `IPlatform::close()`), Edit (Undo, Ctrl+Z; Redo, Ctrl+Shift+Z or Ctrl+Y: `panels/EditHistory.cpp`; Duplicate, Ctrl+D, and Delete of the selected nodes: `duplicateSelection()`, `deleteSelection()`) and View (panels, Reset layout), as flat buttons opening popups; in the center the mode chip and the last message; on the right the Standalone / Online choice and Play / Pause / Step / Stop. The three groups are placed by `gui::beginToolbarGroup()` |
 | Actor | `panels/ActorPanel.cpp` | One tab per capsule opened alone (`EditorState::actors`), docked with the Game panel; the one in front is drawn from the renderer's preview, centred; the wheel zooms; a tab's cross closes it |
 | Game | `panels/GamePanel.cpp` | Asks for a scene texture as big as its content, draws it as an image, tells the input bridge where it is (`GameViewport`) |
 | Scene | `panels/ScenePanel.cpp` | The world from the editor's camera (`scene::SceneCamera`, in `EditorState::sceneCamera`) through the renderer's preview, with a grid (the preview's own `lines`) in 3D; Unity's controls; click to pick (`scene::pick3D`, `pick2D`), F to frame; the W/E/R gizmo (`scene::Gizmo`) drawn over the picture with ImGui. See [The Scene panel](#the-scene-panel) |
-| Hierarchy | `panels/HierarchyPanel.cpp` | Editing: the scene's node tree; drag a node onto another to move it, drop a capsule file to place an instance, right-click to add or delete. Playing: the world's entities by their `Parent` and `Children`, named by their `Name`, or a flat list filtered by component name |
-| Inspector | `panels/InspectorPanel.cpp`, `panels/MaterialInspector.cpp` | An **Active** box on a node and on an entity adds or removes `aylo.Disabled` (hidden from the component list). **Add component** lists the Behaviours under their own heading: `behaviour::isBehaviour()` (`behaviour/BehaviourFiles.hpp`) calls a component one when the App has a hook system of its name (`<name>.onUpdate`... in its phase), since a Behaviour is a component and systems; their tags (`<name>.Started`, `<name>.Active`, `isBehaviourTag()`) are hidden, and a Behaviour's header has **Open script** (`findBehaviourFile()` finds the file of `scripts/behaviours/` that declares it). Editing: the selected node's name, side, instance and components (added with their type's default value, removed, edited). Playing: the selected entity's components, the same way, lost at Stop. A `.material` clicked in the Assets (`EditorState::inspectedMaterial`): its shader (drop a `.glsl`), the shader's uniforms by type from their defaults, its textures (drop an image), applied live through `MaterialAssets`; Save or Ctrl+S writes it (`shader::describeMaterial()`, `MaterialFile::write()`). Selecting a node or an entity leaves it |
+| Hierarchy | `panels/HierarchyPanel.cpp` | Editing: the scene's node tree; drag a node onto another to move it, drop a capsule file to place an instance, right-click to add, duplicate or delete. Ctrl+click (Cmd on macOS) adds or takes a node from the selection, Shift+click selects the rows between the last clicked node and this one (`EditorState::hierarchyOrder`, the rows as drawn); Delete or Backspace removes the selected nodes. The selection is `EditorState::selectedNode` (the one the Inspector and the gizmo show) and `alsoSelected`, the others, kept with the capsule's version: an edit of the tree drops them, and `getSelectedNodes()` gives them all, `selectNodes()` replaces them. Several nodes are removed at once (`TreeEdit::removed`), and duplicated by `scene::duplicateNodes()`: each topmost one (`topmostNodes()`, a node under another selected one goes with it) is copied with its subtree next to itself, named free among its siblings, and an entity field of a copy naming a node copied too names its copy. Playing: the world's entities by their `Parent` and `Children`, named by their `Name`, or a flat list filtered by component name |
+| Inspector | `panels/InspectorPanel.cpp`, `panels/MaterialInspector.cpp` | An **Active** box on a node and on an entity adds or removes `aylo.Disabled` (hidden from the component list). **Add component** lists the Behaviours under their own heading: `behaviour::isBehaviour()` (`behaviour/BehaviourFiles.hpp`) calls a component one when the App has a hook system of its name (`<name>.onUpdate`... in its phase), since a Behaviour is a component and systems; their tags (`<name>.Started`, `<name>.Active`, `isBehaviourTag()`) are hidden, and a Behaviour's header has **Open script** (`findBehaviourFile()` finds the file of `scripts/behaviours/` that declares it). Editing: the selected node's name, side, instance and components (added with their type's default value, removed, edited). The fields are edited on a `ValueCopy` (a copy made with the type's hooks, so a list can change in it) by `editFields()` (`panels/FieldEditor.cpp`): a list item by item (move, remove, add a zero value), a text in a box, and an entity field of a node as a node reference (`plugins/capsule/NodeReference.hpp`, [CapsuleFormat](CapsuleFormat.md#node-references)): a list of the capsule's nodes, a node dropped from the Hierarchy (`kNodePayload`), **(none)**, and **(missing)** for one naming a removed node. Playing: the selected entity's components, the same way, lost at Stop. A `.material` clicked in the Assets (`EditorState::inspectedMaterial`): its shader (drop a `.glsl`), the shader's uniforms by type from their defaults, its textures (drop an image), applied live through `MaterialAssets`; Save or Ctrl+S writes it (`shader::describeMaterial()`, `MaterialFile::write()`). Selecting a node or an entity leaves it |
 | Assets | `panels/AssetsPanel.cpp` | A file explorer of two roots, `EditorState::assetRoot`: `<game>/assets` and `<game>/scripts` (`EditorState::scripts`). In `scripts/`, `scriptKindOf()` tells an entry point (`EditorOptions::scriptEntries`, read from `scripts.main`, `server`, `client`), a Behaviour (`behaviours/`), a module and type definitions (`.d.luau`), each with its icon; a double-click opens a script in the text editor, and the menu makes a **New script** (`AssetAction::kNewScript`), a folder or a Behaviour (no capsule, material or drag there). On the left a small tree of the folders of each root; on the right the folder shown as a grid of icons (one per file type, told by `kindOf()` in `panels/AssetKind.cpp`, drawn with Nerd Font glyphs), with a breadcrumb, an up button and an icon size slider. Click selects (a `.material` goes to the Inspector), double-click enters a folder or opens a capsule, drag carries a file's path, right-click opens the menu (new scene / actor / material / folder, open, rename, delete; **New Behaviour** writes `<game>/scripts/behaviours/<Name>.luau` from `behaviour::makeTemplate()` (`behaviour/BehaviourTemplate.luau`, embedded) and opens it in the text editor) |
 | Console | `panels/ConsolePanel.cpp` | The program's output: filters by kind (info, warnings, errors) and by text, Clear, right-click to copy a line, follows new lines unless scrolled up |
-| Particles | `panels/ParticlesPanel.cpp` | The effects of `ParticleEffectAssets`: edit the spawning, each particle and the forces, preview at the middle of the view, Copy as Luau |
+| Particles | `panels/ParticlesPanel.cpp` | The effects of `ParticleEffectAssets`: edit the spawning, each particle and the forces, preview at the middle of the view, New, Save, Save as (`.particles` files), Copy as Luau |
 | Stats | `panels/StatsPanel.cpp` | `io.Framerate`, the plot of the last frame times, `getFrameStats()` |
 | Export | `panels/ExportPanel.cpp` | File > Export...: the output folder, the name, one pack or the folder (`shipping::ExportPanelState`, in the session), then `shipping::runExport()` with the session's `exporter`, and its result (the libraries kept and why, the size, the warnings, or the error). `aylo-editor` sets the exporter to `engine::exporting::exportGame()` on its game folder and the runtime next to it (the zip's `runtime/`, else its own folder); the editor library knows no engine. It runs on the frame, which waits for it |
 | Behaviours | `panels/BehavioursPanel.cpp` | Every Behaviour of the game, read once a second by `behaviour::catalogBehaviours()` (`behaviour/BehaviourCatalog.hpp`): its hooks (`hooksOf()`), **Open script** (`findBehaviourFile()`), the capsule nodes that carry it (`Capsules::list()`, a click opens the capsule on the node: a scene as the level, another capsule alone) and how many entities have it now; while playing, **Show in Hierarchy** puts its name in the Hierarchy's filter. A Behaviour runs only on the entities that carry it, so this says where the code that runs comes from |
@@ -291,8 +307,14 @@ and GlobalTransform (computed).
 
 ### Particles
 
-Effects are made by scripts (`engine.assets.particle`), so they have no file the editor could save. The Particles panel
-changes the effect in memory (`ParticleEffectAssets::replace()`, which bumps the effect's version: the emitters playing
+An effect comes from a `.particles` file ([particles design](particles/design.md#effect-files)) or from a script
+(`engine.assets.particle({...})`). **New...** asks for a path in the assets, writes a small effect there and reads it
+(`ParticleEffectAssets::reload()`); **Save** writes a file's effect back (`describeParticleEffect()`, its texture and
+material named by the paths they were loaded from, then `ParticleFile::write()`); **Save as...** writes the effect
+shown, a script's too, to another file and edits that one from then on. An edit marks the effect unsaved
+(`EditorState::unsavedEffects`, a `*` in the list) until it is saved. A double-click on a `.particles` in the Assets
+panel (`AssetKind::kParticles`) opens it there (`openEffect()`, which reads a file that failed again). The Particles
+panel changes the effect in memory (`ParticleEffectAssets::replace()`, which bumps the effect's version: the emitters playing
 it restart with the new one, `ParticleEmitter` and `EmitterState::effectVersion`), and **Copy as Luau** puts the
 `engine.assets.particle` table of what it edits on the clipboard, to paste in the script. The curves, the texture and
 the blending are kept and not edited. Preview spawns a `ParticleEmitter` at the middle of the `VisibleArea`; as the
@@ -343,12 +365,14 @@ The window is titled `AYLO Editor - <Game>`, where `<Game>` is the game's `windo
 - One window: no ImGui viewports outside it. A renderer without the tool calls of `IRenderer` shows no panel.
 - Undo covers the capsules only, not materials nor particle effects. The gizmos are in the Scene panel only, along the world's axes (not the parent's turned
   ones).
-- Entity fields are shown and not edited; neither are lists (ED-02, #192). An entity with no component is not listed.
-- No duplicate and no multiple selection: one node at a time (ED-03, #193).
-- Particle effects are edited in memory only (Copy as Luau to keep them; ED-05, #195).
-- The App is built again on `Engine::requestReload()`: the editor is too, with its ImGui context, and loses its
-  selection and the open scene (Play online and Stop bring the scene back; a hot reload does not). The child server and
-  the Console survive: they are in the `EditorSession` (ED-04, #194).
+- An entity with no component is not listed. An entity field names a node of the edited capsule only; while playing it
+  is shown, not edited. Lists of a Luau component do not exist yet: the list editor serves the engine's components.
+- The multiple selection is the Hierarchy's: a click in the Scene selects one node. In Center, the nodes turn around the
+  mean of their local positions: right for siblings, approximate for nodes under different parents.
+- The Particles panel edits the spawning, each particle and the forces; the curves, the texture, the material and the
+  blending of an effect are kept, and are changed in its file.
+- A rebuild of the App (`Engine::requestReload()`) keeps the scene, the unsaved changes and the selection, but not the
+  undo history, the panels' scroll nor the game being played.
 
 The tasks ED-01 to ED-05 lift these limits for the V1; the epic is #190.
 - Online, edits are limited to the Server panel's World tab, and Play online needs a debug run (the admin channel).

@@ -57,6 +57,7 @@ namespace aylo::editor::panels {
 namespace {
 namespace transform = plugins::transform;
 using scene::GizmoHandle;
+using scene::GizmoPivot;
 using scene::GizmoTool;
 using scene::SceneMode;
 
@@ -68,6 +69,9 @@ constexpr int kGridHalf = 20;             ///< 3D: grid lines on each side of th
 constexpr std::array<ImU32, 3> kAxisColors{IM_COL32(235, 80, 80, 255), IM_COL32(110, 210, 90, 255),
                                            IM_COL32(80, 140, 240, 255)};
 constexpr ImU32 kActiveColor = IM_COL32(250, 220, 70, 255);  ///< A handle grabbed or under the mouse.
+// Nerd Font icons (Font Awesome crosshairs U+F05B and dot-circle U+F192, UTF-8 bytes) of the Pivot / Center button.
+constexpr const char* kPivotIcon = "\xEF\x81\x9B";
+constexpr const char* kCenterIcon = "\xEF\x86\x92";
 
 /// @return @p length window units as framebuffer pixels, at least 1.
 std::uint32_t toPixels(float length, float scale) {
@@ -120,7 +124,42 @@ void select(EditorState& state, std::optional<ecs::Entity> entity) {
     if (capsule == nullptr) {
         return;
     }
-    state.selectedNode = entity ? scene::nodeOfEntity(*state.world, *capsule, *entity) : std::nullopt;
+    const std::optional<std::uint32_t> node =
+        entity ? scene::nodeOfEntity(*state.world, *capsule, *entity) : std::nullopt;
+    state.selectNodes(node ? std::span{&*node, 1} : std::span<const std::uint32_t>{});
+}
+
+/// @return The other nodes selected than the one the gizmo shows, with their entities and transforms, to move along:
+/// those with a Transform3D for a drag in 3D (@p spatial), a Transform2D in 2D.
+std::vector<SceneFollower> followersOf(EditorState& state, const Selection& selection, bool spatial) {
+    std::vector<SceneFollower> followers;
+    const plugins::capsule::Capsule* capsule = editedCapsule(state);
+    if (capsule == nullptr || state.play.isPlaying()) {
+        return followers;
+    }
+    // A node under another selected one moves with it already; under a selected node, the gizmo's moves all alone.
+    const std::vector<std::uint32_t> topmost = scene::topmostNodes(*capsule, state.getSelectedNodes());
+    if (std::ranges::find(topmost, selection.node) == topmost.end()) {
+        return followers;
+    }
+    const ecs::Components& components = state.world->getComponents();
+    for (const std::uint32_t node : topmost) {
+        const std::optional<ecs::Entity> entity = scene::entityOfNode(*state.world, *capsule, node);
+        if (node == selection.node || !entity || *entity == selection.entity) {
+            continue;
+        }
+        SceneFollower follower{.entity = *entity, .node = node};
+        const auto* local3D = components.get<transform::Transform3D>(*entity);
+        const auto* local2D = components.get<transform::Transform2D>(*entity);
+        if (spatial && local3D != nullptr) {
+            follower.start3D = *local3D;
+            followers.push_back(follower);
+        } else if (!spatial && local2D != nullptr) {
+            follower.start2D = *local2D;
+            followers.push_back(follower);
+        }
+    }
+    return followers;
 }
 
 /// @return The grid of the 3D world around the pivot, on the ground (y = 0), and the X and Z axes.
@@ -162,19 +201,60 @@ struct Picture {
     }
 };
 
-/// @return The 3D gizmo's handles at @p entity, in window units; none when it is behind the camera.
+/// @brief Where the gizmo sits, in world units: on the node it shows, or at the center of the selection.
+struct GizmoPlace {
+    std::optional<glm::vec3> at3D;  ///< In 3D; none: the node has no GlobalTransform3D.
+    std::optional<glm::vec2> at2D;  ///< In 2D; none: the node has no GlobalTransform2D.
+};
+
+/// @return Where the gizmo of @p selection sits: on its node (GizmoPivot::kPivot), or at the center of its node and of
+/// the other selected ones that move along (GizmoPivot::kCenter).
+GizmoPlace placeOf(EditorState& state, const Selection& selection, bool spatial) {
+    std::vector<ecs::Entity> moved{selection.entity};
+    if (state.gizmoPivot == GizmoPivot::kCenter) {
+        for (const SceneFollower& follower : followersOf(state, selection, spatial)) {
+            moved.push_back(follower.entity);
+        }
+    }
+    const ecs::Components& components = state.world->getComponents();
+    GizmoPlace place;
+    if (components.get<transform::GlobalTransform3D>(selection.entity) != nullptr) {
+        glm::vec3 sum{0.0F};
+        float count = 0.0F;
+        for (const ecs::Entity entity : moved) {
+            if (const auto* pose = components.get<transform::GlobalTransform3D>(entity)) {
+                sum += pose->position;
+                count += 1.0F;
+            }
+        }
+        place.at3D = sum / count;
+    }
+    if (components.get<transform::GlobalTransform2D>(selection.entity) != nullptr) {
+        glm::vec2 sum{0.0F};
+        float count = 0.0F;
+        for (const ecs::Entity entity : moved) {
+            if (const auto* pose = components.get<transform::GlobalTransform2D>(entity)) {
+                sum += pose->position;
+                count += 1.0F;
+            }
+        }
+        place.at2D = sum / count;
+    }
+    return place;
+}
+
+/// @return The 3D gizmo's handles at @p at (world units), in window units; none when it is behind the camera.
 std::optional<std::array<GizmoHandle, 3>> handles3D(const EditorState& state, const Picture& picture,
-                                                    const contract::renderer::CameraView3D& view, ecs::Entity entity) {
-    const auto* pose = state.world->getComponents().get<transform::GlobalTransform3D>(entity);
-    const std::optional<glm::vec2> origin = pose != nullptr ? view.worldToScreen(pose->position) : std::nullopt;
+                                                    const contract::renderer::CameraView3D& view, glm::vec3 at) {
+    const std::optional<glm::vec2> origin = view.worldToScreen(at);
     if (!origin) {
         return std::nullopt;
     }
-    const float length = glm::length(state.sceneCamera.position() - pose->position) * 0.15F;
+    const float length = glm::length(state.sceneCamera.position() - at) * 0.15F;
     std::array<GizmoHandle, 3> handles{};
     for (std::uint8_t axis = 0; axis < 3; ++axis) {
         const glm::vec3 end =
-            pose->position + glm::vec3{axis == 0 ? length : 0.0F, axis == 1 ? length : 0.0F, axis == 2 ? length : 0.0F};
+            at + glm::vec3{axis == 0 ? length : 0.0F, axis == 1 ? length : 0.0F, axis == 2 ? length : 0.0F};
         const std::optional<glm::vec2> tip = view.worldToScreen(end);
         if (!tip) {
             return std::nullopt;
@@ -187,18 +267,14 @@ std::optional<std::array<GizmoHandle, 3>> handles3D(const EditorState& state, co
     return handles;
 }
 
-/// @return The 2D gizmo's handles (X and Y; the third is unused) at @p entity, in window units.
-std::optional<std::array<GizmoHandle, 3>> handles2D(const EditorState& state, const Picture& picture,
-                                                    const contract::renderer::CameraView& view, ecs::Entity entity) {
-    const auto* pose = state.world->getComponents().get<transform::GlobalTransform2D>(entity);
-    if (pose == nullptr) {
-        return std::nullopt;
-    }
+/// @return The 2D gizmo's handles (X and Y; the third is unused) at @p at (world units), in window units.
+std::array<GizmoHandle, 3> handles2D(const EditorState& state, const Picture& picture,
+                                     const contract::renderer::CameraView& view, glm::vec2 at) {
     const float length = kHandlePixels / std::max(state.sceneCamera.zoom, 0.01F);
-    const ImVec2 from = picture.toWindow(view.worldToScreen(pose->position));
+    const ImVec2 from = picture.toWindow(view.worldToScreen(at));
     std::array<GizmoHandle, 3> handles{};
     for (std::uint8_t axis = 0; axis < 2; ++axis) {
-        const glm::vec2 end = pose->position + glm::vec2{axis == 0 ? length : 0.0F, axis == 1 ? length : 0.0F};
+        const glm::vec2 end = at + glm::vec2{axis == 0 ? length : 0.0F, axis == 1 ? length : 0.0F};
         const ImVec2 to = picture.toWindow(view.worldToScreen(end));
         handles.at(axis) =
             GizmoHandle{.axis = axis, .from = {from.x, from.y}, .to = {to.x, to.y}, .worldLength = length};
@@ -209,13 +285,16 @@ std::optional<std::array<GizmoHandle, 3>> handles2D(const EditorState& state, co
 /// @return The gizmo's handles at the selection, in window units, and how many there are (3 in 3D, 2 in 2D); none
 /// when it cannot be shown.
 std::optional<std::array<GizmoHandle, 3>> handlesOf(const EditorState& state, const Picture& picture,
-                                                    ecs::Entity entity, std::size_t& count) {
+                                                    const GizmoPlace& place, std::size_t& count) {
     if (picture.view3D) {
         count = 3;
-        return handles3D(state, picture, *picture.view3D, entity);
+        return place.at3D ? handles3D(state, picture, *picture.view3D, *place.at3D) : std::nullopt;
     }
     count = 2;
-    return picture.view2D ? handles2D(state, picture, *picture.view2D, entity) : std::nullopt;
+    if (!picture.view2D || !place.at2D) {
+        return std::nullopt;
+    }
+    return handles2D(state, picture, *picture.view2D, *place.at2D);
 }
 
 /// @brief Draws the gizmo's handles, the one under the mouse or dragged in another colour.
@@ -290,16 +369,72 @@ void endDrag(EditorState& state) {
         return;
     }
     ecs::Components& components = state.world->getComponents();
-    plugins::capsule::ComponentValues& values = capsule->editNode(*drag->node).values;
-    if (drag->spatial) {
-        if (const auto* moved = components.get<transform::Transform3D>(drag->entity)) {
+    const auto writeBack = [&](const std::uint32_t node, const ecs::Entity entity) {
+        if (node >= capsule->getNodes().size()) {
+            return;
+        }
+        plugins::capsule::ComponentValues& values = capsule->editNode(node).values;
+        if (drag->spatial) {
+            if (const auto* moved = components.get<transform::Transform3D>(entity)) {
+                values.set(components, *moved);
+            }
+        } else if (const auto* moved = components.get<transform::Transform2D>(entity)) {
             values.set(components, *moved);
         }
-    } else if (const auto* moved = components.get<transform::Transform2D>(drag->entity)) {
-        values.set(components, *moved);
+    };
+    writeBack(*drag->node, drag->entity);
+    for (const SceneFollower& follower : drag->followers) {
+        writeBack(follower.node, follower.entity);
     }
     scene::respawn(*state.world, capsule->getId());
     state.markEditedUnsaved();
+}
+
+/// @brief In GizmoPivot::kCenter with other nodes moving along, gives @p drag the center of their local positions to
+/// turn and scale them around.
+void setCenter(const EditorState& state, SceneDrag& drag) {
+    if (state.gizmoPivot != GizmoPivot::kCenter || drag.followers.empty()) {
+        return;
+    }
+    const auto count = static_cast<float>(drag.followers.size() + 1);
+    if (drag.spatial) {
+        glm::vec3 sum = drag.start3D.position;
+        for (const SceneFollower& follower : drag.followers) {
+            sum += follower.start3D.position;
+        }
+        drag.center3D = sum / count;
+        return;
+    }
+    glm::vec2 sum = drag.start2D.position;
+    for (const SceneFollower& follower : drag.followers) {
+        sum += follower.start2D.position;
+    }
+    drag.center2D = sum / count;
+}
+
+/// @brief Moves the node the gizmo drags to where @p mouse takes it, and the other selected nodes by as much.
+void moveDragged(EditorState& state, const SceneDrag& drag, glm::vec2 mouse) {
+    ecs::Components& components = state.world->getComponents();
+    const glm::vec2 moved = mouse - glm::vec2{drag.startX, drag.startY};
+    if (drag.spatial) {
+        const transform::Transform3D leader = scene::dragGizmo(state.gizmoTool, drag.handle, drag.start3D, moved);
+        // Around a center, the dragged node turns around it too, as the others do.
+        static_cast<void>(components.add(
+            drag.entity,
+            drag.center3D ? scene::followGizmo(drag.start3D, leader, drag.start3D, drag.center3D) : leader));
+        for (const SceneFollower& follower : drag.followers) {
+            static_cast<void>(components.add(
+                follower.entity, scene::followGizmo(drag.start3D, leader, follower.start3D, drag.center3D)));
+        }
+        return;
+    }
+    const transform::Transform2D leader = scene::dragGizmo2D(state.gizmoTool, drag.handle, drag.start2D, moved);
+    static_cast<void>(components.add(
+        drag.entity, drag.center2D ? scene::followGizmo2D(drag.start2D, leader, drag.start2D, drag.center2D) : leader));
+    for (const SceneFollower& follower : drag.followers) {
+        static_cast<void>(components.add(follower.entity,
+                                         scene::followGizmo2D(drag.start2D, leader, follower.start2D, drag.center2D)));
+    }
 }
 
 /// @brief The gizmo and the click: grabs a handle, drags it, or selects what is under the mouse.
@@ -309,7 +444,9 @@ void useGizmo(EditorState& state, const Picture& picture, bool hovered) {
     const glm::vec2 mouse{io.MousePos.x, io.MousePos.y};
     const std::optional<Selection> selection = selectionOf(state);
     std::size_t count = 0;
-    const auto handles = selection ? handlesOf(state, picture, selection->entity, count) : std::nullopt;
+    const auto handles = selection
+                             ? handlesOf(state, picture, placeOf(state, *selection, picture.view3D.has_value()), count)
+                             : std::nullopt;
     const std::span<const GizmoHandle> shown =
         handles ? std::span{handles->data(), count} : std::span<const GizmoHandle>{};
     std::optional<std::uint8_t> hot =
@@ -319,17 +456,9 @@ void useGizmo(EditorState& state, const Picture& picture, bool hovered) {
     }
     drawGizmo(list, state.gizmoTool, shown, hot);
 
-    ecs::Components& components = state.world->getComponents();
+    const ecs::Components& components = state.world->getComponents();
     if (state.sceneDrag) {
-        const SceneDrag& drag = *state.sceneDrag;
-        const glm::vec2 moved = mouse - glm::vec2{drag.startX, drag.startY};
-        if (drag.spatial) {
-            static_cast<void>(
-                components.add(drag.entity, scene::dragGizmo(state.gizmoTool, drag.handle, drag.start3D, moved)));
-        } else {
-            static_cast<void>(
-                components.add(drag.entity, scene::dragGizmo2D(state.gizmoTool, drag.handle, drag.start2D, moved)));
-        }
+        moveDragged(state, *state.sceneDrag, mouse);
         if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
             endDrag(state);
         }
@@ -344,14 +473,17 @@ void useGizmo(EditorState& state, const Picture& picture, bool hovered) {
                        .spatial = picture.view3D.has_value(),
                        .startX = mouse.x,
                        .startY = mouse.y,
-                       .node = selection->node};
+                       .node = selection->node,
+                       .followers = followersOf(state, *selection, picture.view3D.has_value())};
         const auto* local3D = components.get<transform::Transform3D>(selection->entity);
         const auto* local2D = components.get<transform::Transform2D>(selection->entity);
         if (drag.spatial && local3D != nullptr) {
             drag.start3D = *local3D;
+            setCenter(state, drag);
             state.sceneDrag = drag;
         } else if (!drag.spatial && local2D != nullptr) {
             drag.start2D = *local2D;
+            setCenter(state, drag);
             state.sceneDrag = drag;
         }
         return;
@@ -439,6 +571,22 @@ void useKeys(EditorState& state, bool flying) {
     }
 }
 
+/// @brief The Pivot / Center button, as Unity's: around what the gizmo turns and scales several selected nodes.
+void drawPivotButton(EditorState& state) {
+    const bool center = state.gizmoPivot == GizmoPivot::kCenter;
+    const std::string label = std::string{center ? kCenterIcon : kPivotIcon} + (center ? "  Center" : "  Pivot");
+    if (ImGui::Button(label.c_str())) {
+        state.gizmoPivot = center ? GizmoPivot::kPivot : GizmoPivot::kCenter;
+        state.sceneDrag.reset();
+    }
+    if (ImGui::IsItemHovered()) {
+        gui::tooltip(center ? "Center: the gizmo sits at the center of the selected nodes, which turn and scale around "
+                              "it as one (click for Pivot)"
+                            : "Pivot: the gizmo sits on the node, and each selected node turns and scales around its "
+                              "own origin (click for Center)");
+    }
+}
+
 /// @brief The row over the picture: 2D or 3D, and the tool.
 void drawToolRow(EditorState& state) {
     // From where the content starts, below the tab bar: SetCursorPos() alone counts from the window's top edge.
@@ -466,6 +614,8 @@ void drawToolRow(EditorState& state) {
     if (ImGui::RadioButton("Scale (R)", state.gizmoTool == GizmoTool::kScale)) {
         state.gizmoTool = GizmoTool::kScale;
     }
+    ImGui::SameLine(0.0F, 18.0F);
+    drawPivotButton(state);
     ImGui::SameLine(0.0F, 18.0F);
     gui::textDisabled(camera.mode == SceneMode::k3D
                           ? "right mouse + WASD/QE: fly, middle: pan, Alt + left: orbit, wheel: closer, F: frame"

@@ -31,6 +31,7 @@
 #include "plugins/GlmReflection.hpp"      // IWYU pragma: keep
 #include "plugins/capsule/Capsule.hpp"
 #include "plugins/capsule/Capsules.hpp"
+#include "plugins/capsule/NodeReference.hpp"
 #include "plugins/capsule/exceptions/CapsuleException.hpp"
 #include "plugins/capsule/format/CapsuleText.hpp"
 #include "plugins/ui/UiNode.hpp"
@@ -74,6 +75,11 @@ struct Target {
 };
 AYLO_ECS_COMPONENT(Target, "test.text.Target", entity);
 
+struct Route {
+    std::vector<ecs::Entity> stops;
+};
+AYLO_ECS_COMPONENT(Route, "test.text.Route", stops);
+
 struct Enemy {};
 AYLO_ECS_COMPONENT(Enemy, "test.text.Enemy");
 }  // namespace aylo::test::capsule_text
@@ -94,6 +100,7 @@ class CapsuleTextTest : public ::testing::Test {
         static_cast<void>(components.registerType<tt::Label>());
         static_cast<void>(components.registerType<tt::Wide>());
         static_cast<void>(components.registerType<tt::Target>());
+        static_cast<void>(components.registerType<tt::Route>());
         static_cast<void>(components.registerType<tt::Enemy>());
     }
 
@@ -252,6 +259,55 @@ test.text.Health = { value = -7 })");
     EXPECT_EQ(get<tt::Sprite>(second, 0)->texture.value, 0x123456789abcdef0U);
 }
 
+TEST_F(CapsuleTextTest, ReadsAnEntityFieldAsTheNodeItNamesEvenAfterIt) {
+    const capsule::Capsule door = read(R"([node path="."]
+test.text.Target = { entity = "Frame/Switch" }
+test.text.Route = { stops = ["Frame", ".", ""] }
+[node path="Frame"]
+test.text.Target = { entity = "" }
+[node path="Frame/Switch"])");
+    const capsule::CapsuleId id = door.getId();
+    EXPECT_EQ(capsule::referencedNode(get<tt::Target>(door, 0)->entity, id), door.findNode("Frame/Switch"));
+    const std::vector<aylo::ecs::Entity>& stops = get<tt::Route>(door, 0)->stops;
+    ASSERT_EQ(stops.size(), 3U);
+    EXPECT_EQ(capsule::referencedNode(stops[0], id), door.findNode("Frame"));
+    EXPECT_EQ(capsule::referencedNode(stops[1], id), 0U);
+    EXPECT_TRUE(stops[2].isNull());  // "" names no node
+    EXPECT_TRUE(get<tt::Target>(door, 1)->entity.isNull());
+}
+
+TEST_F(CapsuleTextTest, WritesAnEntityFieldAsThePathOfItsNode) {
+    const std::string text = R"([capsule format=1]
+
+[node path="."]
+test.text.Target = { entity = "Frame/Switch" }
+test.text.Route = { stops = ["Frame", "."] }
+
+[node path="Frame"]
+
+[node path="Frame/Switch"]
+)";
+    const capsule::Capsule door = read(text);
+    EXPECT_EQ(format::writeCapsule(door, world.getComponents(), capsules), text);
+}
+
+TEST_F(CapsuleTextTest, AnInstanceNodeKeepsTheReferencesOfTheInstancedRoot) {
+    capsules.define(read(R"([node path="."]
+test.text.Target = { entity = "Switch" }
+[node path="Switch"])",
+                         "actors/door.actor"));
+    const capsule::Capsule level = read(R"([node path="."]
+[node path="Door" instance="actors/door.actor"]
+test.text.Target = {})",
+                                        "scenes/level.scene");
+    const aylo::ecs::Entity held = get<tt::Target>(level, 1)->entity;
+    EXPECT_EQ(capsule::referencedNode(held, capsule::CapsuleId::fromPath("actors/door.actor")), 1U);
+    EXPECT_FALSE(capsule::referencedNode(held, level.getId()));
+    // The same as the instanced root's: not written.
+    EXPECT_NE(format::writeCapsule(level, world.getComponents(), capsules).find("test.text.Target = {}"),
+              std::string::npos);
+}
+
 TEST_F(CapsuleTextTest, RefusesWhatItCannotRead) {
     const std::vector<std::pair<std::string_view, std::string_view>> cases{
         {R"([node path="."]
@@ -278,7 +334,9 @@ test.text.Pose = { position = (1) })",
         {"[node path=\".\" side=client]",
          "actors/test.actor:1:21: the root is spawned on every side: it takes no 'side'"},
         {"[node path=\".\"]\ntest.text.Target = { entity = 1 }",
-         "actors/test.actor:2:31: field 'entity' of 'test.text.Target' cannot be set in a capsule file yet"},
+         "actors/test.actor:2:31: field 'entity' of 'test.text.Target' takes a string, not a number"},
+        {"[node path=\".\"]\ntest.text.Target = { entity = \"Door\" }",
+         "actors/test.actor:2:31: field 'entity' of 'test.text.Target' names no node 'Door' of this capsule"},
         {"[capsule format=2]", "actors/test.actor:1:17: format 2 is not known: this engine reads format 1"},
         {"[node path=\".\"]\ntest.text.Health = {}\ntest.text.Health = {}",
          "actors/test.actor:3:1: component 'test.text.Health' is set twice on this node"},

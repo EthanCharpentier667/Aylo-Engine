@@ -40,7 +40,8 @@ class Capsules;
 /// @endcode
 /// The root (`path="."`) comes first, a parent before its children; a node's path names its parent. Values: numbers
 /// (`0x` for an asset id with no path), `true` / `false`, `"text"` (strings, text, asset paths), `(x, y)` vectors, and
-/// `[a, b]` for arrays and lists. `#` starts a comment. Entity fields cannot be set yet.
+/// `[a, b]` for arrays and lists. `#` starts a comment. An entity field holds the path of a node of the same capsule
+/// (`"Turret/Gun"`), `""` for none (NodeReference.hpp).
 namespace aylo::plugins::capsule::format {
 /// @brief The extensions of capsule files: the same format, the name only tells a developer what it is for.
 inline constexpr std::array<std::string_view, 3> kExtensions{".capsule", ".scene", ".actor"};
@@ -71,8 +72,8 @@ using InstanceLoader = std::function<void(std::string_view path)>;
 /// @brief Writes a capsule as the text of its file: each node, and each of its components with the fields that differ
 /// from where reading starts (the defaults, or an instanced root's value), so reading the text back gives the same
 /// capsule.
-/// @details An asset id is written as the path it was read from (Capsules::findAssetPath()), or as its id. Entity
-/// fields are not written.
+/// @details An asset id is written as the path it was read from (Capsules::findAssetPath()), or as its id. An entity
+/// field is written as the path of the node it names, `""` for none.
 [[nodiscard]] AYLO_PLUGIN_CAPSULE_API std::string writeCapsule(const Capsule& capsule,
                                                                const ecs::Components& components,
                                                                const Capsules& capsules);
