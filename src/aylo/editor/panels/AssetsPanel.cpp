@@ -99,6 +99,8 @@ void request(EditorState& state, AssetRoot root, AssetAction action, std::string
 /// @brief Stops editing the capsule @p id, renamed or deleted: its prefab mode ends, or its scene closes.
 void forget(EditorState& state, capsule::CapsuleId id) {
     closeActor(state, id);
+    state.history.forget(id);  // a file of that name made later starts with no history
+    std::erase(state.unsaved, id);
     if (state.scene == id) {
         state.scene.reset();
         state.selectedNode.reset();

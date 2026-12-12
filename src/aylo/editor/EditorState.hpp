@@ -17,6 +17,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "aylo/contract/platform/IPlatform.hpp"
@@ -34,9 +35,12 @@
 #include "editor/scene/History.hpp"
 #include "editor/scene/Isolation.hpp"
 #include "editor/scene/SceneCamera.hpp"
+#include "editor/scene/Timeline.hpp"
 #include "editor/server/ServerPanelState.hpp"
 #include "editor/server/ServerSupervisor.hpp"
 #include "plugins/capsule/Capsule.hpp"
+#include "plugins/particle/ParticleEffect.hpp"
+#include "plugins/shader/Material.hpp"
 #include "plugins/transform/Transform.hpp"
 
 namespace aylo::ecs {
@@ -150,7 +154,12 @@ struct AYLO_EDITOR_API EditorState {
     std::vector<std::uint32_t> hierarchyOrder;              ///< The nodes the Hierarchy drew last, top to bottom.
     std::vector<plugins::capsule::CapsuleId> unsaved;       ///< The capsules changed since they were saved or opened.
     scene::History history;                                 ///< The undo and redo of the capsules edited.
-    ecs::Entity selected;                                   ///< The entity the Inspector shows while playing.
+    scene::KeyedHistory<core::asset::AssetId, plugins::shader::Material>
+        materialHistory;  ///< The undo and redo of the materials edited in the Inspector.
+    scene::KeyedHistory<core::asset::AssetId, plugins::particle::ParticleEffect>
+        effectHistory;           ///< The undo and redo of the particle effects edited.
+    std::uint64_t editClock{0};  ///< Stamps the steps of all three: Undo takes back the newest of what is shown.
+    ecs::Entity selected;        ///< The entity the Inspector shows while playing.
 
     AssetAction assetAction{AssetAction::kNone};    ///< What the Assets panel's popup asks for.
     std::string assetTarget;                        ///< The folder or file of assetAction, in assetActionRoot.
@@ -235,8 +244,15 @@ struct AYLO_EDITOR_API EditorState {
     /// @return Whether the edited capsule changed since it was saved.
     [[nodiscard]] bool isEditedUnsaved() const noexcept;
 
-    /// @brief Notes that the edited capsule changed: it is not saved, and the change can be undone (History).
-    void markEditedUnsaved();
+    /// @brief Notes that the edited capsule changed: it is not saved, and the change can be undone (History), as a step
+    /// named @p label ("Move 'ship'") if it starts one.
+    void markEditedUnsaved(std::string_view label = {});
+
+    /// @brief Notes that the material the Inspector shows changed: it is not saved, and the change can be undone.
+    void markMaterialChanged(std::string_view label);
+
+    /// @brief Notes that the particle effect @p id changed: it is not saved, and the change can be undone.
+    void markEffectChanged(core::asset::AssetId id, std::string_view label);
 
     /// @brief Notes that the edited capsule changed through the history itself (an undo, a redo): it is not saved.
     void markEditedRestored();

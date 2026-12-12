@@ -308,9 +308,7 @@ void drawEffect(EditorState& state, particle::ParticleEffectAssets& effects, cor
     if (editDesc(edited.desc)) {
         try {
             effects.replace(id, std::move(edited));
-            if (std::ranges::find(state.unsavedEffects, id) == state.unsavedEffects.end()) {
-                state.unsavedEffects.push_back(id);
-            }
+            state.markEffectChanged(id, std::format("Edit the effect '{}'", nameOf(effects, id)));
         } catch (const std::exception& error) {
             state.status = error.what();
         }

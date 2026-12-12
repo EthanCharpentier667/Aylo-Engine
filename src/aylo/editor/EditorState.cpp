@@ -16,12 +16,14 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "aylo/ecs/app/App.hpp"
 #include "aylo/ecs/resource/Resources.hpp"
 #include "aylo/ecs/world/World.hpp"
+#include "core/asset/AssetId.hpp"
 #include "editor/EditorSession.hpp"
 #include "editor/gui/GuiContext.hpp"
 #include "editor/gui/GuiInput.hpp"
@@ -93,11 +95,23 @@ bool EditorState::isEditedUnsaved() const noexcept {
     return edited && std::ranges::find(unsaved, *edited) != unsaved.end();
 }
 
-void EditorState::markEditedUnsaved() {
+void EditorState::markEditedUnsaved(const std::string_view label) {
     if (const auto edited = getEdited()) {
-        history.changed(*edited);
+        history.changed(*edited, label, ++editClock);
     }
     markEditedRestored();
+}
+
+void EditorState::markMaterialChanged(const std::string_view label) {
+    materialHistory.changed(core::asset::AssetId::fromPath(inspectedMaterial), label, ++editClock);
+    materialUnsaved = true;
+}
+
+void EditorState::markEffectChanged(const core::asset::AssetId id, const std::string_view label) {
+    effectHistory.changed(id, label, ++editClock);
+    if (std::ranges::find(unsavedEffects, id) == unsavedEffects.end()) {
+        unsavedEffects.push_back(id);
+    }
 }
 
 void EditorState::markEditedRestored() {
@@ -111,6 +125,7 @@ void EditorState::markEditedSaved() {
     keptChanged = true;
     if (const auto edited = getEdited()) {
         std::erase(unsaved, *edited);
+        history.markSaved(*edited);
     }
 }
 
