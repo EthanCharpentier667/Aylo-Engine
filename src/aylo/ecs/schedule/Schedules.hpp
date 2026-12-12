@@ -95,6 +95,10 @@ class AYLO_ECS_API Schedules {
     /// a system of another phase.
     void replaceSystems(Phase phase, std::vector<Schedule::SystemSpec> systems, std::span<const std::string> removed);
 
+    /// @brief Declares @p group in every phase (Schedule::declareGroup()). Adding or replacing a system that has a
+    /// group does it.
+    void declareGroup(const std::string& group);
+
     /// @brief Builds every schedule (Schedule::build()).
     /// @throws exceptions::ScheduleException When a schedule cannot be built.
     void build();
@@ -123,6 +127,9 @@ class AYLO_ECS_API Schedules {
     void runFrame();
 
   private:
+    /// @brief Tells every phase but @p phase that it has a system named @p name (Schedule::declareElsewhere()).
+    void declareElsewhere(Phase phase, const std::string& name);
+
     /// @return The schedule of a phase.
     [[nodiscard]] Schedule& at(Phase phase) noexcept;
 

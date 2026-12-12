@@ -66,6 +66,10 @@ Schedule::SystemConfig Schedules::addSystem(Phase phase, System system) {
                             toString(schedule.getPhase()), toString(phase))};
         }
     }
+    if (!system.getGroup().empty()) {
+        declareGroup(system.getGroup());
+    }
+    declareElsewhere(phase, std::string{system.getName()});
     return at(phase).addSystem(std::move(system));
 }
 
@@ -81,7 +85,27 @@ void Schedules::replaceSystems(Phase phase, std::vector<Schedule::SystemSpec> sy
             }
         }
     }
+    for (const Schedule::SystemSpec& spec : systems) {
+        if (!spec.system.getGroup().empty()) {
+            declareGroup(spec.system.getGroup());
+        }
+        declareElsewhere(phase, std::string{spec.system.getName()});
+    }
     at(phase).replaceSystems(std::move(systems), removed);
+}
+
+void Schedules::declareElsewhere(Phase phase, const std::string& name) {
+    for (Schedule& schedule : _schedules) {
+        if (schedule.getPhase() != phase) {
+            schedule.declareElsewhere(name);
+        }
+    }
+}
+
+void Schedules::declareGroup(const std::string& group) {
+    for (Schedule& schedule : _schedules) {
+        schedule.declareGroup(group);
+    }
 }
 
 void Schedules::build() {

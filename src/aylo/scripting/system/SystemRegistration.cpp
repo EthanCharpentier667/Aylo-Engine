@@ -387,6 +387,7 @@ Result<BuiltSystem> makeSystem(ecs::App& app, SystemDeclaration declaration, std
         }
         system.setRunsWhilePaused(declaration.whilePaused);
         system.setPredicted(declaration.predicted);
+        system.setGroup(std::move(declaration.group));
         return BuiltSystem{
             .phase = declaration.phase,
             .side = declaration.side,

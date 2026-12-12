@@ -641,3 +641,97 @@ TEST(ScriptBehaviour, RefusesAWhilePausedThatIsNotABoolean) {
                   .find("'whilePaused' must be true or false"),
               std::string::npos);
 }
+
+namespace {
+/// @brief Two Behaviours writing the same position in onUpdate: `first` sets it, `second` scales it. `order` is
+/// the ordering option of game.Scale.
+std::string scaleBehaviour(const std::string& order) {
+    return R"(
+        local Scale = engine.behaviour("game.Scale", { fields = {}, )" +
+           order + R"( })
+        function Scale:onStart() end -- PreUpdate, where game.Set has no hook: naming it orders nothing there
+        function Scale:onUpdate()
+            local position = self:getComponent("game.Position")
+            position.x *= 10
+        end
+    )";
+}
+
+/// @brief game.Set, declared after game.Scale names it, in a file of its own.
+constexpr std::string_view kSetBehaviour = R"(
+    local Set = engine.behaviour("game.Set", { fields = {} })
+    function Set:onUpdate()
+        self:getComponent("game.Position").x = 1
+    end
+    engine.ecs.system("game.SpawnScaled", {
+        phase = "Startup",
+        run = function(ctx)
+            ctx.commands:spawn({ ["game.Set"] = {}, ["game.Scale"] = {}, ["game.Position"] = {} })
+        end,
+    })
+)";
+
+/// @return Where @p system runs in the Update phase.
+std::ptrdiff_t positionIn(const aylo::ecs::App& app, std::string_view system) {
+    const std::vector<std::string_view> order = app.getSchedules().getOrder(aylo::ecs::Phase::kUpdate);
+    return std::ranges::find(order, system) - order.begin();
+}
+}  // namespace
+
+TEST(ScriptBehaviour, RunsItsHooksAfterTheBehavioursItNames) {
+    Fixture fixture;
+    ASSERT_EQ(fixture.run("scale.luau", scaleBehaviour(R"(after = { "game.Set" })")), "");
+    ASSERT_EQ(fixture.run("set.luau", std::string{kSetBehaviour}), "");
+    ::testing::internal::CaptureStderr();
+    fixture.app.runFrame();
+    fixture.app.runFrame();
+    const std::string warnings = ::testing::internal::GetCapturedStderr();
+
+    EXPECT_EQ(warnings.find("touch the same data"), std::string::npos) << warnings;
+    EXPECT_LT(positionIn(fixture.app, "game.Set.onUpdate"), positionIn(fixture.app, "game.Scale.onUpdate"));
+    for (const aylo::ecs::Entity entity : fixture.having("game.Scale")) {
+        EXPECT_FLOAT_EQ(fixture.read(entity, "game.Position", "x"), 10.F);
+    }
+}
+
+TEST(ScriptBehaviour, RunsItsHooksBeforeASystemItNames) {
+    Fixture fixture;
+    ASSERT_EQ(fixture.run("scale.luau", scaleBehaviour(R"(before = { "game.Set.onUpdate" })")), "");
+    ASSERT_EQ(fixture.run("set.luau", std::string{kSetBehaviour}), "");
+    fixture.app.runFrame();
+
+    EXPECT_LT(positionIn(fixture.app, "game.Scale.onUpdate"), positionIn(fixture.app, "game.Set.onUpdate"));
+    for (const aylo::ecs::Entity entity : fixture.having("game.Scale")) {
+        EXPECT_FLOAT_EQ(fixture.read(entity, "game.Position", "x"), 1.F);
+    }
+}
+
+TEST(ScriptBehaviour, AReloadChangesWhereItsHooksRun) {
+    Fixture fixture;
+    ASSERT_EQ(fixture.run("scale.luau", scaleBehaviour(R"(after = { "game.Set" })")), "");
+    ASSERT_EQ(fixture.run("set.luau", std::string{kSetBehaviour}), "");
+    fixture.app.runFrame();
+    ASSERT_LT(positionIn(fixture.app, "game.Set.onUpdate"), positionIn(fixture.app, "game.Scale.onUpdate"));
+
+    const auto outcome = fixture.host->reloadScript("scale.luau", scaleBehaviour(R"(before = { "game.Set" })"));
+    ASSERT_EQ(outcome.status, aylo::core::reload::ReloadOutcome::Status::kApplied) << outcome.message;
+    fixture.app.runFrame();
+    EXPECT_LT(positionIn(fixture.app, "game.Scale.onUpdate"), positionIn(fixture.app, "game.Set.onUpdate"));
+}
+
+TEST(ScriptBehaviour, RefusesABadOrder) {
+    Fixture fixture;
+    const auto failure = [&fixture](const std::string& source) { return fixture.run("bad.luau", source); };
+    EXPECT_NE(failure(R"(engine.behaviour("game.A", { fields = {}, after = "game.B" }))")
+                  .find("engine.behaviour 'game.A': 'after' must be a list of names of systems or Behaviours"),
+              std::string::npos);
+    EXPECT_NE(failure(R"(engine.behaviour("game.C", { fields = {}, before = { 42 } }))")
+                  .find("engine.behaviour 'game.C': 'before' must be a list"),
+              std::string::npos);
+    EXPECT_NE(failure(R"(engine.behaviour("game.D", { fields = {}, after = { "game.D" } }))")
+                  .find("engine.behaviour 'game.D': 'after' names the Behaviour itself"),
+              std::string::npos);
+    EXPECT_NE(failure(R"(engine.ecs.system("game.E", { phase = "Update", group = 3, run = function() end }))")
+                  .find("'group' must be a name"),
+              std::string::npos);
+}

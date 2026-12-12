@@ -176,12 +176,21 @@ When a schedule is built (by `build()`, or before it runs after a change), the `
 constraints of its systems become a graph (`detail::DependencyGraph`) that is sorted topologically. **Systems with no order between them run by name**, so the order depends only on names and
 constraints, never on the order plugins added the systems.
 
+**Groups.** `System::setGroup()` puts a system in a named group: a `before` / `after` that names no system of the
+phase but a group orders against every system of the group in the phase (`Schedule::resolve()` gives a list). A name is
+a system's first. `Schedules` declares, in every phase, the group of each system it adds or replaces
+(`Schedule::declareGroup()`) and the system's name (`declareElsewhere()`): a declared group with no system in a phase
+orders nothing there instead of failing, and a system **in a group** that names a system of another phase is not
+ordered by it (a group spans phases, a Behaviour's hooks, and its orders apply where they can); a system in no group
+naming one still fails. A system naming its own group is ordered against the others of the group, never against
+itself. The scripting bridge puts each Behaviour's hooks in the group of its name (`19-luau-bridge.md`).
+
 Adding a system whose name is already used, in any phase, throws a `ScheduleException` naming it and both
 phases; the system is not added. Building throws one naming the systems involved for:
 
 | Problem | Message names |
 |---|---|
-| `before` / `after` naming a system that is not in the same phase (unknown, or in another phase) | the system, the target and the phase: only systems of one phase can be ordered |
+| `before` / `after` naming neither a system of the same phase nor a declared group (unknown, or in another phase for a system in no group) | the system, the target and the phase: only systems of one phase can be ordered |
 | A **cycle** of constraints | the systems of the cycle, `'a' -> 'b' -> 'c' -> 'a'` |
 | Two systems with **conflicting access** and **no order** (direct or through other systems) | every such pair, in name order, and the component, resource or event they share |
 

@@ -108,5 +108,6 @@ type SystemSpec = {
 	onEnter: { string }?,
 	onExit: { string }?,
 	whilePaused: boolean?,
+	group: string?,
 	predict: boolean?,
 }

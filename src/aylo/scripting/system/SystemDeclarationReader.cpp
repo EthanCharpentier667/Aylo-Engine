@@ -287,6 +287,7 @@ struct Options {
     std::optional<StateTrigger> trigger;
     std::optional<bool> whilePaused;
     bool predicted{false};
+    std::string group;
 };
 
 /// @return The machine and value of a state option, `{ "game.Phase", "Playing" }`, or an error naming @p option.
@@ -378,6 +379,29 @@ struct Options {
     return {};
 }
 
+/// @brief Reads `whilePaused`, `group` or `predict` into `options`.
+[[nodiscard]] Result<void> readRunOption(const std::string_view system, const std::string_view option,
+                                         const luau::Value& value, Options& options) {
+    if (option == "group") {
+        const auto* group = value.tryAs<std::string>();
+        if (group == nullptr || group->empty()) {
+            return invalid(system, "'group' must be a name, such as \"game.Looks\"");
+        }
+        options.group = *group;
+        return {};
+    }
+    const auto* flag = value.tryAs<bool>();
+    if (flag == nullptr) {
+        return invalid(system, std::format("'{}' must be true or false", option));
+    }
+    if (option == "whilePaused") {
+        options.whilePaused = *flag;
+    } else {
+        options.predicted = *flag;
+    }
+    return {};
+}
+
 /// @brief Reads one option of the declaration table into `options`.
 [[nodiscard]] Result<void> readOption(const std::string_view system, const std::string& option,
                                       const luau::Value& value, Options& options) {
@@ -409,18 +433,8 @@ struct Options {
         *list = std::move(*names);
     } else if (const auto trigger = triggerOf(option)) {
         return readTrigger(system, option, *trigger, value, options);
-    } else if (option == "whilePaused") {
-        const auto* runs = value.tryAs<bool>();
-        if (runs == nullptr) {
-            return invalid(system, "'whilePaused' must be true or false");
-        }
-        options.whilePaused = *runs;
-    } else if (option == "predict") {
-        const auto* predicted = value.tryAs<bool>();
-        if (predicted == nullptr) {
-            return invalid(system, "'predict' must be true or false");
-        }
-        options.predicted = *predicted;
+    } else if (option == "whilePaused" || option == "group" || option == "predict") {
+        return readRunOption(system, option, value, options);
     } else if (option == "run") {
         const auto* function = value.tryAs<luau::FunctionRef>();
         if (function == nullptr) {
@@ -433,7 +447,7 @@ struct Options {
             std::format(
                 "unknown option '{}' (expected 'phase', 'side', 'query', 'resources', "
                 "'components', 'events', 'calls', 'after', 'before', 'inState', 'onEnter', 'onExit', 'whilePaused', "
-                "'predict' or 'run')",
+                "'group', 'predict' or 'run')",
                 option));
     }
     return {};
@@ -508,6 +522,7 @@ Result<SystemDeclaration> readSystemDeclaration(std::string name, const luau::Ta
         .trigger = options.trigger.value_or(StateTrigger::kInState),
         .whilePaused = options.whilePaused.value_or(true),
         .predicted = options.predicted,
+        .group = std::move(options.group),
     };
 }
 }  // namespace aylo::scripting::system
