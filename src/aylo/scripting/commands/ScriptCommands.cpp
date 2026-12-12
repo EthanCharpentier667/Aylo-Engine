@@ -159,10 +159,17 @@ void checkAlive(const ScriptCommands& handle) {
     } else {
         info = &requireEngineComponent(handle, name);
     }
+    if (info == nullptr && layout->second.hasLists) {  // its values own their lists: built live, as a C++ type's
+        info = handle.registry != nullptr ? handle.registry->findByName(name) : nullptr;
+        if (info == nullptr) {
+            throw luau::exceptions::RuntimeError{std::format("cannot build '{}': the world does not know it", name)};
+        }
+    }
     Built built = info == nullptr
                       ? Built{.id = layout->second.id, .bytes = layout->second.defaults, .live = std::nullopt}
                       : defaultsOf(*info);
-    built.fields = info == nullptr ? std::span<const ecs::FieldInfo>{layout->second.fields} : info->type.fields;
+    built.fields =
+        layout != handle.layouts->end() ? std::span<const ecs::FieldInfo>{layout->second.fields} : info->type.fields;
     if (fields != nullptr) {
         ecs::TypeInfo description;
         description.name = name;

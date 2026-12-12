@@ -89,7 +89,8 @@ struct Source {
                                                    const luau::Value& value) {
     const auto* name = value.tryAs<std::string>();
     if (name == nullptr) {
-        return invalid(component, std::format("the type of field '{}' must be a string", field));
+        return invalid(component,
+                       std::format("the type of field '{}' must be a string, or a list as {{ \"type\" }}", field));
     }
     // An array iterator is a pointer on libstdc++ and libc++ but a class on MSVC, so it cannot be spelled `auto*`.
     // NOLINTNEXTLINE(readability-qualified-auto)
@@ -97,6 +98,22 @@ struct Source {
         return found->type;
     }
     return invalid(component, std::format("field '{}' has an unknown type '{}'", field, *name));
+}
+
+/// @return The type of the values of a list field, written `{ "vec2" }`: a table holding one type name.
+[[nodiscard]] Result<luau::Value> readListElement(const std::string_view component, const std::string_view field,
+                                                  const luau::Table& list) {
+    auto entries = list.entries();
+    if (!entries) {
+        return invalid(component,
+                       std::format("cannot read the type of field '{}': {}", field, entries.error().message()));
+    }
+    const auto* index = entries->size() == 1 ? entries->front().first.tryAs<double>() : nullptr;
+    if (index == nullptr || *index != 1 || !entries->front().second.is<std::string>()) {
+        return invalid(component,
+                       std::format("list field '{}' must name the type of its values once, as {{ \"vec2\" }}", field));
+    }
+    return entries->front().second;
 }
 
 [[nodiscard]] Result<std::vector<FieldDeclaration>> readFields(const Source& source) {
@@ -107,11 +124,17 @@ struct Source {
     std::vector<FieldDeclaration> fields;
     for (const auto& [key, value] : *entries) {
         const auto& name = key.as<std::string>();
-        const auto type = readFieldType(source.component, name, value);
+        const auto* list = value.tryAs<luau::Table>();
+        Result<luau::Value> element =
+            list != nullptr ? readListElement(source.component, name, *list) : Result<luau::Value>{value};
+        if (!element) {
+            return tl::unexpected{std::move(element.error())};
+        }
+        const auto type = readFieldType(source.component, name, *element);
         if (!type) {
             return tl::unexpected{type.error()};
         }
-        fields.push_back(FieldDeclaration{.name = name, .type = *type, .defaultValue = {}});
+        fields.push_back(FieldDeclaration{.name = name, .type = *type, .defaultValue = {}, .list = list != nullptr});
     }
     return fields;
 }
@@ -128,6 +151,11 @@ struct Source {
         const auto field = std::ranges::find(fields, name, &FieldDeclaration::name);
         if (field == fields.end()) {
             return invalid(source.component, std::format("'defaults' names '{}', which is not a field", name));
+        }
+        if (field->list) {
+            return invalid(
+                source.component,
+                std::format("'defaults' names '{}', a list field, which takes no default: it starts empty", name));
         }
         const ecs::FieldInfo info{.name = name, .type = field->type, .offset = 0, .count = 1};
         field->defaultValue.assign(ecs::getFieldLayout(field->type).size, std::byte{0});

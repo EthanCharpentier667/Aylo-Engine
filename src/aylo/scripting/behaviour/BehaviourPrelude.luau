@@ -234,7 +234,7 @@ end
 
 forms.describe(
 	"engine.behaviour",
-	"(name: string, spec: { fields: { [string]: string }, defaults: Fields?, replication: string?, presence: string?, side: Side?, whilePaused: boolean?, before: { string }?, after: { string }? }) -> Self"
+	"(name: string, spec: { fields: { [string]: string | { string } }, defaults: Fields?, replication: string?, presence: string?, side: Side?, whilePaused: boolean?, before: { string }?, after: { string }? }) -> Self"
 )
 
 -- The names `key` of a Behaviour's spec lists (`before` or `after`): a list of system or Behaviour names; {} for none.

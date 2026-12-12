@@ -19,6 +19,7 @@
 
 #include "ComponentDeclaration.hpp"
 #include "ComponentLayout.hpp"
+#include "ListFields.hpp"
 #include "aylo/ecs/component/ComponentInfo.hpp"
 #include "aylo/ecs/component/Components.hpp"
 #include "aylo/ecs/error/Error.hpp"
@@ -42,7 +43,7 @@ namespace {
         return fail(ErrorKind::kInvalidDeclaration, "A component needs a name");
     }
     std::unordered_set<std::string> seen;
-    for (const auto& [name, type, defaultValue] : declaration.fields) {
+    for (const auto& [name, type, defaultValue, list] : declaration.fields) {
         if (name.empty()) {
             return fail(ErrorKind::kInvalidDeclaration,
                         std::format("Component '{}': a field needs a name", declaration.name));
@@ -50,6 +51,21 @@ namespace {
         if (!seen.insert(name).second) {
             return fail(ErrorKind::kInvalidDeclaration,
                         std::format("Component '{}': duplicate field '{}'", declaration.name, name));
+        }
+        if (list && findListAccess(type) == nullptr) {
+            return fail(ErrorKind::kInvalidDeclaration,
+                        std::format("Component '{}': field '{}' cannot be a list of {}", declaration.name, name,
+                                    type == ecs::FieldType::kString ? "strings" : "this type"));
+        }
+        if (list && !defaultValue.empty()) {
+            return fail(ErrorKind::kInvalidDeclaration,
+                        std::format("Component '{}': list field '{}' takes no default: it starts empty",
+                                    declaration.name, name));
+        }
+        if (list && declaration.interpolated) {
+            return fail(ErrorKind::kInvalidDeclaration,
+                        std::format("Component '{}': an interpolated component cannot have a list field ('{}')",
+                                    declaration.name, name));
         }
         if (const std::size_t size = ecs::getFieldLayout(type).size;
             !defaultValue.empty() && defaultValue.size() != size) {
@@ -59,6 +75,14 @@ namespace {
         }
     }
     return {};
+}
+
+/// @return The size and alignment of a field: those of its value, or of the vector of a list.
+[[nodiscard]] ecs::FieldLayout layoutOf(const FieldDeclaration& field) noexcept {
+    if (const ecs::ListAccess* list = field.list ? findListAccess(field.type) : nullptr; list != nullptr) {
+        return {.size = list->size, .alignment = list->alignment};
+    }
+    return ecs::getFieldLayout(field.type);
 }
 
 /// @return The layout of the declaration: its fields sorted by alignment (largest first) then by name, their offsets,
@@ -74,19 +98,23 @@ namespace {
         sorted.push_back(&field);
     }
     std::ranges::sort(sorted, [](const FieldDeclaration* left, const FieldDeclaration* right) {
-        const std::uint32_t leftAlignment = ecs::getFieldLayout(left->type).alignment;
-        const std::uint32_t rightAlignment = ecs::getFieldLayout(right->type).alignment;
+        const std::uint32_t leftAlignment = layoutOf(*left).alignment;
+        const std::uint32_t rightAlignment = layoutOf(*right).alignment;
         return leftAlignment != rightAlignment ? leftAlignment > rightAlignment : left->name < right->name;
     });
 
     ComponentLayout layout;
     std::size_t offset = 0;
     for (const FieldDeclaration* field : sorted) {
-        const auto [size, alignment] = ecs::getFieldLayout(field->type);
+        const auto [size, alignment] = layoutOf(*field);
         offset = alignUp(offset, alignment);
-        layout.fields.push_back(ecs::FieldInfo{
-            .name = field->name, .type = field->type, .offset = static_cast<std::uint32_t>(offset), .count = 1});
+        layout.fields.push_back(ecs::FieldInfo{.name = field->name,
+                                               .type = field->type,
+                                               .offset = static_cast<std::uint32_t>(offset),
+                                               .count = 1,
+                                               .list = field->list ? findListAccess(field->type) : nullptr});
         layout.alignment = std::max<std::size_t>(layout.alignment, alignment);
+        layout.hasLists = layout.hasLists || field->list;
         offset += size;
     }
     layout.size = alignUp(offset, layout.alignment);
@@ -121,8 +149,10 @@ Result<ComponentLayout> registerComponent(ecs::Components& components, const Com
     info.type.presence = declaration.presence;
     info.interpolated = declaration.interpolated;
     info.type.fields = layout.fields;
-    // The declared defaults: every new value starts from them, however it is made (a capsule, the editor, C++).
+    // The declared defaults: every new value starts from them, however it is made (a capsule, the editor, C++). A
+    // type with lists gets them through its construct hook, which also builds the empty lists.
     info.type.defaults = layout.defaults;
+    giveListHooks(info.type, layout.defaults);
 
     const ecs::Result<ecs::ComponentId> registered = components.registerType(std::move(info));
     if (!registered) {
@@ -140,6 +170,10 @@ Result<ComponentLayout> registerEvent(ecs::Events& events, const ComponentDeclar
         return tl::unexpected{std::move(laidOut.error())};
     }
     ComponentLayout layout = std::move(*laidOut);
+    if (layout.hasLists) {
+        return fail(ErrorKind::kInvalidDeclaration,
+                    std::format("Event '{}': an event cannot have a list field", declaration.name));
+    }
     ecs::EventInfo info;
     info.type.name = declaration.name;
     info.type.size = layout.size;

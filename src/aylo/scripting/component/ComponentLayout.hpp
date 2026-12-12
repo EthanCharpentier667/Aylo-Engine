@@ -22,7 +22,10 @@ struct ComponentLayout {
     std::size_t size{0};                            ///< Bytes per value, a multiple of the alignment.
     std::size_t alignment{1};                       ///< Alignment of a value, the largest of its fields'.
     std::vector<ecs::FieldInfo> fields;             ///< Fields with their offsets, sorted by alignment then name.
-    std::vector<std::byte> defaults;                ///< A default value: `size` bytes, fields set and padding zeroed.
+    /// A default value: `size` bytes, fields set and padding zeroed. Plain bytes only without lists: a type with
+    /// lists builds a value with its construct hook (`hasLists`).
+    std::vector<std::byte> defaults;
+    bool hasLists{false};  ///< Whether a field is a list: the values own memory and have lifecycle hooks.
     bool clientWritable{
         true};  ///< False if the component is replicated or server-only: client systems cannot write it.
 };
