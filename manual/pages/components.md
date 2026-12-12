@@ -17,8 +17,8 @@ engine.ecs.component("game.MisfireTimer", { fields = { remaining = "f32" }, pres
 
 | Option | Meaning |
 |---|---|
-| `fields` | **Required.** A table of field name to type name. An empty table makes a tag. |
-| `defaults` | The starting value of some fields; a field not listed starts at zero. It can only name declared fields. Every new value starts from them: one a system spawns, one a [capsule](capsules.md) gives (the fields its file leaves out), one the editor adds. |
+| `fields` | **Required.** A table of field name to type name, or to `{ "type" }` for a [list](#list-fields). An empty table makes a tag. |
+| `defaults` | The starting value of some fields; a field not listed starts at zero, a list starts empty and takes no default. It can only name declared fields. Every new value starts from them: one a system spawns, one a [capsule](capsules.md) gives (the fields its file leaves out), one the editor adds. |
 | `replication` | `"none"` (default), `"everyChange"` (sent whenever it changes) or `"spawnOnly"` (sent once, when the entity appears). A tag (no fields) is sent too: its presence is what the clients get. |
 | `presence` | `"both"` (default), `"serverOnly"` or `"clientOnly"`: which side the component exists on. |
 | `interpolate` | `false` (default) or `true`: clients show a replicated component's values a little in the past, blended between the server's updates, so what moves glides instead of jumping. The player's own entity (its `net.Owner` is this client) is shown as it comes, never blended. Needs a `replication` other than `"none"`. See [Smooth motion](networking.md#smooth-motion). |
@@ -37,9 +37,56 @@ engine.
 | `entity` | an entity |
 | `assetId` | the id of an asset; a path is accepted where a value is written, and that file is loaded ([Naming an asset by its path](assets.md#naming-an-asset-by-its-path)) |
 | `string` | a string (limited to 255 bytes) |
+| `{ "type" }` | a list of values of `type`, any type above but `string`: an array table, `{ { x = 1, y = 2 }, { x = 3, y = 4 } }`. See [List fields](#list-fields) |
 
 The layout of a component is the same on every machine. When a client connects, the server checks that both sides
 declared the same components, and refuses a client that differs, naming the component.
+
+### List fields
+
+A field written `{ "vec2" }` holds any number of `vec2` values: the waypoints of a patrol, the doors a switch opens,
+the cards in a hand. Put one type name in braces; any field type works but `string`.
+
+```luau
+engine.ecs.component("game.Patrol", {
+	fields = { speed = "f32", waypoints = { "vec2" }, doors = { "entity" } },
+	defaults = { speed = 2 },
+	replication = "everyChange",
+})
+
+engine.ecs.system("game.Walk", {
+	phase = "FixedUpdate",
+	query = { read = { "game.Patrol" } },
+	run = function(ctx)
+		for entity, patrol in ctx.query do
+			for i, point in patrol.waypoints do
+				-- point.x, point.y
+			end
+			if #patrol.waypoints == 0 then
+				ctx.commands:patch(entity, "game.Patrol", { waypoints = { { x = 0, y = 0 }, { x = 4, y = 0 } } })
+			end
+		end
+	end,
+})
+```
+
+- **Reading** a list gives you a new array table, a copy: changing it changes nothing in the component.
+- **Writing** one replaces the whole list. In a system that writes the component, change your copy and write it back:
+  `local points = patrol.waypoints; points[#points + 1] = { x = 1, y = 1 }; patrol.waypoints = points`. With
+  commands, give the new list to `spawn`, `add` or `patch`.
+- A list starts **empty**: `defaults` cannot name it.
+- An array with a hole, a named key or a value of the wrong type is an error, and the list keeps its values.
+- A list of entities loses an entity when it is despawned, instead of keeping a dead one.
+- In a [capsule file](capsule-format.md#values), a list is written in brackets: `waypoints = [(0, 0), (4, 0)]`,
+  `doors = ["Door", "Gate"]` (the paths of other nodes). The [editor](editor.md#fields) shows one line per value, with
+  buttons to move, remove and add them.
+- A replicated list reaches the clients like any field. A value larger than 65535 bytes on the network (about 8000
+  `vec2`) is not sent.
+
+A list cannot be the field of an [event](systems.md#events) or of a component with `interpolate = true`. The errors say so:
+`list field 'waypoints' must name the type of its values once, as { "vec2" }`, `field 'names' cannot be a list of
+strings`, `'defaults' names 'waypoints', a list field, which takes no default: it starts empty`, `an event cannot have a list field`,
+`an interpolated component cannot have a list field ('waypoints')`.
 
 ## Engine components
 

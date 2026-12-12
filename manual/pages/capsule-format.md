@@ -118,7 +118,7 @@ How you write a value depends on the type of the field (see [Components](compone
 | `assetId` | `"sprites/ship.png"`, `"game.ship"` | the asset's path from `assets/`, or the `name` a script gave it (an atlas made with `engine.assets.atlas({ name = ... })`, an animation of `aylo.SpriteAnimator`) |
 | `string` | `"Player one"` | at most 255 bytes |
 | an enum field (`shape`, `type`, `blend`...) | `"circle"`, `1` | the name of its value, quoted, as in [Enum fields](components.md#enum-fields); its number also works |
-| a list | `[1, 2, 3]`, `[]` | any number of values, replacing the whole list |
+| a list (a [list field](components.md#list-fields), `{ "vec2" }`) | `[1, 2, 3]`, `[(0, 0), (4, 0)]`, `[]` | any number of values of its type, each written as above, replacing the whole list |
 | `entity` | `"Frame/Switch"`, `"."`, `""` | the path of another node of the same file, from the root (`"."` is the root itself); `""` for none. See [Naming another node](#naming-another-node) |
 
 A file loads by itself the models, materials, images, atlas files, fonts and sounds it names (see
