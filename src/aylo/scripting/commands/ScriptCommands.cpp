@@ -146,30 +146,41 @@ void checkAlive(const ScriptCommands& handle) {
     return Built{.id = info.type.id, .bytes = {}, .live = std::make_optional<LiveValue>(info.type)};
 }
 
+/// @return The value a script builds a component from: its declared defaults, or a default-constructed value of a C++
+/// component, or of a script component with lists, whose values own memory; with the component's fields.
+/// @throws luau::exceptions::RuntimeError If the component is unknown or refused.
+[[nodiscard]] Built startOf(const ScriptCommands& handle, const std::string& name) {
+    const auto layout = handle.layouts->find(name);
+    if (layout == handle.layouts->end()) {
+        const ecs::ComponentInfo& info = requireEngineComponent(handle, name);
+        Built built = defaultsOf(info);
+        built.fields = info.type.fields;
+        return built;
+    }
+    if (handle.clientSide && !layout->second.clientWritable) {
+        throw luau::exceptions::RuntimeError{
+            std::format("a client system cannot add '{}': it is replicated or server-only", name)};
+    }
+    if (!layout->second.hasLists) {
+        return Built{.id = layout->second.id,
+                     .bytes = layout->second.defaults,
+                     .live = std::nullopt,
+                     .fields = layout->second.fields};
+    }
+    // Its values own their lists: built live, as a C++ type's.
+    const ecs::ComponentInfo* info = handle.registry != nullptr ? handle.registry->findByName(name) : nullptr;
+    if (info == nullptr) {
+        throw luau::exceptions::RuntimeError{std::format("cannot build '{}': the world does not know it", name)};
+    }
+    Built built = defaultsOf(*info);
+    built.fields = layout->second.fields;
+    return built;
+}
+
 /// @brief Builds the value of a component from its defaults and the fields of a table.
 /// @throws luau::exceptions::RuntimeError If the component is unknown or refused, or a field is refused.
 [[nodiscard]] Built build(const ScriptCommands& handle, const std::string& name, const luau::Table* fields) {
-    const auto layout = handle.layouts->find(name);
-    const ecs::ComponentInfo* info = nullptr;
-    if (layout != handle.layouts->end()) {
-        if (handle.clientSide && !layout->second.clientWritable) {
-            throw luau::exceptions::RuntimeError{
-                std::format("a client system cannot add '{}': it is replicated or server-only", name)};
-        }
-    } else {
-        info = &requireEngineComponent(handle, name);
-    }
-    if (info == nullptr && layout->second.hasLists) {  // its values own their lists: built live, as a C++ type's
-        info = handle.registry != nullptr ? handle.registry->findByName(name) : nullptr;
-        if (info == nullptr) {
-            throw luau::exceptions::RuntimeError{std::format("cannot build '{}': the world does not know it", name)};
-        }
-    }
-    Built built = info == nullptr
-                      ? Built{.id = layout->second.id, .bytes = layout->second.defaults, .live = std::nullopt}
-                      : defaultsOf(*info);
-    built.fields =
-        layout != handle.layouts->end() ? std::span<const ecs::FieldInfo>{layout->second.fields} : info->type.fields;
+    Built built = startOf(handle, name);
     if (fields != nullptr) {
         ecs::TypeInfo description;
         description.name = name;
