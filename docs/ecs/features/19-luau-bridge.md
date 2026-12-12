@@ -293,7 +293,7 @@ component (`FileDeclarations::events`).
 
 ### Behaviours
 
-`engine.behaviour(name, { fields, defaults, replication, presence, side, whilePaused })` (`scripting/behaviour/BehaviourPrelude.luau`,
+`engine.behaviour(name, { fields, defaults, replication, presence, side, whilePaused, before, after })` (`scripting/behaviour/BehaviourPrelude.luau`,
 run after the forms prelude) is sugar over the two declarations above, with no concept of its own
 (`docs/scripting/dx-plan.md`, D1 and D2). It declares the component `name` and returns a table whose `__newindex`
 turns each hook assigned to it into a system: `onUpdate` (`Update`, `dt = ctx.delta`) and `onFixedUpdate`
@@ -304,7 +304,11 @@ a Behaviour has `onStart`, the other hook systems skip an entity until `ctx:has`
 whichever phase spawned the entity, and a reload starts nothing again since the tag is in the world.
 
 Every hook system is declared with `whilePaused` (the system option, `ecs::System::setRunsWhilePaused()`): `false`
-unless the Behaviour says `whilePaused = true`. A Behaviour is gameplay, so its lifecycle hooks, in PreUpdate and
+unless the Behaviour says `whilePaused = true`. Every hook system is also in the group `name` (the system option `group`,
+`ecs::System::setGroup()`), and gets the Behaviour's `after` / `before` lists appended to its own: a Behaviour's name
+there orders against the other Behaviour's hooks of the same phase, a system name orders the hooks of its phase only
+(13-scheduler.md, Groups). The prelude checks the lists (strings only, not the Behaviour itself); the names are
+resolved when the schedule is built, so the other Behaviour may be declared later or in another file. A Behaviour is gameplay, so its lifecycle hooks, in PreUpdate and
 PostUpdate, do not run while the game is paused (the editor editing): an actor opened in the editor does not start.
 
 `onEnable` and `onDisable` declare both their systems and the tag `<name>.Active`: `<name>.onEnable` queries `name`
