@@ -14,6 +14,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "aylo/ecs/Export.hpp"
@@ -134,6 +135,17 @@ class AYLO_ECS_API Schedule {
     /// @throws exceptions::ScheduleException When a system of the schedule already has its name.
     SystemConfig addSystem(System system);
 
+    /// @brief Notes that @p group is the group of systems (System::setGroup()) somewhere, maybe in another phase: a
+    /// `before` / `after` naming it orders against its systems of this phase, and against nothing if it has none here,
+    /// instead of failing as an unknown name. A system added with a group declares it (Schedules does it for every
+    /// phase).
+    void declareGroup(std::string group);
+
+    /// @brief Notes that a system of another phase is named @p name (Schedules does it). A system in a group (a
+    /// Behaviour's hook) that names it in `before` / `after` is not ordered by it in this phase, where a system in no
+    /// group still fails: a group spans phases, and its orders apply where they can.
+    void declareElsewhere(std::string name);
+
     /// @brief Replaces, adds and removes systems in one step, then builds the schedule: all or nothing.
     ///
     /// @details A system of @p systems whose name is already in the schedule replaces it, in the same position, with
@@ -193,11 +205,17 @@ class AYLO_ECS_API Schedule {
     /// @throws exceptions::ScheduleException When a constraint names a system that is not in the schedule.
     [[nodiscard]] detail::DependencyGraph makeGraph() const;
 
-    /// @return The position of the system named `target`, which `entry` runs before or after.
+    /// @brief Adds to @p graph the `before` / `after` constraints of the system at @p position.
+    /// @throws exceptions::ScheduleException As resolve().
+    void addConstraints(detail::DependencyGraph& graph, const NameIndex& names, std::size_t position) const;
+
+    /// @return The positions of what `target` names, which `entry` runs before or after: the system of that name, or
+    /// else the systems of the group of that name (System::getGroup()), none if the group has none in this phase; none
+    /// too for a system of another phase, when `entry` is in a group.
     /// @param relation "before" or "after", for the message.
-    /// @throws exceptions::ScheduleException When no system of the schedule has this name.
-    [[nodiscard]] std::size_t resolve(const NameIndex& names, const Entry& entry, std::string_view relation,
-                                      const std::string& target) const;
+    /// @throws exceptions::ScheduleException When `target` is neither a system of the schedule nor a group declared.
+    [[nodiscard]] std::vector<std::size_t> resolve(const NameIndex& names, const Entry& entry,
+                                                   std::string_view relation, const std::string& target) const;
 
     /// @brief Checks that every two systems touching the same data, one of them writing it, are ordered (one reaches
     /// the other in `graph`): otherwise their result would depend on the order they were added. Only what the systems
@@ -224,14 +242,16 @@ class AYLO_ECS_API Schedule {
     /// @return The events written by the systems that run in this mode, sorted, without duplicates.
     [[nodiscard]] std::vector<EventId> collectWrittenEvents() const;
 
-    World* _world;                             ///< The world the systems run on.
-    RunMode _mode;                             ///< What this process runs.
-    Phase _phase;                              ///< The phase the schedule runs.
-    std::vector<Entry> _entries;               ///< Every system, in the order added.
-    std::vector<std::size_t> _order;           ///< Positions in _entries, in run order.
-    std::vector<EventId> _writtenEvents;       ///< Events written by the systems of this run mode, sorted.
-    bool _built{false};                        ///< Whether _order and _writtenEvents match _entries.
-    std::set<std::string> _warnedAmbiguities;  ///< The ambiguities warnDiscoveredAmbiguities() already wrote.
+    World* _world;                               ///< The world the systems run on.
+    RunMode _mode;                               ///< What this process runs.
+    Phase _phase;                                ///< The phase the schedule runs.
+    std::vector<Entry> _entries;                 ///< Every system, in the order added.
+    std::unordered_set<std::string> _groups;     ///< The groups declared (declareGroup()), of any phase.
+    std::unordered_set<std::string> _elsewhere;  ///< The systems of the other phases (declareElsewhere()).
+    std::vector<std::size_t> _order;             ///< Positions in _entries, in run order.
+    std::vector<EventId> _writtenEvents;         ///< Events written by the systems of this run mode, sorted.
+    bool _built{false};                          ///< Whether _order and _writtenEvents match _entries.
+    std::set<std::string> _warnedAmbiguities;    ///< The ambiguities warnDiscoveredAmbiguities() already wrote.
 };
 }  // namespace aylo::ecs
 

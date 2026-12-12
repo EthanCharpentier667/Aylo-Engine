@@ -178,6 +178,13 @@ class AYLO_ECS_API System {
     /// replication calls once per input it sends and again to replay the inputs the server has not confirmed.
     void setPredicted(bool predicted) noexcept;
 
+    /// @return The group the system belongs to (setGroup()); "": none.
+    [[nodiscard]] const std::string& getGroup() const noexcept;
+
+    /// @brief Puts the system in the group @p group: a `before` / `after` that names the group orders against every
+    /// system of the group in its phase (Schedule). The systems of a Behaviour are in the group of its name.
+    void setGroup(std::string group);
+
     /// @brief Builds the parameters and calls the function, then moves the world's change tick forward.
     /// @details Values written during the run are stamped with the current tick; the next run only reports what
     /// changed after it, so a system does not see its own changes. If the function throws (a missing resource), the
@@ -211,6 +218,7 @@ class AYLO_ECS_API System {
     Side _side{Side::kServer};                  ///< Where it runs.
     bool _whilePaused{true};                    ///< Whether it runs in a frame that does not simulate.
     bool _predicted{false};                     ///< Whether a client runs it to predict its player.
+    std::string _group;                         ///< The group it belongs to; "": none.
     RunCondition _condition;                    ///< When it runs; always when empty.
     SystemAccess _access;                       ///< What it reads and writes; filled by the body when it is made.
     Commands _commands;                         ///< Its command buffer.

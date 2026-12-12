@@ -168,9 +168,24 @@ Schedule::SystemConfig Schedule::addSystem(System system) {
         throw exceptions::ScheduleException{std::format("Two systems of phase {} are named '{}': names must be unique",
                                                         toString(_phase), system.getName())};
     }
+    if (!system.getGroup().empty()) {
+        _groups.insert(system.getGroup());
+    }
     _entries.push_back(Entry{.system = std::move(system), .after = {}, .before = {}});
     _built = false;
     return SystemConfig{*this, _entries.size() - 1};
+}
+
+void Schedule::declareGroup(std::string group) {
+    if (_groups.insert(std::move(group)).second) {
+        _built = false;  // a name that failed may now resolve
+    }
+}
+
+void Schedule::declareElsewhere(std::string name) {
+    if (_elsewhere.insert(std::move(name)).second) {
+        _built = false;
+    }
 }
 
 void Schedule::replaceSystems(std::vector<SystemSpec> systems, std::span<const std::string> removed) {
@@ -365,13 +380,7 @@ detail::DependencyGraph Schedule::makeGraph() const {
     }
     detail::DependencyGraph graph{_entries.size()};
     for (std::size_t position = 0; position < _entries.size(); ++position) {
-        const Entry& entry = _entries.at(position);
-        for (const std::string& target : entry.after) {
-            graph.addEdge(resolve(names, entry, "after", target), position);
-        }
-        for (const std::string& target : entry.before) {
-            graph.addEdge(position, resolve(names, entry, "before", target));
-        }
+        addConstraints(graph, names, position);
     }
     if (_mode == RunMode::kStandalone) {
         for (std::size_t server = 0; server < _entries.size(); ++server) {
@@ -389,16 +398,47 @@ detail::DependencyGraph Schedule::makeGraph() const {
     return graph;
 }
 
-std::size_t Schedule::resolve(const NameIndex& names, const Entry& entry, std::string_view relation,
-                              const std::string& target) const {
-    const auto found = names.find(target);
-    if (found == names.end()) {
+void Schedule::addConstraints(detail::DependencyGraph& graph, const NameIndex& names, std::size_t position) const {
+    const Entry& entry = _entries.at(position);
+    // A system naming its own group is ordered against the others of the group; naming itself is still a cycle.
+    const auto targets = [&](const std::string& target, std::string_view relation) {
+        std::vector<std::size_t> found = resolve(names, entry, relation, target);
+        if (!names.contains(target)) {
+            std::erase(found, position);
+        }
+        return found;
+    };
+    for (const std::string& target : entry.after) {
+        for (const std::size_t first : targets(target, "after")) {
+            graph.addEdge(first, position);
+        }
+    }
+    for (const std::string& target : entry.before) {
+        for (const std::size_t then : targets(target, "before")) {
+            graph.addEdge(position, then);
+        }
+    }
+}
+
+std::vector<std::size_t> Schedule::resolve(const NameIndex& names, const Entry& entry, std::string_view relation,
+                                           const std::string& target) const {
+    if (const auto found = names.find(target); found != names.end()) {
+        return {found->second};
+    }
+    std::vector<std::size_t> members;
+    for (std::size_t position = 0; position < _entries.size(); ++position) {
+        if (_entries.at(position).system.getGroup() == target) {
+            members.push_back(position);
+        }
+    }
+    const bool orderedElsewhere = !entry.system.getGroup().empty() && _elsewhere.contains(target);
+    if (members.empty() && !_groups.contains(target) && !orderedElsewhere) {
         throw exceptions::ScheduleException{
-            std::format("System '{}' runs {} '{}', which is not a system of phase {}: only systems of one phase can "
-                        "be ordered",
+            std::format("System '{}' runs {} '{}', which is not a system of phase {} nor a group of systems: only "
+                        "systems of one phase can be ordered",
                         entry.system.getName(), relation, target, toString(_phase))};
     }
-    return found->second;
+    return members;
 }
 
 void Schedule::checkAmbiguities(const std::vector<std::string_view>& names,

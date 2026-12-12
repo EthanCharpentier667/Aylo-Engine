@@ -8,6 +8,7 @@
 #include "System.hpp"
 
 #include <cstdint>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -46,6 +47,10 @@ void System::setRunsWhilePaused(bool runs) noexcept { _whilePaused = runs; }
 bool System::isPredicted() const noexcept { return _predicted; }
 
 void System::setPredicted(const bool predicted) noexcept { _predicted = predicted; }
+
+const std::string& System::getGroup() const noexcept { return _group; }
+
+void System::setGroup(std::string group) { _group = std::move(group); }
 
 void System::setRunCondition(RunCondition condition) { _condition = std::move(condition); }
 
