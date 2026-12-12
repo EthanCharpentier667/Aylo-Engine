@@ -96,6 +96,7 @@ using aylo::ecs::ResMut;
 using aylo::ecs::RunMode;
 using aylo::ecs::Schedule;
 using aylo::ecs::Side;
+using aylo::ecs::System;
 using aylo::ecs::World;
 using aylo::ecs::exceptions::ScheduleException;
 using aylo::test::schedule::BothRuns;
@@ -236,6 +237,52 @@ TEST(Schedule, RejectsATargetOutsideTheSchedule) {
     Schedule schedule{world, RunMode::kStandalone, Phase::kUpdate};
     schedule.addSystem("aylo.collision", &noop).after("aylo.movment");
     expectBuildError(schedule, {"'aylo.collision' runs after 'aylo.movment', which is not a system of phase Update"});
+}
+
+namespace {
+/// @return A system named @p name in the group @p group, doing nothing.
+System grouped(World& world, std::string name, std::string group) {
+    System system{world, std::move(name), &noop};
+    system.setGroup(std::move(group));
+    return system;
+}
+}  // namespace
+
+TEST(Schedule, OrdersASystemAgainstEveryMemberOfAGroup) {
+    World world;
+    Schedule schedule{world, RunMode::kStandalone, Phase::kUpdate};
+    schedule.addSystem("game.Marker.onUpdate", &noop).after("game.Ball");
+    schedule.addSystem(grouped(world, "game.Ball.onUpdate", "game.Ball"));
+    schedule.addSystem(grouped(world, "game.Ball.other", "game.Ball"));
+    schedule.addSystem("game.Last", &noop).before("game.Ball");
+    schedule.build();
+    EXPECT_THAT(schedule.getOrder(),
+                ::testing::ElementsAre("game.Last", "game.Ball.onUpdate", "game.Ball.other", "game.Marker.onUpdate"));
+}
+
+TEST(Schedule, ADeclaredGroupWithNoSystemInThePhaseOrdersNothing) {
+    World world;
+    Schedule schedule{world, RunMode::kStandalone, Phase::kUpdate};
+    schedule.addSystem("game.Marker.onUpdate", &noop).after("game.Ball");
+    schedule.declareGroup("game.Ball");  // its systems are in other phases
+    EXPECT_NO_THROW(schedule.build());
+}
+
+TEST(Schedule, ASystemNamingItsOwnGroupIsOrderedAgainstTheOthers) {
+    World world;
+    Schedule schedule{world, RunMode::kStandalone, Phase::kUpdate};
+    schedule.addSystem(grouped(world, "game.A.second", "game.A")).after("game.A");
+    schedule.addSystem(grouped(world, "game.A.first", "game.A"));
+    schedule.build();
+    EXPECT_THAT(schedule.getOrder(), ::testing::ElementsAre("game.A.first", "game.A.second"));
+}
+
+TEST(Schedule, RejectsANameThatIsNeitherASystemNorAGroup) {
+    World world;
+    Schedule schedule{world, RunMode::kStandalone, Phase::kUpdate};
+    schedule.addSystem(grouped(world, "game.Ball.onUpdate", "game.Ball"));
+    schedule.addSystem("game.Marker.onUpdate", &noop).after("game.Bal");
+    expectBuildError(schedule, {"'game.Marker.onUpdate' runs after 'game.Bal'", "nor a group of systems"});
 }
 
 TEST(Schedule, RejectsTwoSystemsWithTheSameName) {

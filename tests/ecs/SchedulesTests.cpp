@@ -113,6 +113,43 @@ TEST(Schedules, AddsSystemsToTheirPhase) {
     EXPECT_TRUE(schedules.getOrder(Phase::kStartup).empty());
 }
 
+TEST(Schedules, AGroupWithSystemsInOnePhaseIsKnownInEveryPhase) {
+    World world;
+    Schedules schedules{world, RunMode::kStandalone};
+    aylo::ecs::System start{world, "game.Ball.onStart", &noop};
+    start.setGroup("game.Ball");
+    schedules.addSystem(Phase::kPreUpdate, std::move(start));
+    // In Update the group has no system: naming it orders nothing, where an unknown name would fail.
+    schedules.addSystem(Phase::kUpdate, "game.Marker.onUpdate", &noop).after("game.Ball");
+    EXPECT_NO_THROW(schedules.build());
+}
+
+TEST(Schedules, ReplacingSystemsDeclaresTheirGroups) {
+    World world;
+    Schedules schedules{world, RunMode::kStandalone};
+    schedules.addSystem(Phase::kUpdate, "game.Marker.onUpdate", &noop).after("game.Ball");
+    aylo::ecs::System fixed{world, "game.Ball.onFixedUpdate", &noop};
+    fixed.setGroup("game.Ball");
+    std::vector<aylo::ecs::Schedule::SystemSpec> systems;
+    systems.push_back({.system = std::move(fixed), .after = {}, .before = {}});
+    schedules.replaceSystems(Phase::kFixedUpdate, std::move(systems), {});
+    EXPECT_NO_THROW(schedules.build());
+}
+
+TEST(Schedules, ASystemInAGroupIsNotOrderedByASystemOfAnotherPhase) {
+    World world;
+    Schedules schedules{world, RunMode::kStandalone};
+    schedules.addSystem(Phase::kUpdate, "game.Set.onUpdate", &noop);
+    aylo::ecs::System start{world, "game.Scale.onStart", &noop};
+    start.setGroup("game.Scale");
+    // Its Behaviour runs before game.Set.onUpdate: that orders its Update hook, and nothing in PreUpdate.
+    schedules.addSystem(Phase::kPreUpdate, std::move(start)).before("game.Set.onUpdate");
+    EXPECT_NO_THROW(schedules.build());
+
+    schedules.addSystem(Phase::kPreUpdate, "game.Loose", &noop).before("game.Set.onUpdate");
+    expectScheduleError([&] { schedules.build(); }, "which is not a system of phase PreUpdate");
+}
+
 TEST(Schedules, RejectsANameUsedInAnotherPhase) {
     World world;
     Schedules schedules{world, RunMode::kStandalone};
