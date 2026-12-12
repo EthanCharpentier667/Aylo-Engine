@@ -9,104 +9,59 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
-#include <utility>
-#include <vector>
+#include <string_view>
 
 #include "editor/scene/SceneEdit.hpp"
+#include "editor/scene/Timeline.hpp"
 #include "plugins/capsule/Capsule.hpp"
 
 namespace aylo::editor::scene {
 namespace capsule = plugins::capsule;
 
-History::History(const std::size_t limit) : _limit{std::max<std::size_t>(limit, 1)} {}
+namespace {
+/// @brief Copies a capsule with the components that know its values.
+struct CapsuleCopy {
+    const ecs::Components* components;
+    capsule::Capsule operator()(const capsule::Capsule& from) const { return copyCapsule(from, *components); }
+};
+}  // namespace
 
-History::Track* History::find(const capsule::CapsuleId id) noexcept {
-    const auto found = std::ranges::find(_tracks, id, &Track::id);
-    return found != _tracks.end() ? &*found : nullptr;
+History::History(const std::size_t limit) : _capsules{std::max<std::size_t>(limit, 1)} {}
+
+void History::changed(const capsule::CapsuleId id, const std::string_view label, const std::uint64_t stamp) {
+    _capsules.changed(id, label, stamp);
 }
 
-const History::Track* History::find(const capsule::CapsuleId id) const noexcept {
-    const auto found = std::ranges::find(_tracks, id, &Track::id);
-    return found != _tracks.end() ? &*found : nullptr;
+bool History::endStep(const capsule::Capsule& capsule, const ecs::Components& components) {
+    return _capsules.endStep(capsule.getId(), capsule, capsule.getVersion(), CapsuleCopy{&components});
 }
 
-void History::changed(const capsule::CapsuleId id) {
-    Track* track = find(id);
-    if (track == nullptr || track->inStep || !track->base) {
-        return;
-    }
-    track->undo.push_back(std::move(*track->base));
-    track->base.reset();
-    if (track->undo.size() > _limit) {
-        track->undo.erase(track->undo.begin());
-    }
-    track->redo.clear();
-    track->inStep = true;
+bool History::isInStep(const capsule::CapsuleId id) const noexcept { return _capsules.isInStep(id); }
+
+bool History::canUndo(const capsule::CapsuleId id) const noexcept { return _capsules.canUndo(id); }
+
+bool History::canRedo(const capsule::CapsuleId id) const noexcept { return _capsules.canRedo(id); }
+
+std::optional<StepInfo> History::nextUndo(const capsule::CapsuleId id) const noexcept { return _capsules.nextUndo(id); }
+
+std::optional<StepInfo> History::nextRedo(const capsule::CapsuleId id) const noexcept { return _capsules.nextRedo(id); }
+
+std::optional<capsule::Capsule> History::undo(const capsule::Capsule& current, const ecs::Components& components,
+                                              const std::uint64_t stamp) {
+    return _capsules.undo(current.getId(), current, CapsuleCopy{&components}, stamp);
 }
 
-void History::endStep(const capsule::Capsule& capsule, const ecs::Components& components) {
-    Track* track = find(capsule.getId());
-    if (track == nullptr) {
-        track = &_tracks.emplace_back(Track{.id = capsule.getId()});
-    }
-    if (track->inStep || !track->base) {
-        track->base = copyCapsule(capsule, components);
-        track->inStep = false;
-    }
+std::optional<capsule::Capsule> History::redo(const capsule::Capsule& current, const ecs::Components& components,
+                                              const std::uint64_t stamp) {
+    return _capsules.redo(current.getId(), current, CapsuleCopy{&components}, stamp);
 }
 
-bool History::isInStep(const capsule::CapsuleId id) const noexcept {
-    const Track* track = find(id);
-    return track != nullptr && track->inStep;
-}
+void History::markSaved(const capsule::CapsuleId id) noexcept { _capsules.markSaved(id); }
 
-bool History::canUndo(const capsule::CapsuleId id) const noexcept {
-    const Track* track = find(id);
-    return track != nullptr && !track->undo.empty();
-}
+bool History::isAtSaved(const capsule::CapsuleId id) const noexcept { return _capsules.isAtSaved(id); }
 
-bool History::canRedo(const capsule::CapsuleId id) const noexcept {
-    const Track* track = find(id);
-    return track != nullptr && !track->redo.empty();
-}
-
-std::optional<capsule::Capsule> History::travel(Track& track, std::vector<capsule::Capsule>& from,
-                                                std::vector<capsule::Capsule>& to, const capsule::Capsule& current,
-                                                const ecs::Components& components) {
-    if (from.empty()) {
-        return std::nullopt;
-    }
-    capsule::Capsule target = std::move(from.back());
-    from.pop_back();
-    to.push_back(copyCapsule(current, components));
-    track.base = copyCapsule(target, components);
-    track.inStep = false;
-    return target;
-}
-
-std::optional<capsule::Capsule> History::undo(const capsule::Capsule& current, const ecs::Components& components) {
-    Track* track = find(current.getId());
-    if (track == nullptr) {
-        return std::nullopt;
-    }
-    return travel(*track, track->undo, track->redo, current, components);
-}
-
-std::optional<capsule::Capsule> History::redo(const capsule::Capsule& current, const ecs::Components& components) {
-    Track* track = find(current.getId());
-    if (track == nullptr) {
-        return std::nullopt;
-    }
-    std::optional<capsule::Capsule> target = travel(*track, track->redo, track->undo, current, components);
-    if (track->undo.size() > _limit) {
-        track->undo.erase(track->undo.begin());
-    }
-    return target;
-}
-
-void History::forget(const capsule::CapsuleId id) {
-    std::erase_if(_tracks, [id](const Track& track) { return track.id == id; });
-}
+void History::forget(const capsule::CapsuleId id) { _capsules.forget(id); }
 
 }  // namespace aylo::editor::scene
