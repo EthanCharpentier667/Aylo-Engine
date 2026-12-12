@@ -15,7 +15,9 @@
 #include "aylo/ecs/component/ComponentTraits.hpp"
 #include "editor/scene/History.hpp"
 #include "editor/scene/SceneEdit.hpp"
+#include "editor/scene/Timeline.hpp"
 #include "plugins/capsule/Capsule.hpp"
+#include "plugins/capsule/Capsules.hpp"
 
 namespace aylo::test::history {
 struct Health {
@@ -154,4 +156,35 @@ TEST_F(HistoryTest, KeepsAHistoryPerCapsule) {
     edit(40);
     EXPECT_TRUE(history.canUndo(level.getId()));
     EXPECT_FALSE(history.canUndo(other.getId()));
+}
+
+TEST_F(HistoryTest, NamesTheStepAnEditMade) {
+    setHealth(40);
+    history.changed(level.getId(), "Edit 'one'", 1);
+    history.endStep(level, components());
+    const std::optional<scene::StepInfo> step = history.nextUndo(level.getId());
+    ASSERT_TRUE(step.has_value());
+    EXPECT_EQ(step->label, "Edit 'one'");
+    EXPECT_EQ(step->stamp, 1U);
+}
+
+TEST_F(HistoryTest, GoesBackToTheSavedCapsule) {
+    history.markSaved(level.getId());  // opened from its file
+    edit(40);
+    EXPECT_FALSE(history.isAtSaved(level.getId()));
+    restore(history.undo(level, components()));
+    history.endStep(level, components());
+    EXPECT_TRUE(history.isAtSaved(level.getId()));
+}
+
+TEST_F(HistoryTest, StartsOverWhenTheCapsuleIsReadAgainFromItsFile) {
+    edit(40);
+    capsule::Capsules capsules;
+    capsules.define(scene::copyCapsule(level, components()));
+    // Hot reload read the file again: Capsules::define() gives it a new version, with no edit of the editor.
+    const capsule::Capsule& reread = capsules.define(scene::copyCapsule(level, components()));
+    ASSERT_NE(reread.getVersion(), level.getVersion());
+    EXPECT_TRUE(history.endStep(reread, components()));
+    EXPECT_FALSE(history.canUndo(level.getId()));
+    EXPECT_TRUE(history.isAtSaved(level.getId()));
 }
