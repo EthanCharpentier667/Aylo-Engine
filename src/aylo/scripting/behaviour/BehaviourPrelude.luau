@@ -40,7 +40,7 @@ local hookSpecs = {
 local lifecycleOrder = { "onDisable", "onEnable", "onStart" }
 local hookList = "onStart, onEnable, onDisable, onUpdate, onFixedUpdate, onDestroy"
 
-local optionKeys = { "fields", "defaults", "replication", "presence", "side", "whilePaused" }
+local optionKeys = { "fields", "defaults", "replication", "presence", "side", "whilePaused", "before", "after" }
 
 -- The presence of the tags `<name>.Started` and `<name>.Active` for each side: they live only where the hooks run.
 local tagPresence = { server = "serverOnly", client = "clientOnly", both = "both" }
@@ -234,8 +234,48 @@ end
 
 forms.describe(
 	"engine.behaviour",
-	"(name: string, spec: { fields: { [string]: string }, defaults: Fields?, replication: string?, presence: string?, side: Side?, whilePaused: boolean? }) -> Self"
+	"(name: string, spec: { fields: { [string]: string }, defaults: Fields?, replication: string?, presence: string?, side: Side?, whilePaused: boolean?, before: { string }?, after: { string }? }) -> Self"
 )
+
+-- The names `key` of a Behaviour's spec lists (`before` or `after`): a list of system or Behaviour names; {} for none.
+local function readOrder(context, name, spec, key)
+	local names = spec[key]
+	if names == nil then
+		return {}
+	end
+	local message = "'" .. key .. "' must be a list of names of systems or Behaviours, such as { \"game.BallLook\" }"
+	if type(names) ~= "table" then
+		forms.fail(context, message)
+	end
+	local list = {}
+	local count = 0
+	for index, value in names do
+		if type(index) ~= "number" or type(value) ~= "string" then
+			forms.fail(context, message)
+		end
+		if value == name then
+			forms.fail(context, "'" .. key .. "' names the Behaviour itself: its hooks cannot run " .. key .. " themselves")
+		end
+		list[index] = value
+		count += 1
+	end
+	if count ~= #list then
+		forms.fail(context, message) -- a list with holes
+	end
+	return list
+end
+
+-- `extra` appended to the list `list` (nil when both are empty).
+local function joined(list, extra)
+	if #extra == 0 then
+		return list
+	end
+	local all = table.clone(list or {})
+	for _, value in extra do
+		table.insert(all, value)
+	end
+	return all
+end
 
 function engine.behaviour(name, spec)
 	if type(name) ~= "string" then
@@ -262,6 +302,10 @@ function engine.behaviour(name, spec)
 		forms.fail(context, "'whilePaused' must be true or false")
 	end
 	local whilePaused = spec.whilePaused == true
+	-- Where its hooks run among the other systems: each hook's system runs after / before what these name in its phase
+	-- (a Behaviour's name stands for its hooks, the group of their systems).
+	local runsAfter = readOrder(context, name, spec, "after")
+	local runsBefore = readOrder(context, name, spec, "before")
 	noteBehaviour(name)
 	declareComponent(name, {
 		fields = spec.fields,
@@ -290,6 +334,9 @@ function engine.behaviour(name, spec)
 		options.phase = hookSpecs[hook].phase
 		options.side = side
 		options.whilePaused = whilePaused
+		options.group = name -- another Behaviour orders against all its hooks by its name
+		options.after = joined(options.after, runsAfter)
+		options.before = joined(options.before, runsBefore)
 		declareSystem(name .. "." .. hook, options)
 	end
 
