@@ -74,6 +74,39 @@ Without any camera, the screen shows the world with its top-left corner at `(0, 
 `position` in an `Update` system) to follow a player. The camera of a 3D world is `aylo.Camera3D`, see
 [2D and 3D](3d.md#seeing-the-3d-world).
 
+## The background colour: `aylo.ClearColor`
+
+Each frame starts from a plain colour, dark blue by default. Choose yours in `project.luau`, as `{ r, g, b }` or
+`{ r, g, b, a }`, each from 0 to 1:
+
+```luau
+if engine.isClient then
+	engine.settings.graphics.clearColor = { 0.11, 0.11, 0.11 }
+end
+```
+
+To change it while the game runs (a flash when the player is hit, a sky that darkens), write the `aylo.ClearColor`
+resource in a client system:
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `value` | `vec4` | `{ x = 0.05, y = 0.05, z = 0.15, w = 1 }` | red, green, blue and alpha, each from 0 to 1 |
+
+```luau
+engine.ecs.system("game.FadeBackground", {
+	phase = "Update",
+	side = "client",
+	resources = { write = { "aylo.ClearColor" } },
+	run = function(ctx)
+		local clear = ctx.resources["aylo.ClearColor"]
+		clear.value = { x = math.min(clear.value.x + 0.01, 1), y = 0, z = 0, w = 1 }
+	end,
+})
+```
+
+The resource exists on the client only, with `aylo.graphics`. A colour outside 0 to 1, or a list that is not 3 or 4
+numbers, stops the start with `Setting 'graphics.clearColor' must be { r, g, b } or { r, g, b, a }, each in [0, 1]`.
+
 ## Shapes: `aylo.ShapeRenderer`
 
 Plain shapes need no image: walls, panels, health bars, markers, or a whole prototype.

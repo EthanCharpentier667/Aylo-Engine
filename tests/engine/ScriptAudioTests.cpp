@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "FakeAudioDevice.hpp"
+#include "ScriptProbe.hpp"
 #include "SoundFiles.hpp"
 #include "aylo/ecs/app/App.hpp"
 #include "aylo/ecs/schedule/RunMode.hpp"
@@ -40,6 +41,7 @@ struct ScriptAudio {
         app.addPlugin(aylo::plugins::transform::TransformPlugin{});
         app.addPlugin(aylo::plugins::audio::AudioPlugin{aylo::test::plugins::makeFakeAudioRegistry(state),
                                                         aylo::test::plugins::makeFakeAudioSettings()});
+        app.getPluginRegistry().addScriptForms("test.Probe", aylo::tests::kProbeForms);
         auto created = aylo::scripting::ScriptHost::create(app, {});
         EXPECT_TRUE(created) << (created ? "" : std::string{created.error().message()});
         host = std::move(*created);
@@ -342,4 +344,44 @@ TEST(ScriptAudio, ThePlayFormPlaysFromACtxOrASelf) {
         looped = looped || (play.params.loop && play.params.volume == 0.5F);
     }
     EXPECT_TRUE(looped) << "the Behaviour's sound";
+}
+
+// The splash screen of the manual (audio.md, "Wait for a sound to end").
+TEST(ScriptAudio, AScriptWaitsForItsSoundToEnd) {
+    ScriptAudio script;
+    script.app.runFrame();  // the device is created at startup
+    ASSERT_EQ(script.run(R"(
+        local jingle = engine.call("aylo.audio.loadSound", { path = "jingle.wav" })
+        local voice = nil
+        probe.ended = false
+
+        engine.ecs.system("game.Splash", {
+            phase = "Update",
+            side = "client",
+            events = { read = { "aylo.SoundFinished" } },
+            calls = { "aylo.audio.playSound" },
+            run = function(ctx)
+                if voice == nil then
+                    voice = ctx.call("aylo.audio.playSound", { sound = jingle })
+                end
+                for finished in ctx.events.read("aylo.SoundFinished") do
+                    if finished.voice == voice then
+                        assert(finished.sound == jingle, "the sound it played")
+                        probe.ended = true
+                    end
+                end
+            end,
+        })
+    )"),
+              "");
+
+    script.app.runFrame();  // loads the jingle, the system plays it
+    script.app.runFrame();
+    EXPECT_EQ(script.run("assert(not probe.ended)"), "");
+    ASSERT_FALSE(script.state->playing.empty());
+
+    script.state->playing.clear();  // the jingle played to its end
+    script.app.runFrame();          // the audio plugin says so
+    script.app.runFrame();          // the system reads it
+    EXPECT_EQ(script.run("assert(probe.ended)"), "");
 }

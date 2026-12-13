@@ -425,8 +425,14 @@ schedule a sound to be heard at a moment `t` seconds away with `startAt = getTim
 
 **Voice ids for scripts.** A call cannot wait for the device to play (the sound may still be loading), so
 `aylo.audio.playSound` takes an id from the `Audio` resource at once and `PlaySound::voice` carries it; the play system
-maps it to the device's `VoiceId` (`Audio::scripted`). A `ControlVoice` for an id that never played (sound not loaded),
-ended or was stopped does nothing; ended ids are forgotten by `aylo.audio.update`.
+maps it to the device's `VoiceId` and its sound (`Audio::scripted`, a `ScriptedVoice`). A `ControlVoice` for an id that
+never played (sound not loaded), ended or was stopped does nothing; ended ids are forgotten by `aylo.audio.update`.
+
+**The end of a voice.** When `aylo.audio.update` forgets an ended id it sends `SoundFinished { voice, sound }`
+(`"aylo.SoundFinished"`), so a script can wait for a jingle or a line of dialogue. A `PlaySound` whose sound is not
+loaded is kept under its id with a stale `VoiceId`, which never plays, so it ends at the next update: a script that
+waits for it does not wait forever. A voice stopped by a `ControlVoice` is erased at once and sends nothing (the script
+asked for it); a looping voice never ends on its own. Music and `AudioSource` voices have no script id, so no event.
 
 **The low-pass** is a miniaudio `ma_lpf_node` (order 2) put between the voice and its bus the first time a cutoff is
 given; a cutoff of 0 reopens it above the audible range rather than removing the node.
@@ -442,7 +448,7 @@ All are client systems (`setSide(ecs::Side::kClient)`), as the graphics plugin's
 | PostUpdate | `aylo.audio.play` | plays `PlaySound`, then `StopMusic`, then `PlayMusic` (a play sent with a stop wins); after `aylo.audio.sounds` |
 | PostUpdate | `aylo.audio.sources` | starts new `AudioSource`s, stops removed ones, updates pan and volume; after `aylo.Transform.Propagate` |
 | PostUpdate | `aylo.audio.placed` | forgets the 3D voices that ended, then pans and attenuates the others for where the 3D listener is now; after `aylo.audio.sources` |
-| PostUpdate | `aylo.audio.update` | applies `AudioVolumes` if changed, then `IAudioDevice::update()`; last |
+| PostUpdate | `aylo.audio.update` | applies `AudioVolumes` if changed, then `IAudioDevice::update()`, then sends a `SoundFinished` per script voice that ended; last |
 
 Running in PostUpdate, after the transform propagation, means a sound asked for during this frame's Update is heard in
 this frame, from where its entity is now. An entity spawned this frame has no `GlobalTransform` yet (the

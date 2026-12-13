@@ -116,6 +116,11 @@ the network see them: their enums as their byte (`blend`: 0 alpha, 1 additive, 2
 capsule, 3 line) and the sprite's `source` as a `vec4` (`x`, `y` its position, `z`, `w` its size), through
 `plugins/backend/graphics/GraphicsReflection.hpp`, which the renderers do not include.
 
+Each frame is cleared with the `ClearColor` resource (`aylo.ClearColor`, `plugins/graphics/GraphicsResources.hpp`),
+which `aylo.graphics.beginFrame` gives to `beginFrame()`. Its `value` (a `vec4`, RGBA in [0, 1]) is reflected, so a
+script writes it; `graphics.clearColor` in `project.luau` (`{ r, g, b }` or `{ r, g, b, a }`) sets it at start,
+read by `ClearColor::fromSettings()` when the plugin is made, so a wrong colour stops the start.
+
 ```luau
 ctx.commands:spawn({
     ["aylo.Transform2D"] = { position = { x = 400, y = 300 } },

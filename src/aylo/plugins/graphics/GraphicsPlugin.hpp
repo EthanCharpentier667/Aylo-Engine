@@ -8,6 +8,7 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -15,6 +16,7 @@
 #include "core/config/Settings.hpp"
 #include "plugins/graphics/BackendRegistry.hpp"
 #include "plugins/graphics/Export.hpp"
+#include "plugins/graphics/GraphicsResources.hpp"
 
 namespace aylo::ecs {
 class App;
@@ -72,7 +74,9 @@ class AYLO_PLUGIN_GRAPHICS_API GraphicsPlugin : public ecs::Plugin {
     static constexpr std::string_view kEndFrameSystem = "aylo.graphics.endFrame";  ///< Render: shows the frame.
 
     /// @param registry The platforms and renderers, registered by the executable.
-    /// @param settings The configuration: `platform`, `renderer`, `window` and a section per backend.
+    /// @param settings The configuration: `platform`, `renderer`, `window`, `graphics` and a section per backend.
+    /// @throws core::config::exceptions::SettingsException If the `graphics` section is wrong
+    /// (ClearColor::fromSettings).
     GraphicsPlugin(std::unique_ptr<plugins::graphics::BackendRegistry> registry, core::config::Settings settings);
     ~GraphicsPlugin() override = default;
     GraphicsPlugin(const GraphicsPlugin& other) = delete;
@@ -93,5 +97,6 @@ class AYLO_PLUGIN_GRAPHICS_API GraphicsPlugin : public ecs::Plugin {
   private:
     std::unique_ptr<plugins::graphics::BackendRegistry> _registry;  ///< Handed to the Startup system by build().
     core::config::Settings _settings;                               ///< Handed to the Startup system by build().
+    std::optional<ClearColor> _clearColor;  ///< `graphics.clearColor`, inserted by build(); none if it is not set.
 };
 }  // namespace aylo::plugins::graphics

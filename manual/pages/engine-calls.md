@@ -94,7 +94,9 @@ All audio calls run on the client only. `playSound`'s `position` is a 2D point `
 or right from the `aylo.AudioListener` entity's `Transform2D` (see `audio.panDistance` in
 [Project settings](project-settings.md)); left out, the sound plays centred. For a 3D game, use `playSound3D` (below). An unknown `bus` raises
 `Unknown bus 'x' (expected 'effects' or 'music')`. Music is started by sending the `aylo.PlayMusic` event
-(`{ sound, crossfade }`), and stopped with `aylo.StopMusic`.
+(`{ sound, crossfade }`), and stopped with `aylo.StopMusic`. When a voice of `playSound` or `playSound3D` ends
+on its own, the `aylo.SoundFinished` event (`{ voice, sound }`) says so, see
+[When a sound ends](audio.md#when-a-sound-ends).
 
 How to check that a sound loaded, schedule sounds on the audio clock, and place them in 3D: see [Audio](audio.md).
 

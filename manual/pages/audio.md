@@ -233,6 +233,48 @@ To stop it, call `aylo.audio.stopVoice` with `{ voice = voice, fadeOut = 0.25 }`
 - A sound starts at the end of the frame, so call `loadSound` early (at the top level of a file), not just before
   `playSound`.
 
+## When a sound ends
+
+The `aylo.SoundFinished` event tells you that a voice you started has ended: a splash screen that waits for its jingle,
+a dialogue line before the next one, a countdown beep before the race starts. Read it in a client system and compare
+its `voice` with the id `playSound` gave you:
+
+```luau
+local jingle = engine.call("aylo.audio.loadSound", { path = "jingle.wav" })
+local voice = nil
+
+engine.ecs.system("game.Splash", {
+	phase = "Update",
+	side = "client",
+	events = { read = { "aylo.SoundFinished" } },
+	calls = { "aylo.audio.playSound" },
+	run = function(ctx)
+		if voice == nil then
+			voice = ctx.call("aylo.audio.playSound", { sound = jingle })
+		end
+		for finished in ctx.events.read("aylo.SoundFinished") do
+			if finished.voice == voice then
+				print("the jingle is over: show the menu")
+			end
+		end
+	end,
+})
+```
+
+| Field | Type | Meaning |
+|---|---|---|
+| `voice` | `u32` | the id `aylo.audio.playSound` or `playSound3D` gave |
+| `sound` | `assetId` | the sound it played |
+
+- It is sent **once** per voice, on the client, at the end of the frame the voice ended in, so your system reads it in
+  the next frame.
+- It is sent for a voice that played to its end, and also for one that **could not play** (its sound was not loaded,
+  or no voice was free) or whose sound was unloaded. A script that waits for the end never waits forever.
+- It is **not** sent for a voice you stopped with `aylo.audio.stopVoice`: you already know it ended. A voice with
+  `loop = true` never ends on its own.
+- Only the voices of `playSound` and `playSound3D` have it. Music (`aylo.PlayMusic`) and `aylo.AudioSource` voices do
+  not.
+
 ## Sound in 3D
 
 In a 3D game, a sound plays from a place in the world: `aylo.audio.playSound3D` takes a 3D `position` (a Luau `vector`
@@ -307,7 +349,8 @@ engine.ecs.system("game.Ears", {
   replicate the fact and play the sound in a client system, or put an `aylo.AudioSource` in the capsule the server
   spawns.
 - **An unknown bus** is an error: `Unknown bus 'x' (expected 'effects' or 'music')`.
-- **The end of a sound** cannot be read yet: there is no event when a voice ends (issue #189).
+- **Waiting for the end of a sound?** Read `aylo.SoundFinished` (see [When a sound ends](#when-a-sound-ends)); do not
+  guess with a timer from `soundInfo`'s `seconds`, which a `pitch` changes.
 
 ## See also
 
