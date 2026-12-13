@@ -460,7 +460,13 @@ void registerEvent(ecs::Events& events) {
 
 GraphicsPlugin::GraphicsPlugin(std::unique_ptr<plugins::graphics::BackendRegistry> registry,
                                core::config::Settings settings)
-    : _registry{std::move(registry)}, _settings{std::move(settings)} {}
+    : _registry{std::move(registry)}, _settings{std::move(settings)} {
+    const core::config::Settings graphics = _settings.section("graphics");
+    const ClearColor clearColor = ClearColor::fromSettings(graphics);
+    if (graphics.has("clearColor")) {
+        _clearColor = clearColor;
+    }
+}
 
 std::string_view GraphicsPlugin::getName() const noexcept { return kName; }
 
@@ -494,7 +500,12 @@ void GraphicsPlugin::build(ecs::App& app) {
     resources.insertNonSend(plugins::graphics::Backend{});
     resources.insertNonSend(PlatformEventFilter{});
     resources.insertNonSend(ToolFrame{});
-    resources.insertIfAbsent<ClearColor>();
+    // The setting wins over a colour inserted before the plugin; without it, a game keeps the colour it has.
+    if (_clearColor) {
+        resources.insert(*_clearColor);
+    } else {
+        resources.insertIfAbsent<ClearColor>();
+    }
     resources.insertIfAbsent<CursorCapture>();
     resources.insertIfAbsent<TextureAssets>();
     resources.getMut<TextureAssets>()->setSource(assetSourceOf(resources));
