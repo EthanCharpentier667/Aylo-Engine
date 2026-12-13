@@ -13,11 +13,14 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "FakeAudioDevice.hpp"
 #include "aylo/contract/audiodevice/AudioTypes.hpp"
 #include "aylo/ecs/app/App.hpp"
 #include "aylo/ecs/entity/Entity.hpp"
+#include "aylo/ecs/event/EventCursor.hpp"
+#include "aylo/ecs/event/Events.hpp"
 #include "aylo/ecs/schedule/RunMode.hpp"
 #include "aylo/ecs/world/World.hpp"
 #include "core/asset/AssetId.hpp"
@@ -393,6 +396,64 @@ TEST(AudioPlugin, IgnoresAControlForAVoiceThatIsUnknownOrEnded) {
     app.app().runFrame();
     EXPECT_TRUE(app.state().volumes.empty());
     EXPECT_EQ(app.state().stopCalls, 0);
+}
+
+namespace {
+/// @return The SoundFinished events of the App's queue, in order.
+std::vector<aylo::plugins::audio::SoundFinished> finishedOf(AudioApp& app) {
+    aylo::ecs::EventCursor cursor;
+    std::vector<aylo::plugins::audio::SoundFinished> finished;
+    for (const aylo::plugins::audio::SoundFinished& event :
+         app.world().getEvents().read<aylo::plugins::audio::SoundFinished>(cursor)) {
+        finished.push_back(event);
+    }
+    return finished;
+}
+}  // namespace
+
+TEST(AudioPlugin, SaysOnceWhenAScriptVoiceEnds) {
+    AudioApp app;
+    const aylo::core::asset::AssetId kick = app.load("kick.wav");
+    app.app().runFrame();  // loads the sound
+    app.send(aylo::plugins::audio::PlaySound{.sound = kick, .voice = 5});
+    app.app().runFrame();
+    EXPECT_TRUE(finishedOf(app).empty());
+
+    app.state().playing.clear();  // the voice played to its end
+    app.app().runFrame();
+    const std::vector<aylo::plugins::audio::SoundFinished> finished = finishedOf(app);
+    ASSERT_EQ(finished.size(), 1U);
+    EXPECT_EQ(finished[0].voice, 5U);
+    EXPECT_EQ(finished[0].sound, kick);
+
+    app.app().runFrame();
+    app.app().runFrame();
+    EXPECT_TRUE(finishedOf(app).empty());
+}
+
+TEST(AudioPlugin, SaysNothingForAVoiceTheScriptStopped) {
+    AudioApp app;
+    const aylo::core::asset::AssetId kick = app.load("kick.wav");
+    app.app().runFrame();
+    app.send(aylo::plugins::audio::PlaySound{.sound = kick, .loop = true, .voice = 2});
+    app.app().runFrame();
+    app.send(aylo::plugins::audio::ControlVoice{.voice = 2, .stop = true, .fadeOut = 0.5F});
+    app.app().runFrame();
+    app.app().runFrame();
+    EXPECT_TRUE(finishedOf(app).empty());
+}
+
+TEST(AudioPlugin, SaysAScriptVoiceThatCouldNotPlayEndedAtOnce) {
+    AudioApp app;
+    // Its sound fails to load: the PlaySound is dropped.
+    app.state().failingPaths.insert("broken.wav");
+    const aylo::core::asset::AssetId broken = app.load("broken.wav");
+    app.send(aylo::plugins::audio::PlaySound{.sound = broken, .voice = 9});
+    app.app().runFrame();
+    const std::vector<aylo::plugins::audio::SoundFinished> finished = finishedOf(app);
+    ASSERT_EQ(finished.size(), 1U);
+    EXPECT_EQ(finished[0].voice, 9U);
+    EXPECT_EQ(finished[0].sound, broken);
 }
 
 namespace {
