@@ -48,6 +48,16 @@ struct ControlVoice {
 };
 AYLO_ECS_EVENT(ControlVoice, "aylo.ControlVoice");
 
+/// @brief Sent once when a voice a script started with `aylo.audio.playSound` (or `playSound3D`) ends on its own: a
+/// sound that played to its end, or one that could not play (its sound was not loaded, no voice was free) or was
+/// unloaded. Not sent for a voice stopped by a ControlVoice (`aylo.audio.stopVoice`), nor for a looping one, which
+/// never ends. Client only, like the audio.
+struct SoundFinished {
+    std::uint32_t voice{0};      ///< The id `aylo.audio.playSound` gave.
+    core::asset::AssetId sound;  ///< The sound it played.
+};
+AYLO_ECS_EVENT(SoundFinished, "aylo.SoundFinished", voice, sound);
+
 /// @brief Replaces the music: the current track fades out while this one fades in, looping on the music bus. Waits for
 /// its sound if it is not loaded yet; a later PlayMusic or StopMusic replaces it.
 struct PlayMusic {

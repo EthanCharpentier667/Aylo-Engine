@@ -33,6 +33,12 @@ struct SourceVoice {
     core::asset::AssetId sound;            ///< The sound it was started with: another one restarts the voice.
 };
 
+/// @brief A voice a script started, kept by the audio plugin until it ends or the script stops it.
+struct ScriptedVoice {
+    contract::audiodevice::VoiceId voice;  ///< Stale if it could not play: then it ends at once.
+    core::asset::AssetId sound;            ///< The sound it plays, for SoundFinished.
+};
+
 /// @brief A voice that plays from a place in 3D: its pan and volume follow the 3D listener every frame.
 struct PlacedVoice {
     contract::audiodevice::VoiceId voice;  ///< Stale once it ended: then forgotten.
@@ -56,10 +62,10 @@ struct Audio {
     std::unique_ptr<contract::audiodevice::IAudioDevice> device;  ///< The backend the config names.
     float panDistance{400.0F};                                    ///< From AudioConfig.
     std::unordered_map<ecs::Entity, SourceVoice> sources;         ///< The voice of each AudioSource that started.
-    std::unordered_map<std::uint32_t, contract::audiodevice::VoiceId> scripted;  ///< Script voice id -> its voice.
-    std::uint32_t nextVoice{1};                                                  ///< The script id of the next voice.
-    contract::audiodevice::VoiceId music;                                        ///< The current music track.
-    std::optional<PlayMusic> pendingMusic;                       ///< A PlayMusic waiting for its sound to load.
+    std::unordered_map<std::uint32_t, ScriptedVoice> scripted;    ///< Script voice id -> its voice.
+    std::uint32_t nextVoice{1};                                   ///< The script id of the next voice.
+    contract::audiodevice::VoiceId music;                         ///< The current music track.
+    std::optional<PlayMusic> pendingMusic;                        ///< A PlayMusic waiting for its sound to load.
     std::optional<plugins::audio::AudioVolumes> appliedVolumes;  ///< The volumes the device has; none before the first.
     std::vector<PlacedVoice> placed;                             ///< The 3D voices still playing.
     std::optional<ListenerPose3D>

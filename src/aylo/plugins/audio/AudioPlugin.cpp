@@ -32,6 +32,7 @@
 #include "aylo/ecs/schedule/Phase.hpp"
 #include "aylo/ecs/schedule/Schedule.hpp"
 #include "aylo/ecs/system/EventReader.hpp"
+#include "aylo/ecs/system/EventWriter.hpp"
 #include "aylo/ecs/system/ResourceParam.hpp"
 #include "aylo/ecs/system/Side.hpp"
 #include "core/asset/AssetId.hpp"
@@ -202,7 +203,7 @@ void playOne(Audio& audio, contract::audiodevice::SoundId sound, const PlaySound
                                                                     .startAt = event.startAt,
                                                                     .lowpass = event.lowpass});
     if (event.voice != 0) {
-        audio.scripted.insert_or_assign(event.voice, voice);
+        audio.scripted.insert_or_assign(event.voice, ScriptedVoice{.voice = voice, .sound = event.sound});
     }
     if (event.place3D) {
         audio.placed.push_back(
@@ -217,7 +218,7 @@ void control(Audio& audio, const ControlVoice& event) {
         return;
     }
     if (const std::optional<float> volume = event.volume) {
-        audio.device->setVolume(found->second, *volume);
+        audio.device->setVolume(found->second.voice, *volume);
         // A 3D voice keeps it as its volume before the distance: aylo.audio.placed applies both this frame.
         for (PlacedVoice& placed : audio.placed) {
             if (placed.script == event.voice) {
@@ -226,10 +227,10 @@ void control(Audio& audio, const ControlVoice& event) {
         }
     }
     if (const std::optional<float> lowpass = event.lowpass) {
-        audio.device->setLowpass(found->second, *lowpass);
+        audio.device->setLowpass(found->second.voice, *lowpass);
     }
     if (event.stop) {
-        audio.device->stop(found->second, event.fadeOut);
+        audio.device->stop(found->second.voice, event.fadeOut);
         audio.scripted.erase(found);
     }
 }
@@ -246,6 +247,9 @@ void playEvents(ecs::NonSendMut<Audio> audio, ecs::Res<AudioAssets> sounds, ecs:
     for (const PlaySound& event : playSounds) {
         if (const std::optional<contract::audiodevice::SoundId> sound = sounds->getSound(event.sound)) {
             playOne(*audio, *sound, event, listener, listener3D);
+        } else if (event.voice != 0) {
+            // Dropped, but the script that waits for its end must still hear of it: a stale voice ends at once.
+            audio->scripted.insert_or_assign(event.voice, ScriptedVoice{.sound = event.sound});
         }
     }
     for (const ControlVoice& event : controls) {
@@ -321,14 +325,22 @@ void followPlaced(ecs::NonSendMut<Audio> audio, Listeners3D listeners3D) {
     }
 }
 
-/// @brief PostUpdate: applies the volumes that changed, then lets the backend reclaim its voices.
-void updateDevice(ecs::NonSendMut<Audio> audio, ecs::Res<plugins::audio::AudioVolumes> volumes) {
+/// @brief PostUpdate: applies the volumes that changed, lets the backend reclaim its voices, then sends a
+/// SoundFinished for each script voice that ended.
+void updateDevice(ecs::NonSendMut<Audio> audio, ecs::Res<plugins::audio::AudioVolumes> volumes,
+                  ecs::EventWriter<SoundFinished> finished) {
     if (!audio->device) {
         return;
     }
     applyVolumes(*audio, *volumes);
     audio->device->update();
-    std::erase_if(audio->scripted, [&](const auto& entry) { return !audio->device->isPlaying(entry.second); });
+    std::erase_if(audio->scripted, [&](const auto& entry) {
+        if (audio->device->isPlaying(entry.second.voice)) {
+            return false;
+        }
+        finished.send(SoundFinished{.voice = entry.first, .sound = entry.second.sound});
+        return true;
+    });
 }
 }  // namespace
 
@@ -346,6 +358,7 @@ void AudioPlugin::build(ecs::App& app) {
     ecs::Events& events = app.getWorld().getEvents();
     static_cast<void>(events.registerType<PlaySound>());
     static_cast<void>(events.registerType<ControlVoice>());
+    static_cast<void>(events.registerType<SoundFinished>());
     static_cast<void>(events.registerType<PlayMusic>());
     static_cast<void>(events.registerType<StopMusic>());
 
