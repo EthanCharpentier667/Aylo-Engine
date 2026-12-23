@@ -106,7 +106,7 @@ plugin("particle", {"plugin-graphics", "plugin-shader", "plugin-transform"})
     add_packages("nlohmann_json")
 
 -- The model files are read by the `model` library (src/aylo/model/), which both sides can load.
-plugin("mesh", {"plugin-graphics", "plugin-shader", "plugin-transform", "model"})
+plugin("mesh", {"plugin-graphics", "plugin-shader", "plugin-transform", "plugin-animation", "model"})
     add_files("mesh/**.cpp")
     add_files("mesh/MeshForms.luau")
     add_headerfiles("mesh/**.hpp")
