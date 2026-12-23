@@ -102,32 +102,32 @@ layer upper mask=spine_01 mode=override
 
 ## Tasks
 
-Each task is one pull request. The epic is "[Animation] Skeletal animation".
+Each task is one pull request. The epic is #227.
 
 | Id | Task | Blocked by |
 |---|---|---|
-| ANIM-01 | The model readers leave `aylo.Mesh` for `plugin-model`, loadable on both sides; no change of behaviour | |
-| ANIM-02 | Skeletons and clips read from glTF and FBX: joint hierarchy, bind pose, inverse bind matrices, skin weights, TRS channels (step, linear, cubic); `aylo.Animation` plugin and its assets | ANIM-01 |
-| ANIM-03 | Pose evaluation on the CPU: sample a clip, blend poses, local to model space; clips of another file matched by bone name (A13); a benchmark of 100 characters | ANIM-02 |
-| ANIM-04 | Skinned meshes in the renderer contract and in Vulkan: joints and weights per vertex, joint matrices per draw, every mesh pass and `#pragma mesh` materials | ANIM-02 |
-| ANIM-05 | raylib draws skinned meshes | ANIM-04 |
-| ANIM-06 | `aylo.Animator` and the direct API: `play`, `crossfade`, speed, loop, `AnimationFinished`; the model draws its pose; the server evaluates; manual page `animation.md` | ANIM-03, ANIM-04 |
-| ANIM-07 | The `.animgraph` format and the state machine: parameters (float, int, bool, trigger), states, transitions (conditions, exit time, fade), `engine.assets.animgraph`, `engine.animation.set/trigger`, hot reload | ANIM-06 |
-| ANIM-08 | Blend trees 1D and blend spaces 2D as states of the graph | ANIM-07 |
-| ANIM-09 | Layers, bone masks, override and additive layers | ANIM-07 |
-| ANIM-10 | Replication of the animator (A12) and a convergence test | ANIM-07 |
-| ANIM-11 | Animation events: markers and intervals per clip, `aylo.AnimationMarker`, per side | ANIM-07 |
-| ANIM-12 | Root motion, applied by the server to the transform or through `moveAndSlide` / the body | ANIM-06 |
-| ANIM-13 | Exposed bones: entities following bones, attachments, scripts overriding a bone after the animation | ANIM-06 |
-| ANIM-14 | Look-at and two-bone IK constraints | ANIM-13 |
-| ANIM-15 | Bone hitboxes: kinematic colliders following exposed bones on the server, hits naming the bone | ANIM-13 |
-| ANIM-16 | Ragdoll: exposed bones become bodies linked by joints, and back | ANIM-15, PHY3-03 |
-| ANIM-17 | Editor: the animation preview viewport (own camera, model swapped by drag and drop) and clip preview (play, pause, scrub, speed) | ANIM-06 |
-| ANIM-18 | Editor: the node graph widget on `ImDrawList` (nodes, arrows, pan, zoom, selection, box select, context menus) | |
-| ANIM-19 | Editor: the Animator panel edits a `.animgraph` (parameters, states, transitions, blend trees, layers, masks) with undo, redo and save; transitions and parameters previewed live | ANIM-08, ANIM-09, ANIM-17, ANIM-18 |
-| ANIM-20 | Editor: the events timeline of a clip | ANIM-11, ANIM-17 |
-| ANIM-21 | Editor: the debug view while playing (state, transition, parameters, layer weights, bones drawn over the model) | ANIM-19 |
-| ANIM-22 | A 3D character demo game in Luau (`examples/games/`) and a manual walkthrough | ANIM-10, ANIM-11, ANIM-12, ANIM-14 |
+| ANIM-01 (#233) | The model readers leave `aylo.Mesh` for `plugin-model`, loadable on both sides; no change of behaviour | |
+| ANIM-02 (#234) | Skeletons and clips read from glTF and FBX: joint hierarchy, bind pose, inverse bind matrices, skin weights, TRS channels (step, linear, cubic); `aylo.Animation` plugin and its assets | ANIM-01 |
+| ANIM-03 (#235) | Pose evaluation on the CPU: sample a clip, blend poses, local to model space; clips of another file matched by bone name (A13); a benchmark of 100 characters | ANIM-02 |
+| ANIM-04 (#236) | Skinned meshes in the renderer contract and in Vulkan: joints and weights per vertex, joint matrices per draw, every mesh pass and `#pragma mesh` materials | ANIM-02 |
+| ANIM-05 (#237) | raylib draws skinned meshes | ANIM-04 |
+| ANIM-06 (#238) | `aylo.Animator` and the direct API: `play`, `crossfade`, speed, loop, `AnimationFinished`; the model draws its pose; the server evaluates; manual page `animation.md` | ANIM-03, ANIM-04 |
+| ANIM-07 (#239) | The `.animgraph` format and the state machine: parameters (float, int, bool, trigger), states, transitions (conditions, exit time, fade), `engine.assets.animgraph`, `engine.animation.set/trigger`, hot reload | ANIM-06 |
+| ANIM-08 (#240) | Blend trees 1D and blend spaces 2D as states of the graph | ANIM-07 |
+| ANIM-09 (#241) | Layers, bone masks, override and additive layers | ANIM-07 |
+| ANIM-10 (#242) | Replication of the animator (A12) and a convergence test | ANIM-07 |
+| ANIM-11 (#243) | Animation events: markers and intervals per clip, `aylo.AnimationMarker`, per side | ANIM-07 |
+| ANIM-12 (#244) | Root motion, applied by the server to the transform or through `moveAndSlide` / the body | ANIM-06 |
+| ANIM-13 (#245) | Exposed bones: entities following bones, attachments, scripts overriding a bone after the animation | ANIM-06 |
+| ANIM-14 (#246) | Look-at and two-bone IK constraints | ANIM-13 |
+| ANIM-15 (#247) | Bone hitboxes: kinematic colliders following exposed bones on the server, hits naming the bone | ANIM-13 |
+| ANIM-16 (#257) | Ragdoll: exposed bones become bodies linked by joints, and back | ANIM-15, PHY3-03 |
+| ANIM-17 (#248) | Editor: the animation preview viewport (own camera, model swapped by drag and drop) and clip preview (play, pause, scrub, speed) | ANIM-06 |
+| ANIM-18 (#249) | Editor: the node graph widget on `ImDrawList` (nodes, arrows, pan, zoom, selection, box select, context menus) | |
+| ANIM-19 (#250) | Editor: the Animator panel edits a `.animgraph` (parameters, states, transitions, blend trees, layers, masks) with undo, redo and save; transitions and parameters previewed live | ANIM-08, ANIM-09, ANIM-17, ANIM-18 |
+| ANIM-20 (#251) | Editor: the events timeline of a clip | ANIM-11, ANIM-17 |
+| ANIM-21 (#252) | Editor: the debug view while playing (state, transition, parameters, layer weights, bones drawn over the model) | ANIM-19 |
+| ANIM-22 (#253) | A 3D character demo game in Luau (`examples/games/`) and a manual walkthrough | ANIM-10, ANIM-11, ANIM-12, ANIM-14 |
 
 ```mermaid
 flowchart LR
