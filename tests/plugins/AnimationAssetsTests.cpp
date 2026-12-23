@@ -20,6 +20,7 @@
 #include "plugins/animation/AnimationAssets.hpp"
 #include "plugins/animation/AnimationCalls.hpp"
 #include "plugins/animation/AnimationPlugin.hpp"
+#include "plugins/transform/TransformPlugin.hpp"
 
 namespace {
 using aylo::plugins::animation::AnimationAssets;
@@ -33,6 +34,7 @@ class AnimationApp {
         _assets.write("models/bar.glb", aylo::test::plugins::bytesOf(aylo::test::plugins::kSkinnedBarGlb));
         _assets.write("models/broken.glb", std::string_view{"not a glb"});
         app.insertResource(aylo::plugins::AssetDirectory{.path = _assets.root()});
+        app.addPlugin(aylo::plugins::transform::TransformPlugin{});
         app.addPlugin(aylo::plugins::animation::AnimationPlugin{});
     }
 
@@ -45,11 +47,14 @@ class AnimationApp {
 };
 }  // namespace
 
-TEST(AnimationPlugin, NeedsNoOtherPluginAndRegistersItsCalls) {
+TEST(AnimationPlugin, NeedsTheTransformsAndRegistersItsCalls) {
     AnimationApp server{aylo::ecs::RunMode::kServer};
-    EXPECT_TRUE(aylo::plugins::animation::AnimationPlugin{}.getDependencies().empty());
+    const auto dependencies = aylo::plugins::animation::AnimationPlugin{}.getDependencies();
+    ASSERT_EQ(dependencies.size(), 1U);
+    EXPECT_EQ(dependencies.front(), aylo::plugins::transform::TransformPlugin::kName);
     EXPECT_NE(server.app.getWorld().getCalls().findByName(aylo::plugins::animation::kLoadAnimationsCall), nullptr);
     EXPECT_NE(server.app.getWorld().getCalls().findByName(aylo::plugins::animation::kClipsCall), nullptr);
+    EXPECT_NE(server.app.getWorld().getCalls().findByName(aylo::plugins::animation::kBoneCall), nullptr);
 }
 
 TEST(AnimationPlugin, TheServerReadsTheFilesItIsAskedForWithoutARenderer) {

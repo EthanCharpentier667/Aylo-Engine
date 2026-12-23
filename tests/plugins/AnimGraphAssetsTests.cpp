@@ -30,6 +30,7 @@
 #include "plugins/animation/AnimationPlugin.hpp"
 #include "plugins/animation/Animator.hpp"
 #include "plugins/animation/StateMachine.hpp"
+#include "plugins/transform/TransformPlugin.hpp"
 
 namespace {
 using aylo::core::asset::AssetId;
@@ -118,6 +119,7 @@ TEST(AnimationPlugin, RunsTheGraphOfAnAnimator) {
     folder.write("hero.animgraph", kTwoStates);
     aylo::ecs::App app{aylo::ecs::RunMode::kServer};
     app.insertResource(aylo::plugins::AssetDirectory{.path = folder.root()});
+    app.addPlugin(aylo::plugins::transform::TransformPlugin{});
     app.addPlugin(aylo::plugins::animation::AnimationPlugin{});
     auto& resources = app.getWorld().getResources();
     const AssetId bar = resources.getMut<AnimationAssets>()->load("models/bar.glb");
@@ -145,6 +147,7 @@ TEST(AnimationPlugin, ADirectAnimatorIgnoresItsGraph) {
     folder.write("hero.animgraph", kTwoStates);
     aylo::ecs::App app{aylo::ecs::RunMode::kServer};
     app.insertResource(aylo::plugins::AssetDirectory{.path = folder.root()});
+    app.addPlugin(aylo::plugins::transform::TransformPlugin{});
     app.addPlugin(aylo::plugins::animation::AnimationPlugin{});
     auto& resources = app.getWorld().getResources();
     const AssetId bar = resources.getMut<AnimationAssets>()->load("models/bar.glb");
@@ -165,6 +168,7 @@ TEST(AnimationPlugin, FollowsItsGraphFilesWhenHotReloadIsOn) {
     aylo::ecs::App app{aylo::ecs::RunMode::kServer};
     app.insertResource(aylo::plugins::AssetDirectory{.path = folder.root()});
     app.insertResource(aylo::plugins::HotReload{.reloader = &reloader});
+    app.addPlugin(aylo::plugins::transform::TransformPlugin{});
     app.addPlugin(aylo::plugins::animation::AnimationPlugin{});
 
     EXPECT_EQ(reloader.size(), 1U);
