@@ -122,9 +122,10 @@ architecture rules, and this file keeps the detail, which changes with every fea
     - `contract/audiodevice/` — `IAudioDevice`, `AudioTypes`, `AudioDeviceRegistry` (devices by name) and `exceptions/`.
 - `src/aylo/model/` — `model` target, shared library (`aylo-model`, in `lib/`): reads the 3D model files (glTF with
   cgltf, FBX and OBJ with ufbx, tangents with MikkTSpace, all private to it) into `aylo::model::Model` (a
-  `StaticMeshDesc`, its images and part names), with no GPU and no ECS, so a server can load it too. It depends on `core`
+  `StaticMeshDesc`, its images and part names, its skeleton and four bone influences per vertex), and their skeletons
+  and clips (`aylo::model::Animations`, `loadAnimations`), with no GPU and no ECS, so a server can load it too. It depends on `core`
   and `contract-renderer`. `ModelLoader.hpp` picks the reader by extension; the readers are in `detail/`. The mesh
-  plugin uploads what it reads; the animation plugin will read skeletons and clips from it
+  plugin uploads what it reads; the animation plugin reads skeletons and clips from it
   (`docs/animation/design.md`, decision A4).
 - `src/aylo/plugins/` — the engine, as ECS plugins: one shared library per plugin (`plugin-<name>`,
   `aylo-plugin-<name>`), one folder each, included as `plugins/<name>/<File>.hpp`, namespace `aylo::plugins::<name>`,
@@ -173,6 +174,11 @@ architecture rules, and this file keeps the detail, which changes with every fea
       controller `moveAndSlide3D`), simulated on the server side, with query-only bodies on clients. Jolt is a private package: only `.cpp` files and `detail/` include it.
       The debug view is in `physics/debug/` (`aylo::plugins::physics::debug`), its own library `plugin-physics-debug`, the engine calls in `PhysicsCalls.hpp`. Design in
       `docs/physics/design.md`.
+    - `plugins/animation/` (`aylo::plugins::animation`) — `AnimationPlugin` (`aylo.Animation`, both sides, no
+      renderer): `AnimationAssets` (the skeletons and clips of model files, read with `model::loadAnimations` on first
+      use or by the PreUpdate system `aylo.Animation.Read`), the engine calls `aylo.animation.load` and
+      `aylo.animation.clips` (`AnimationCalls.hpp`) and their forms `engine.assets.animations` and
+      `engine.animation.clips` (`AnimationForms.luau`). Design and plan in `docs/animation/design.md`.
     - `plugins/audio/` (`aylo::plugins::audio`) — `AudioPlugin`: `AudioRegistry` (starts the device the settings name,
       `"null"` always registered, as `NullAudioDevice`), `AudioConfig`, `AudioVolumes`, the `AudioAssets` resource (sounds by `AssetId`, opened
       and decoded by the device), the `AudioSource` and `AudioListener` components and the `PlaySound` / `PlayMusic` /
