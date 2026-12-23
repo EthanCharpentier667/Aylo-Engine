@@ -105,3 +105,108 @@ TEST(ScriptAnimation, TheFormsNameTheirMistakes) {
     EXPECT_NE(server.run("engine.animation.clips(nil, nil)").find("engine.animation.clips: expected the system's ctx"),
               std::string::npos);
 }
+
+TEST(ScriptAnimation, AScriptPlaysCrossfadesAndStopsAnAnimator) {
+    ServerScripts server;
+    ASSERT_EQ(server.run(R"(
+        local bar = engine.assets.animations("models/bar.glb")
+        local bend = engine.assets.animations("models/bend.fbx")
+        probe.frame = 0
+        engine.ecs.system("test.Spawn", {
+            phase = "Startup",
+            side = "server",
+            run = function(ctx)
+                local animator = { skeleton = bar }
+                engine.animation.play(animator, "Bend", { speed = 0.5 })
+                ctx.commands:spawn({ ["aylo.Animator"] = animator })
+            end,
+        })
+        engine.ecs.system("test.Drive", {
+            phase = "Update",
+            query = { write = { "aylo.Animator" } },
+            run = function(ctx)
+                probe.frame += 1
+                for _, animator in ctx.query do
+                    if probe.frame == 1 then
+                        probe.playsBend = animator.clip == engine.assetId("Bend") and animator.speed == 0.5
+                        -- The clip already playing goes on: no restart, no fade.
+                        engine.animation.play(animator, "Bend")
+                        probe.noFade = animator.fadeDuration == 0
+                    elseif probe.frame == 2 then
+                        local clip = engine.animation.clips(ctx, bend)[1]
+                        engine.animation.crossfade(animator, clip, 0.25, { animations = bend, loop = false })
+                        probe.fadesFromBend = animator.fromClip == engine.assetId("Bend") and animator.animations == bend
+                        probe.fades = animator.fadeDuration == 0.25 and animator.time == 0 and animator.loop == false
+                    elseif probe.frame == 3 then
+                        engine.animation.stop(animator)
+                        probe.stopped = animator.playing == false
+                        engine.animation.resume(animator)
+                        probe.resumed = animator.playing == true
+                    end
+                end
+            end,
+            calls = { "aylo.animation.clips" },
+        })
+    )"),
+              "");
+    for (int frame = 0; frame < 4; ++frame) {
+        server.app.runFrame();
+    }
+    EXPECT_EQ(server.run(R"(
+        assert(probe.playsBend, "plays Bend")
+        assert(probe.noFade, "no fade")
+        assert(probe.fadesFromBend, "fades from Bend")
+        assert(probe.fades, "fades")
+        assert(probe.stopped and probe.resumed, "stop and resume")
+    )"),
+              "");
+}
+
+TEST(ScriptAnimation, AScriptHearsThatAClipEnded) {
+    ServerScripts server;
+    ASSERT_EQ(server.run(R"(
+        local bar = engine.assets.animations("models/bar.glb")
+        probe.finished = 0
+        engine.ecs.system("test.Spawn", {
+            phase = "Startup",
+            run = function(ctx)
+                local animator = { skeleton = bar }
+                engine.animation.play(animator, "Bend", { loop = false })
+                animator.time = 100 -- past its end
+                ctx.commands:spawn({ ["aylo.Animator"] = animator })
+            end,
+        })
+        engine.ecs.system("test.Hear", {
+            phase = "Update",
+            events = { read = { "aylo.AnimatorFinished" } },
+            run = function(ctx)
+                for event in ctx.events.read("aylo.AnimatorFinished") do
+                    probe.finished += 1
+                    probe.isBend = event.clip == engine.assetId("Bend")
+                end
+            end,
+        })
+    )"),
+              "");
+    for (int frame = 0; frame < 4; ++frame) {
+        server.app.runFrame();
+    }
+    EXPECT_EQ(server.run(R"(
+        assert(probe.finished == 1, tostring(probe.finished))
+        assert(probe.isBend)
+    )"),
+              "");
+}
+
+TEST(ScriptAnimation, ThePlayFormsNameTheirMistakes) {
+    ServerScripts server;
+    EXPECT_NE(
+        server.run(R"(engine.animation.play(42, "Bend"))").find("engine.animation.play: expected an aylo.Animator"),
+        std::string::npos);
+    EXPECT_NE(server.run(R"(engine.animation.play({}, 42))").find("engine.animation.play: expected the clip's name"),
+              std::string::npos);
+    EXPECT_NE(server.run(R"(engine.animation.play({}, "Bend", { louder = true }))").find("unexpected 'louder'"),
+              std::string::npos);
+    EXPECT_NE(server.run(R"(engine.animation.crossfade({}, "Bend", -1))").find("expected the fade's duration third"),
+              std::string::npos);
+}
