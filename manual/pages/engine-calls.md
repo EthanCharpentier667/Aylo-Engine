@@ -171,6 +171,15 @@ On both sides, in every game. See [States](states.md).
 | `aylo.mesh.load` | `path` (a `.gltf`, `.glb`, `.fbx` or `.obj`) | the model's id; prefer the `engine.assets.mesh` form |
 | `aylo.mesh.findPart` | `mesh`, `name` (the name of a part's material in the file) | the part's index from 1, for `aylo.MeshRenderer.materials`; 0 when no part has that name, or until the file is read. Client only: see [Several materials on one model](materials.md#several-materials-on-one-model) |
 
+### Animation
+
+On both sides, with `aylo.Animation`. See [Animation](animation.md).
+
+| Call | Arguments | Result |
+|---|---|---|
+| `aylo.animation.load` | `path` (a `.gltf`, `.glb` or `.fbx`) | `animations`, the file's id; prefer the `engine.assets.animations` form |
+| `aylo.animation.clips` | `animations` | `names`, the names of its clips in the file's order, and `error`, why the file could not be read (`""` when it was); prefer `engine.animation.clips` |
+
 ### Shaders and particles
 
 The shader plugin has `engine.assets.shader` and `engine.assets.material` forms, see [Setup forms](setup-forms.md),
