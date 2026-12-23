@@ -7,9 +7,11 @@
 
 #include <gtest/gtest.h>
 
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "core/asset/AssetId.hpp"
 #include "plugins/animation/AnimGraph.hpp"
@@ -20,6 +22,7 @@ namespace {
 using aylo::core::asset::AssetId;
 using aylo::plugins::animation::AnimGraph;
 using aylo::plugins::animation::Comparison;
+using aylo::plugins::animation::LayerMode;
 using aylo::plugins::animation::ParameterType;
 using aylo::plugins::animation::readAnimGraph;
 using aylo::plugins::animation::exceptions::AnimGraphException;
@@ -105,7 +108,7 @@ when = { parameter="go" }
 
 TEST(AnimGraph, NamesTheFileTheLineAndTheColumnOfAMistake) {
     EXPECT_EQ(errorOf("[state name=\"idle\"]\n[stat name=\"x\"]\n"),
-              "hero.animgraph:2:2: unknown section 'stat', expected animgraph, parameter, state or transition");
+              "hero.animgraph:2:2: unknown section 'stat', expected animgraph, parameter, state, layer or transition");
     EXPECT_EQ(errorOf("[state name=\"idle\" clip=Idle]\n"), "hero.animgraph:1:25: 'clip' must be a string, in quotes");
     EXPECT_EQ(errorOf("[state name=\"idle\" colour=\"red\"]\n"),
               "hero.animgraph:1:20: unknown 'colour' of a state, expected 'name', 'clip', 'animations', 'speed', "
@@ -206,5 +209,67 @@ TEST(AnimGraph, RefusesABlendThatCouldNotPlay) {
               std::string::npos);
     EXPECT_NE(errorOf(parameters + "[state name=\"m\" x=\"speed\"]\nclip = { clip=\"A\", x=1 }")
                   .find("unknown entry 'clip' of a state, expected 'motion'"),
+              std::string::npos);
+}
+
+TEST(AnimGraph, ReadsLayersWithTheirModesWeightsAndMasks) {
+    const AnimGraph graph = readAnimGraph(R"([parameter name="shoot" type=trigger]
+[state name="run" clip="Run"]
+[transition from="none" to="shoot"]
+when = { parameter="shoot" }
+[layer name="upper" weight=0.5]
+mask = { subtree="Spine" }
+mask = { bone="Head" }
+[state name="none"]
+[state name="shoot" clip="Shoot" loop=false]
+[layer name="breath" mode=additive]
+[state name="breathe" clip="Breathe"]
+)",
+                                          "hero.animgraph");
+
+    ASSERT_EQ(graph.layers.size(), 3U);
+    EXPECT_EQ(graph.layers.at(0).name, "base");
+    EXPECT_EQ(graph.layers.at(0).states, (std::vector<std::size_t>{0}));
+    EXPECT_TRUE(graph.layers.at(0).subtrees.empty() && graph.layers.at(0).bones.empty());
+    const auto& upper = graph.layers.at(1);
+    EXPECT_EQ(upper.id, AssetId::fromPath("upper"));
+    EXPECT_EQ(upper.mode, LayerMode::kOverride);
+    EXPECT_FLOAT_EQ(upper.weight, 0.5F);
+    EXPECT_EQ(upper.subtrees, (std::vector<std::string>{"Spine"}));
+    EXPECT_EQ(upper.bones, (std::vector<std::string>{"Head"}));
+    EXPECT_EQ(upper.states, (std::vector<std::size_t>{1, 2}));
+    EXPECT_EQ(graph.states.at(2).layer, 1U);
+    EXPECT_EQ(graph.layers.at(2).mode, LayerMode::kAdditive);
+    EXPECT_FLOAT_EQ(graph.layers.at(2).weight, 1.0F);
+    EXPECT_EQ(graph.findLayer("breath"), std::optional<std::size_t>{2});
+    EXPECT_FALSE(graph.findLayer("legs"));
+    // A transition may come before its layer; it belongs to the layer of its states.
+    ASSERT_EQ(graph.transitions.size(), 1U);
+    EXPECT_EQ(graph.transitions.at(0).to, 2U);
+}
+
+TEST(AnimGraph, RefusesLayersThatCouldNotPlay) {
+    const std::string base = "[state name=\"a\"]\n";
+    EXPECT_NE(errorOf("[layer name=\"upper\"]\n[state name=\"a\"]").find("the base layer needs a [state]"),
+              std::string::npos);
+    EXPECT_NE(errorOf(base + "[layer name=\"upper\"]\n[layer name=\"legs\"]\n[state name=\"b\"]")
+                  .find("the layer 'upper' needs a [state] before the next [layer]"),
+              std::string::npos);
+    EXPECT_NE(errorOf(base + "[layer name=\"upper\"]").find("the layer 'upper' needs a [state]"), std::string::npos);
+    EXPECT_NE(errorOf(base + "[layer name=\"base\"]\n[state name=\"b\"]").find("a layer 'base' is already declared"),
+              std::string::npos);
+    EXPECT_NE(errorOf(base + "[layer name=\"upper\" mode=blend]\n[state name=\"b\"]")
+                  .find("'mode' must be override or additive"),
+              std::string::npos);
+    EXPECT_NE(errorOf(base + "[layer name=\"upper\" weight=2]\n[state name=\"b\"]").find("'weight' is from 0 to 1"),
+              std::string::npos);
+    EXPECT_NE(errorOf(base + "[layer name=\"upper\"]\nmask = { subtree=\"Spine\", bone=\"Head\" }\n[state name=\"b\"]")
+                  .find("a mask takes one 'subtree' or one 'bone'"),
+              std::string::npos);
+    EXPECT_NE(errorOf(base + "[layer name=\"upper\"]\nwhen = { parameter=\"x\" }\n[state name=\"b\"]")
+                  .find("expected 'mask'"),
+              std::string::npos);
+    EXPECT_NE(errorOf(base + "[layer name=\"upper\"]\n[state name=\"b\"]\n[transition from=\"a\" to=\"b\" exit=1]")
+                  .find("between two states of the same layer"),
               std::string::npos);
 }

@@ -507,3 +507,85 @@ TEST(ScriptAnimation, TheBoneFormNamesItsMistakes) {
     )"),
               "");
 }
+
+TEST(ScriptAnimation, AnUpperBodyLayerShootsOverTheLegsAndReturns) {
+    ServerScripts server;
+    server.app.addPlugin(aylo::ecs::TimePlugin::manual(std::chrono::milliseconds{100}));
+    server.assets.write("hero.animgraph", std::string_view{R"([parameter name="shoot" type=trigger]
+[state name="run" clip="Bend"]
+[layer name="upper"]
+mask = { subtree="Tip" }
+[state name="aim"]
+[state name="shoot" clip="Bend" loop=false]
+[transition from="aim" to="shoot" fade=0.1]
+when = { parameter="shoot" }
+[transition from="shoot" to="aim" exit=1 fade=0.1]
+)"});
+    ASSERT_EQ(server.run(R"(
+        local bar = engine.assets.animations("models/bar.glb")
+        local graph = engine.assets.animgraph("hero.animgraph")
+        probe.frame = 0
+        probe.seen = {}
+        engine.ecs.system("test.Spawn", {
+            phase = "Startup",
+            run = function(ctx)
+                ctx.commands:spawn({ ["aylo.Animator"] = { skeleton = bar, graph = graph } })
+            end,
+        })
+        engine.ecs.system("test.Shoot", {
+            phase = "Update",
+            query = { write = { "aylo.Animator" } },
+            run = function(ctx)
+                probe.frame += 1
+                for _, animator in ctx.query do
+                    if probe.frame == 3 then
+                        engine.animation.trigger(animator, "shoot")
+                        engine.animation.setLayerWeight(animator, "upper", 0.8)
+                    end
+                    local layer = animator.layerStates and animator.layerStates[1]
+                    if layer == engine.assetId("shoot") then
+                        probe.seen.shoot = true
+                    elseif layer == engine.assetId("aim") and probe.seen.shoot then
+                        probe.seen.back = true
+                    end
+                    probe.legs = animator.state == engine.assetId("run")
+                    probe.weight = engine.animation.layerWeight(animator, "upper")
+                end
+            end,
+        })
+    )"),
+              "");
+    for (int frame = 0; frame < 30; ++frame) {
+        server.app.runFrame();
+    }
+    EXPECT_EQ(server.run(R"(
+        assert(probe.seen.shoot, "the upper layer never shot")
+        assert(probe.seen.back, "the upper layer never went back to aiming")
+        assert(probe.legs, "the legs left their state")
+        assert(math.abs(probe.weight - 0.8) < 1e-6, tostring(probe.weight))
+    )"),
+              "");
+}
+
+TEST(ScriptAnimation, TheLayerFormsNameTheirMistakes) {
+    ServerScripts server;
+    EXPECT_NE(server.run("engine.animation.setLayerWeight({}, 3, 1)")
+                  .find("engine.animation.setLayerWeight: expected the layer's name second"),
+              std::string::npos);
+    EXPECT_NE(server.run("engine.animation.setLayerWeight({}, 'upper', 2)")
+                  .find("engine.animation.setLayerWeight: expected the weight third: a number from 0 to 1"),
+              std::string::npos);
+    EXPECT_NE(server.run("engine.animation.layerWeight(nil, 'upper')")
+                  .find("engine.animation.layerWeight: expected an aylo.Animator"),
+              std::string::npos);
+    EXPECT_EQ(server.run(R"(
+        local animator = {}
+        assert(engine.animation.layerWeight(animator, "upper") == nil)
+        engine.animation.setLayerWeight(animator, "upper", 0.5)
+        engine.animation.setLayerWeight(animator, "breath", 1)
+        engine.animation.setLayerWeight(animator, "upper", 0)
+        assert(#animator.layerNames == 2 and animator.layerNames[1] == engine.assetId("upper"))
+        assert(animator.layerWeights[1] == 0 and engine.animation.layerWeight(animator, "breath") == 1)
+    )"),
+              "");
+}

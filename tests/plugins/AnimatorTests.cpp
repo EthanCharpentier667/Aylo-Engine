@@ -113,6 +113,18 @@ when = {{ parameter="hold" }}
                                                        "move.animgraph");
     }
 
+    /// @return The index of the bone named @p name in the skeleton of @p skeleton.
+    [[nodiscard]] std::size_t boneIndex(AssetId skeleton, const std::string& name) {
+        const auto& bones = assets.read(skeleton)->animations->skeleton.bones;
+        for (std::size_t bone = 0; bone < bones.size(); ++bone) {
+            if (bones.at(bone).name == name) {
+                return bone;
+            }
+        }
+        ADD_FAILURE() << "no bone " << name;
+        return 0;
+    }
+
     /// @return The name of the first clip of @p file.
     [[nodiscard]] std::string firstClip(AssetId file) { return assets.read(file)->animations->clips.at(0).name; }
 };
@@ -340,4 +352,67 @@ TEST(Animator, ABlendStateIsFadedOutAsABlend) {
     animate(animator, pose, files.assets, 1.0F, &graph);
     EXPECT_EQ(animator.fromState, AssetId{});
     EXPECT_FLOAT_EQ(animator.fadeDuration, 0.0F);
+}
+
+TEST(Animator, ALayerOverridesTheBonesOfItsMaskByItsWeight) {
+    Files files;
+    const aylo::plugins::animation::AnimGraph graph = aylo::plugins::animation::readAnimGraph(R"([state name="rest"]
+[layer name="tip"]
+mask = { bone="Tip" }
+[state name="bend" clip="Bend"]
+)",
+                                                                                              "layers.animgraph");
+    Animator animator{.skeleton = files.glb};
+    AnimatorPose pose;
+    const std::size_t tip = files.boneIndex(files.glb, "Tip");
+    const std::size_t root = files.boneIndex(files.glb, "Root");
+    const aylo::plugins::animation::Pose rest =
+        aylo::plugins::animation::restPoseOf(files.assets.read(files.glb)->animations->skeleton);
+
+    animate(animator, pose, files.assets, 0.25F, &graph);
+
+    ASSERT_EQ(animator.layerStates.size(), 1U);
+    EXPECT_EQ(animator.layerStates.at(0), AssetId::fromPath("bend"));
+    EXPECT_FLOAT_EQ(animator.layerTimes.at(0), 0.25F);
+    aylo::plugins::animation::Pose expected = rest;
+    expected.at(tip) = files.localPose(files.glb, files.glb, 0.25F).at(tip);
+    expectSameJoints(pose.joints, files.jointsOf(files.glb, expected));
+    EXPECT_NEAR(glm::distance(glm::vec4{pose.local.at(root).rotation.x, pose.local.at(root).rotation.y,
+                                        pose.local.at(root).rotation.z, pose.local.at(root).rotation.w},
+                              glm::vec4{rest.at(root).rotation.x, rest.at(root).rotation.y, rest.at(root).rotation.z,
+                                        rest.at(root).rotation.w}),
+                0.0F, 1e-5F);
+
+    // At half its weight, the tip goes half way from the base layer's pose.
+    aylo::plugins::animation::setLayerWeight(animator, AssetId::fromPath("tip"), 0.5F);
+    animate(animator, pose, files.assets, 0.1F, &graph);
+    aylo::plugins::animation::Pose bent = rest;
+    bent.at(tip) = files.localPose(files.glb, files.glb, 0.35F).at(tip);
+    aylo::plugins::animation::blendPoses(rest, bent, 0.5F, expected);
+    expectSameJoints(pose.joints, files.jointsOf(files.glb, expected));
+}
+
+TEST(Animator, AnAdditiveLayerAddsWhatItsClipDoesOverItsFirstKey) {
+    Files files;
+    const aylo::plugins::animation::AnimGraph graph =
+        aylo::plugins::animation::readAnimGraph(R"([state name="bend" clip="Bend"]
+[layer name="more" mode=additive]
+[state name="bend again" clip="Bend"]
+)",
+                                                "additive.animgraph");
+    Animator animator{.skeleton = files.glb};
+    AnimatorPose pose;
+
+    animate(animator, pose, files.assets, 0.25F, &graph);
+
+    // The bend, and the bend once more on top of it: what the clip does from its first key, added.
+    aylo::plugins::animation::Pose expected = files.localPose(files.glb, files.glb, 0.25F);
+    aylo::plugins::animation::addPose(expected, files.localPose(files.glb, files.glb, 0.25F),
+                                      files.localPose(files.glb, files.glb, 0.0F), 1.0F);
+    expectSameJoints(pose.joints, files.jointsOf(files.glb, expected));
+
+    // At weight 0 it adds nothing.
+    aylo::plugins::animation::setLayerWeight(animator, AssetId::fromPath("more"), 0.0F);
+    animate(animator, pose, files.assets, 0.1F, &graph);
+    expectSameJoints(pose.joints, files.expected(files.glb, files.glb, 0, 0.35F));
 }
