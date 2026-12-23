@@ -33,6 +33,7 @@
 #include "aylo/ecs/world/World.hpp"
 #include "core/asset/AssetFiles.hpp"
 #include "editor/EditorState.hpp"
+#include "editor/gui/Shortcut.hpp"
 #include "editor/gui/Text.hpp"
 #include "editor/gui/Theme.hpp"
 #include "editor/scene/SceneEdit.hpp"
@@ -168,7 +169,7 @@ void drawNode(EditorState& state, const capsule::Capsule& capsule, std::uint32_t
         if (ImGui::MenuItem("Add child")) {
             request = TreeRequest{.kind = TreeRequest::Kind::kAdd, .node = index};
         }
-        if (ImGui::MenuItem("Duplicate", "Ctrl+D", false, index != 0)) {
+        if (ImGui::MenuItem("Duplicate", gui::shortcutText("D").c_str(), false, index != 0)) {
             request = TreeRequest{.kind = TreeRequest::Kind::kDuplicate, .nodes = actedOn(frame, index)};
         }
         if (ImGui::MenuItem("Delete", "Delete", false, index != 0)) {
