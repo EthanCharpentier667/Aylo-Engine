@@ -29,6 +29,7 @@
 #include "aylo/ecs/app/App.hpp"
 #include "aylo/ecs/schedule/RunMode.hpp"
 #include "aylo/ecs/world/World.hpp"
+#include "aylo/model/detail/GltfLoader.hpp"
 #include "core/asset/exceptions/AssetExceptions.hpp"
 #include "core/vfs/DirectorySource.hpp"
 #include "plugins/AssetDirectory.hpp"
@@ -36,7 +37,6 @@
 #include "plugins/mesh/MeshAssets.hpp"
 #include "plugins/mesh/MeshPlugin.hpp"
 #include "plugins/mesh/MeshRenderer.hpp"
-#include "plugins/mesh/detail/GltfLoader.hpp"
 #include "plugins/shader/Material.hpp"
 #include "plugins/shader/MaterialAssets.hpp"
 #include "plugins/shader/MaterialInstance.hpp"
@@ -83,7 +83,7 @@ TEST(GltfLoader, ReadsTheTrianglesTheirMaterialAndTheirImage) {
     assets.writeTriangle();
     const aylo::core::vfs::DirectorySource source{assets.root()};
 
-    const aylo::plugins::mesh::detail::Model model = aylo::plugins::mesh::detail::loadGltf("models/tri.gltf", source);
+    const aylo::model::Model model = aylo::model::detail::loadGltf("models/tri.gltf", source);
 
     ASSERT_EQ(model.mesh.vertices.size(), 3U);
     EXPECT_FLOAT_EQ(model.mesh.vertices.at(1).position.x, 1.0F);
@@ -104,14 +104,14 @@ TEST(GltfLoader, NamesTheFileAndWhyItFails) {
     const aylo::core::vfs::DirectorySource source{assets.root()};
 
     try {
-        static_cast<void>(aylo::plugins::mesh::detail::loadGltf("models/broken.gltf", source));
+        static_cast<void>(aylo::model::detail::loadGltf("models/broken.gltf", source));
         FAIL() << "expected an AssetLoadException";
     } catch (const aylo::core::asset::exceptions::AssetLoadException& error) {
         EXPECT_NE(std::string{error.what()}.find("models/broken.gltf"), std::string::npos) << error.what();
     }
-    EXPECT_THROW(static_cast<void>(aylo::plugins::mesh::detail::loadGltf("models/nobin.gltf", source)),
+    EXPECT_THROW(static_cast<void>(aylo::model::detail::loadGltf("models/nobin.gltf", source)),
                  aylo::core::asset::exceptions::AssetLoadException);
-    EXPECT_THROW(static_cast<void>(aylo::plugins::mesh::detail::loadGltf("models/missing.glb", source)),
+    EXPECT_THROW(static_cast<void>(aylo::model::detail::loadGltf("models/missing.glb", source)),
                  aylo::core::asset::exceptions::AssetLoadException);
 }
 

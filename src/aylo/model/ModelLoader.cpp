@@ -15,13 +15,13 @@
 #include <string>
 #include <string_view>
 
-#include "GltfLoader.hpp"
 #include "Model.hpp"
-#include "UfbxLoader.hpp"
+#include "aylo/model/detail/GltfLoader.hpp"
+#include "aylo/model/detail/UfbxLoader.hpp"
 #include "core/asset/exceptions/AssetExceptions.hpp"
 #include "core/vfs/FileSource.hpp"
 
-namespace aylo::plugins::mesh::detail {
+namespace aylo::model {
 namespace {
 
 /// @brief The loaders, by format.
@@ -48,9 +48,9 @@ bool isModelFile(std::string_view path) { return formatOf(path) != Format::kUnkn
 Model loadModel(std::string_view path, const core::vfs::FileSource& source) {
     switch (formatOf(path)) {
         case Format::kGltf:
-            return loadGltf(path, source);
+            return detail::loadGltf(path, source);
         case Format::kUfbx:
-            return loadUfbx(path, source);
+            return detail::loadUfbx(path, source);
         case Format::kUnknown:
             break;
     }
@@ -58,4 +58,4 @@ Model loadModel(std::string_view path, const core::vfs::FileSource& source) {
         std::format("Mesh '{}': its format is not read; a model is a .gltf, .glb, .fbx or .obj file", path)};
 }
 
-}  // namespace aylo::plugins::mesh::detail
+}  // namespace aylo::model

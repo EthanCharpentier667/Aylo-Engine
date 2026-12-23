@@ -37,14 +37,14 @@
 #include <utility>
 #include <vector>
 
-#include "Model.hpp"
 #include "Tangents.hpp"
 #include "aylo/contract/renderer/drawing/StaticMesh.hpp"
 #include "aylo/contract/renderer/drawing/Texture.hpp"
+#include "aylo/model/Model.hpp"
 #include "core/asset/exceptions/AssetExceptions.hpp"
 #include "core/vfs/FileSource.hpp"
 
-namespace aylo::plugins::mesh::detail {
+namespace aylo::model::detail {
 namespace {
 
 /// @brief What the file callbacks of cgltf read through: the game's files.
@@ -450,4 +450,4 @@ Model loadGltf(std::string_view path, const core::vfs::FileSource& source) {
     return builder.take();
 }
 
-}  // namespace aylo::plugins::mesh::detail
+}  // namespace aylo::model::detail

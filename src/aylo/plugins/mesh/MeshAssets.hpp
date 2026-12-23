@@ -23,11 +23,11 @@
 #include "core/vfs/FileSource.hpp"
 #include "plugins/mesh/Export.hpp"
 
-namespace aylo::plugins::mesh {
-
-namespace detail {
+namespace aylo::model {
 struct Model;
-}  // namespace detail
+}  // namespace aylo::model
+
+namespace aylo::plugins::mesh {
 
 /// @brief The maps of a model's part besides its base colour: metallic-roughness, normal, occlusion, emissive.
 inline constexpr std::size_t kPartMaps = 4;
@@ -49,11 +49,11 @@ class AYLO_PLUGIN_MESH_API MeshAssets {
   public:
     /// @brief One model.
     struct Entry {
-        std::string path;                      ///< Its file, from the assets folder.
-        MeshState state{MeshState::kQueued};   ///< Where it is in its loading.
-        std::shared_ptr<detail::Model> model;  ///< The file read, until the renderer created the mesh.
+        std::string path;                           ///< Its file, from the assets folder.
+        MeshState state{MeshState::kQueued};        ///< Where it is in its loading.
+        std::shared_ptr<aylo::model::Model> model;  ///< The file read, until the renderer created the mesh.
         std::vector<std::optional<core::asset::AssetId>> partTextures;  ///< Per part: its texture asset, or none.
-        /// Per part: the texture assets of its other maps (detail::PartMap order), or none.
+        /// Per part: the texture assets of its other maps (model::PartMap order), or none.
         std::vector<std::array<std::optional<core::asset::AssetId>, kPartMaps>> partMapTextures;
         std::vector<std::string> partNames;     ///< Per part: its material's name in the file, empty without one.
         contract::renderer::StaticMeshId mesh;  ///< The renderer's id, once loaded.

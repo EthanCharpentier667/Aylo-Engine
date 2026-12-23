@@ -34,6 +34,8 @@
 #include "aylo/ecs/schedule/Phase.hpp"
 #include "aylo/ecs/system/ResourceParam.hpp"
 #include "aylo/ecs/system/Side.hpp"
+#include "aylo/model/Model.hpp"
+#include "aylo/model/ModelLoader.hpp"
 #include "core/asset/AssetId.hpp"
 #include "core/asset/exceptions/AssetExceptions.hpp"
 #include "core/vfs/FileSource.hpp"
@@ -46,8 +48,6 @@
 #include "plugins/mesh/MeshAssets.hpp"
 #include "plugins/mesh/MeshCalls.hpp"
 #include "plugins/mesh/MeshRenderer.hpp"
-#include "plugins/mesh/detail/Model.hpp"
-#include "plugins/mesh/detail/ModelLoader.hpp"
 #include "plugins/shader/Material.hpp"
 #include "plugins/shader/MaterialAssets.hpp"
 #include "plugins/shader/MaterialFile.hpp"
@@ -62,7 +62,7 @@
 namespace aylo::plugins::mesh {
 namespace {
 
-static_assert(kPartMaps == detail::kPartMapCount, "MeshAssets keeps a texture per map of a model's part");
+static_assert(kPartMaps == model::kPartMapCount, "MeshAssets keeps a texture per map of a model's part");
 
 /// @return The renderer, or null before the GraphicsPlugin created the backend.
 contract::renderer::IRenderer* rendererOf(graphics::Backend& backend) noexcept {
@@ -81,11 +81,11 @@ void fail(MeshAssets::Entry& entry, std::string error) {
 /// as the base colour is; the others are data, read linear under a name of their own (`<image>#linear`), so an image a
 /// file also uses as a colour gets two textures. None, said on the error output, when the file of a data map cannot be
 /// read: the part goes without that map.
-std::optional<core::asset::AssetId> loadMap(const detail::Model& model, std::size_t image, std::size_t map,
+std::optional<core::asset::AssetId> loadMap(const model::Model& model, std::size_t image, std::size_t map,
                                             const std::string& path, const core::vfs::FileSource& source,
                                             graphics::TextureAssets& textures) {
-    const detail::ModelImage& file = model.images.at(image);
-    const bool colour = map == static_cast<std::size_t>(detail::PartMap::kEmissive);
+    const model::ModelImage& file = model.images.at(image);
+    const bool colour = map == static_cast<std::size_t>(model::PartMap::kEmissive);
     contract::renderer::TextureDesc desc{.filter = contract::renderer::TextureFilter::kLinear, .repeat = true};
     if (colour) {
         return file.path.empty() ? textures.load(std::format("{}#image{}", path, image), file.encoded, desc)
@@ -105,7 +105,7 @@ std::optional<core::asset::AssetId> loadMap(const detail::Model& model, std::siz
 }
 
 /// @return Per part of @p model, the texture assets of its maps (loadMap()).
-std::vector<std::array<std::optional<core::asset::AssetId>, kPartMaps>> loadMaps(const detail::Model& model,
+std::vector<std::array<std::optional<core::asset::AssetId>, kPartMaps>> loadMaps(const model::Model& model,
                                                                                  const std::string& path,
                                                                                  const core::vfs::FileSource& source,
                                                                                  graphics::TextureAssets& textures) {
@@ -134,12 +134,12 @@ void readMeshes(ecs::ResMut<MeshAssets> meshes, ecs::ResAppend<graphics::Texture
             continue;
         }
         try {
-            auto model = std::make_shared<detail::Model>(detail::loadModel(entry.path, *meshes->getSource()));
+            auto model = std::make_shared<model::Model>(model::loadModel(entry.path, *meshes->getSource()));
             const contract::renderer::TextureDesc desc{.filter = contract::renderer::TextureFilter::kLinear,
                                                        .repeat = true};
             std::vector<std::optional<core::asset::AssetId>> images(model->images.size());
             for (std::size_t index = 0; index < model->images.size(); ++index) {
-                const detail::ModelImage& image = model->images.at(index);
+                const model::ModelImage& image = model->images.at(index);
                 images.at(index) = image.path.empty() ? textures->load(std::format("{}#image{}", entry.path, index),
                                                                        image.encoded, desc)
                                                       : textures->load(std::filesystem::path{image.path}, desc);
@@ -194,10 +194,10 @@ void uploadMeshes(contract::renderer::IRenderer& renderer, MeshAssets& meshes,
             if (part < entry.partMapTextures.size()) {
                 const auto& maps = entry.partMapTextures.at(part);
                 made.metallicRoughnessTexture =
-                    created(maps.at(static_cast<std::size_t>(detail::PartMap::kMetallicRoughness)));
-                made.normalTexture = created(maps.at(static_cast<std::size_t>(detail::PartMap::kNormal)));
-                made.occlusionTexture = created(maps.at(static_cast<std::size_t>(detail::PartMap::kOcclusion)));
-                made.emissiveTexture = created(maps.at(static_cast<std::size_t>(detail::PartMap::kEmissive)));
+                    created(maps.at(static_cast<std::size_t>(model::PartMap::kMetallicRoughness)));
+                made.normalTexture = created(maps.at(static_cast<std::size_t>(model::PartMap::kNormal)));
+                made.occlusionTexture = created(maps.at(static_cast<std::size_t>(model::PartMap::kOcclusion)));
+                made.emissiveTexture = created(maps.at(static_cast<std::size_t>(model::PartMap::kEmissive)));
             }
         }
         try {

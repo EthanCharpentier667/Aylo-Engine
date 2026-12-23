@@ -5,7 +5,7 @@
 ** Tangents
 */
 
-#include "plugins/mesh/detail/Tangents.hpp"
+#include "Tangents.hpp"
 
 #include <mikktspace.h>
 
@@ -17,7 +17,7 @@
 
 #include "aylo/contract/renderer/drawing/StaticMesh.hpp"
 
-namespace aylo::plugins::mesh::detail {
+namespace aylo::model::detail {
 
 namespace {
 
@@ -94,4 +94,4 @@ void generateMissingTangents(contract::renderer::StaticMeshDesc& mesh, const std
     }
 }
 
-}  // namespace aylo::plugins::mesh::detail
+}  // namespace aylo::model::detail
