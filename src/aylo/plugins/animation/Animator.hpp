@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <deque>
 #include <glm/ext/matrix_float4x4.hpp>
 #include <memory>
 #include <string>
@@ -44,16 +45,17 @@ struct AnimGraph;
 ///                                             .clip = aylo::plugins::animation::clipId("Idle")});
 /// @endcode
 struct Animator {
-    core::asset::AssetId skeleton;        ///< The model file whose skeleton moves (AnimationAssets::load()).
-    core::asset::AssetId animations;      ///< The file of the clip; none: the skeleton's.
-    core::asset::AssetId clip;            ///< clipId() of the clip's name; none: the rest pose.
-    float time = 0.0F;                    ///< Seconds into the clip; a looping clip keeps it within its duration.
-    float speed = 1.0F;                   ///< Multiplies the time: 2 plays twice as fast, 0 freezes, below 0 backward.
-    bool loop = true;                     ///< Whether the clip starts again at its end.
-    bool playing = true;                  ///< False: the time stands still, the pose stays.
+    core::asset::AssetId skeleton;    ///< The model file whose skeleton moves (AnimationAssets::load()).
+    core::asset::AssetId animations;  ///< The file of the clip; none: the skeleton's.
+    core::asset::AssetId clip;        ///< clipId() of the clip's name; none: the rest pose.
+    float time = 0.0F;    ///< Seconds into the clip; a looping clip keeps it within its duration. In a blend state of a
+                          ///< graph, the part of the cycle played, 0 to 1.
+    float speed = 1.0F;   ///< Multiplies the time: 2 plays twice as fast, 0 freezes, below 0 backward.
+    bool loop = true;     ///< Whether the clip starts again at its end.
+    bool playing = true;  ///< False: the time stands still, the pose stays.
     core::asset::AssetId fromAnimations;  ///< The file of the clip faded out; none: the skeleton's.
     core::asset::AssetId fromClip;        ///< clipId() of the clip faded out; none: the rest pose.
-    float fromTime = 0.0F;                ///< Seconds into the clip faded out.
+    float fromTime = 0.0F;                ///< Seconds into the clip faded out (the part of its cycle, for a blend).
     float fade = 0.0F;                    ///< Seconds since the crossfade started.
     float fadeDuration = 0.0F;            ///< How long the crossfade lasts; 0: none under way.
     core::asset::AssetId graph;           ///< Its .animgraph (AnimGraphAssets); none: no state machine.
@@ -61,9 +63,11 @@ struct Animator {
     bool direct = false;                  ///< True: play() or crossfade() rule, the graph waits.
     std::vector<core::asset::AssetId> parameterNames;  ///< The parameters scripts set, the ids of their names.
     std::vector<float> parameterValues;  ///< Their values, in the same order; a bool or trigger is 0 or 1.
+    core::asset::AssetId fromState;      ///< The graph's state faded out: a blend state is faded out as a blend.
 };
 AYLO_ECS_COMPONENT(Animator, "aylo.Animator", skeleton, animations, clip, time, speed, loop, playing, fromAnimations,
-                   fromClip, fromTime, fade, fadeDuration, graph, state, direct, parameterNames, parameterValues);
+                   fromClip, fromTime, fade, fadeDuration, graph, state, direct, parameterNames, parameterValues,
+                   fromState);
 
 /// @brief A clip bound to the skeleton of an animator, kept between frames.
 struct BoundAnimatorClip {
@@ -82,8 +86,9 @@ struct AnimatorPose {
     Pose local;                                         ///< Each bone relative to its parent.
     std::vector<glm::mat4> model;                       ///< Each bone in the model's space.
     std::vector<glm::mat4> joints;                      ///< Each bone's joint matrix, for the renderer.
-    std::vector<BoundAnimatorClip> clips;               ///< The clips bound so far, the current and the faded out.
-    Pose from;                                          ///< Scratch: the pose of the clip faded out.
+    std::deque<BoundAnimatorClip> clips;  ///< The clips bound, those playing and faded out; never moved once added.
+    Pose from;                            ///< Scratch: the pose of the clip faded out.
+    Pose motion;                          ///< Scratch: the pose of one clip of a blend.
 };
 AYLO_ECS_COMPONENT(AnimatorPose, "aylo.AnimatorPose");
 
@@ -106,7 +111,9 @@ struct AnimateResult {
 
 /// @brief Advances @p animator by @p delta seconds and computes its pose into @p pose.
 /// @details Nothing changes until the skeleton's file is loaded. A clip whose file is not loaded yet, or that its file
-/// does not have, leaves the bones at rest. A crossfade blends from the clip faded out to the current one over
+/// does not have, leaves the bones at rest. In a blend state of @p graph, the clips of its motions play together,
+/// weighted by the graph's parameters, their cycles kept in step (`time` is then the part of the cycle played). A
+/// crossfade blends from the clip faded out to the current one over
 /// `fadeDuration` seconds of the frame's time, then forgets the clip faded out.
 /// With @p graph, and unless the animator is `direct`, the graph's state machine picks the clip first (stepGraph()).
 AYLO_PLUGIN_ANIMATION_API AnimateResult animate(Animator& animator, AnimatorPose& pose, AnimationAssets& assets,

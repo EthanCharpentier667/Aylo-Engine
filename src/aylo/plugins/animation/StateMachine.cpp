@@ -85,9 +85,13 @@ void setParameter(Animator& animator, core::asset::AssetId name, float value) {
 
 void enterState(Animator& animator, const AnimGraph& graph, std::size_t state, float fade) {
     const GraphState& entered = graph.states.at(state);
-    if (fade > 0.0F && animator.clip != core::asset::AssetId{}) {
+    // A blend state plays no clip of its own: it is faded out as a blend, by its state.
+    const std::optional<std::size_t> left = graph.findState(animator.state);
+    const bool fromBlend = animator.clip == core::asset::AssetId{} && left && graph.states.at(*left).isBlend();
+    if (fade > 0.0F && (animator.clip != core::asset::AssetId{} || fromBlend)) {
         animator.fromAnimations = animator.animations;
         animator.fromClip = animator.clip;
+        animator.fromState = animator.state;
         animator.fromTime = animator.time;
         animator.fade = 0.0F;
         animator.fadeDuration = fade;

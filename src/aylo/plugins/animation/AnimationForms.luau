@@ -79,6 +79,7 @@ local function start(form, animator, clip, fade, options)
 	if fade > 0 and animator.clip ~= nil then
 		animator.fromAnimations = animator.animations
 		animator.fromClip = animator.clip
+		animator.fromState = animator.state -- a blend state is faded out as a blend
 		animator.fromTime = animator.time or 0
 		animator.fade = 0
 		animator.fadeDuration = fade

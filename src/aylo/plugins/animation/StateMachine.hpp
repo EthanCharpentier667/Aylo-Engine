@@ -27,7 +27,8 @@ namespace aylo::plugins::animation {
 AYLO_PLUGIN_ANIMATION_API void setParameter(Animator& animator, core::asset::AssetId name, float value);
 
 /// @brief Makes @p animator play the state @p state of @p graph from its start, faded in over @p fade seconds from
-/// what it played.
+/// what it played (a blend state is faded out as a blend). A blend state plays no clip of its own: the animator's
+/// `clip` and `animations` become none.
 AYLO_PLUGIN_ANIMATION_API void enterState(Animator& animator, const AnimGraph& graph, std::size_t state, float fade);
 
 /// @brief One step of @p graph on @p animator, whose clip lasts @p duration seconds (none: not known yet).
