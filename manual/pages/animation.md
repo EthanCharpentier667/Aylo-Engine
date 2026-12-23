@@ -12,7 +12,7 @@ engine.settings.plugins = { "aylo.Mesh", "aylo.Animation" }
 
 !!! note "What is there today"
     You can play a clip on a model, crossfade to another, slow it down, stop it, hear when it ends, and let a state
-    machine of an `.animgraph` file pick the clips from values your scripts set. Blend trees, layers, and the bones a
+    machine of an `.animgraph` file pick and blend the clips from values your scripts set. Layers and the bones a
     script can follow come next, on this page.
 
 ## Play a clip
@@ -223,6 +223,52 @@ A transition passes when:
 One transition passes a frame at most, and the order of the file decides between two that could pass: put a
 `from="*"` transition first so that it wins over the others.
 
+### Blend clips by a parameter
+
+Switching between walk and run at a speed of 4 makes the character jump from one pace to the other. A **blend state**
+mixes several clips instead, by the value of a parameter: at speed 0 it plays idle, at 1.5 walk, at 5 run, and in
+between a mix of the two nearest. Give the state an `x` parameter and one `motion` line per clip, at the value where
+that clip plays alone:
+
+```text
+[parameter name="speed" type=float]
+
+[state name="move" x="speed"]
+motion = { clip="Idle", x=0 }
+motion = { clip="Walk", x=1.5 }
+motion = { clip="Run", x=5 }
+```
+
+Your script sets `speed` as before, and the state follows it every frame, with no transition. The clips stay **in
+step**: each one is at the same part of its cycle, so a left foot down in the walk is a left foot down in the run,
+and the feet do not slide while the mix changes. Make the clips of one blend start on the same foot.
+
+For a character that walks in every direction (strafing), give the state a second parameter, `y`, and place each clip
+on a plane:
+
+```text
+[parameter name="moveX" type=float]
+[parameter name="moveY" type=float]
+
+[state name="strafe" x="moveX" y="moveY"]
+motion = { clip="Idle", x=0, y=0 }
+motion = { clip="Forward", x=0, y=1 }
+motion = { clip="Back", x=0, y=-1 }
+motion = { clip="Left", x=-1, y=0 }
+motion = { clip="Right", x=1, y=0 }
+```
+
+```luau
+-- in a system that writes the animator; `move` is the character's direction in its own frame
+engine.animation.set(animator, "moveX", move.x)
+engine.animation.set(animator, "moveY", move.y)
+```
+
+Between three clips, the engine mixes the three; past the outermost clips, it plays the nearest edge between two of
+them. A state is either one clip (`clip=`) or a blend (`x=` and its `motion` lines), and the transitions in and out
+of it work the same. In a blend state, the animator's `time` is the part of the cycle played, from `0` to `1`, and
+`clip` is none.
+
 ### Back to the direct functions
 
 `engine.animation.play`, `crossfade` and `stop` still work on an animator that has a graph: the graph waits while your
@@ -292,7 +338,7 @@ bones) fits in both.
 | `skeleton` | asset | none | The model file whose skeleton moves: the same file as the `aylo.MeshRenderer`'s `mesh` |
 | `animations` | asset | none | The file of the clip; none: the `skeleton`'s file |
 | `clip` | asset | none | The clip's name (`"Walk"`); none: the rest pose |
-| `time` | number | `0` | Seconds into the clip; a looping clip keeps it within the clip's length |
+| `time` | number | `0` | Seconds into the clip; a looping clip keeps it within the clip's length. In a [blend state](#blend-clips-by-a-parameter), the part of the cycle played, `0` to `1` |
 | `speed` | number | `1` | Multiplies the time: `2` twice as fast, `0` frozen, below `0` backward |
 | `loop` | boolean | `true` | Whether the clip starts again at its end; `false` stops on its last key |
 | `playing` | boolean | `true` | `false`: the time stands still and the pose stays |
@@ -302,6 +348,7 @@ bones) fits in both.
 | `state` | asset | none | The graph's current state, as `engine.assetId("walk")` |
 | `direct` | boolean | `false` | `true`: `play`, `crossfade` or `stop` drive the animator and the graph waits until `resume` |
 | `parameterNames`, `parameterValues` | list of assets, list of numbers | empty | The graph's parameters a script set, as `engine.assetId(name)` and its value |
+| `fromState` | asset | none | The graph's state being faded out, during a crossfade: a blend state fades out as a blend |
 
 Both sides. You rarely write the `from`, `fade`, `state`, `direct` and `parameter` fields: `engine.animation.crossfade`,
 `set`, `trigger` and the graph do.
@@ -371,10 +418,21 @@ first when you write it. The first `[state]` is where an animator starts.
 | Key | Value | Default | Meaning |
 |---|---|---|---|
 | `name` | string | required | Its name, once in the file |
-| `clip` | string | none | The clip it plays; none: the rest pose |
-| `animations` | string | the `skeleton`'s file | The file of the clip, under `assets/` (as `"characters/jump.fbx"`) |
+| `clip` | string | none | The clip it plays; none: the rest pose. Not with `x` |
+| `animations` | string | the `skeleton`'s file | The file of the clip, under `assets/` (as `"characters/jump.fbx"`). Not with `x` |
 | `speed` | number | `1` | The animator's `speed` in this state |
-| `loop` | `true`/`false` | `true` | Whether the clip loops |
+| `loop` | `true`/`false` | `true` | Whether the clip (a blend's cycle) loops |
+| `x` | string | none | A `float` or `int` parameter: the state blends its `motion` lines by it |
+| `y` | string | none | With `x`, a second parameter: the motions are points on a plane |
+
+The `motion` lines of a blend state, at least one:
+
+| Key | Value | Default | Meaning |
+|---|---|---|---|
+| `clip` | string | required | The clip's name |
+| `animations` | string | the `skeleton`'s file | The file of the clip, under `assets/` |
+| `x` | number | required | Where the clip plays alone, on the `x` parameter |
+| `y` | number | required with a `y` parameter, refused without | Where it plays alone, on the `y` parameter |
 
 `[transition]`, followed by its `when = { ... }` lines (see [Transitions](#transitions)):
 
@@ -420,7 +478,7 @@ A graph file with a mistake is written on the error output as `[Animation] Anima
 | Message | Cause |
 |---|---|
 | `unknown section 'stat', expected animgraph, parameter, state or transition` | A misspelled section. |
-| `unknown 'colour' of a state, expected 'name', 'clip', 'animations', 'speed', 'loop'` | A key the section does not take. |
+| `unknown 'colour' of a state, expected 'name', 'clip', 'animations', 'speed', 'loop', 'x', 'y'` | A key the section does not take. |
 | `'clip' must be a string, in quotes` | `clip=Idle` instead of `clip="Idle"`. |
 | `unknown state 'run'` | A transition names a state the file does not declare. |
 | `unknown parameter 'sped'` | A `when` names a parameter the file does not declare. |
@@ -431,6 +489,13 @@ A graph file with a mistake is written on the error output as `[Animation] Anima
 | `'exit' is a part of the clip, from 0 to 1` | An `exit` below 0 or above 1. |
 | `a trigger has no default: it starts unset` | A `default` on a trigger. |
 | `an animation graph needs a [state]` | A file with no state. |
+| `the blend state 'move' needs 'motion' lines, its clips` | A state with `x` and no `motion` line. |
+| `a blend state takes its clips from its 'motion' lines, not 'clip'` | A state with both `x` and `clip` (or `animations`). |
+| `a blend follows a float or int parameter, and 'jump' is not one` | `x` or `y` names a bool or a trigger. |
+| `only a blend state (with an 'x' parameter) has 'motion' lines` | `motion` lines under a state with no `x`. |
+| `a motion of a state with only 'x' takes no y: give the state a 'y' parameter` | A `y` on a motion of a 1D blend. |
+| `a motion of a state with 'x' and 'y' needs a y` | A motion of a 2D blend without its `y`. |
+| `two motions of a state are at the same place` | Two `motion` lines with the same `x` (and `y`). |
 
 While hot reload is on, a mistake in a saved file is reported the same way, and the last graph that worked is kept.
 
