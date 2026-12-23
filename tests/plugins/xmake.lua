@@ -2,7 +2,7 @@ target("plugins-tests")
     set_kind("binary")
     set_default(false)
     set_group("tests")
-    add_deps("plugin-capsule", "plugin-ui", "plugin-transform", "plugin-input", "plugin-graphics", "plugin-shader", "plugin-sprite", "plugin-shape", "plugin-tilemap", "plugin-text", "plugin-particle", "plugin-mesh", "plugin-audio", "plugin-physics", "plugin-physics-debug", "plugin-http", "plugin-json", "plugin-persistence", "backend-null", "editor")
+    add_deps("plugin-capsule", "plugin-ui", "plugin-transform", "plugin-input", "plugin-graphics", "plugin-shader", "plugin-sprite", "plugin-shape", "plugin-tilemap", "plugin-text", "plugin-particle", "plugin-mesh", "plugin-animation", "plugin-audio", "plugin-physics", "plugin-physics-debug", "plugin-http", "plugin-json", "plugin-persistence", "backend-null", "editor")
     add_files("*.cpp", "../main.cpp")
     -- The skinned test models (data/make_skinned.py), embedded as byte arrays included as "<file>.h".
     add_rules("utils.bin2c", {extensions = {".glb", ".fbx"}})
