@@ -56,6 +56,10 @@ same between the files of one character.
 
 Every model is in metres with Y up, whatever its file says, as for [models](3d.md#models-aylomeshrenderer).
 
+Both renderers draw a skinned model. Vulkan takes any number of bones; raylib moves the first 128 bones of a model,
+and the vertices of a bone past them stay where the file put them. A character of a usual rig (Mixamo has about 65
+bones) fits in both.
+
 ## Reference
 
 | Form or function | Returns | Notes |
