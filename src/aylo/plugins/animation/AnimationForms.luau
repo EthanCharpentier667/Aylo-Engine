@@ -208,3 +208,28 @@ engine.animation.get = function(animator, name)
 	end
 	return nil
 end
+
+-- engine.animation.bone(ctx, entity, name) -> the entity of the exposed bone `name` of `entity`'s aylo.Animator, or nil
+-- while it has none: list the bone in the animator's exposedBones, and its entity is there from the next frame.
+--
+--   local hand = engine.animation.bone(ctx, hero, "hand_r")
+--   if hand then ctx.commands:setParent(sword, hand) end
+engine.forms.describe("engine.animation.bone", "(ctx: CtxLike, entity: Entity, name: string) -> Entity?")
+engine.animation.bone = function(...)
+	local form = "engine.animation.bone"
+	local forms = engine.forms
+	forms.arguments(form, 3, ...)
+	local ctx, entity, name = ...
+	ctx = forms.context(form, ctx)
+	if typeof(entity) ~= "Entity" then
+		forms.fail(form, "expected the animated entity second")
+	end
+	if type(name) ~= "string" or name == "" then
+		forms.fail(form, "expected the bone's name third")
+	end
+	local result = forms.callIn(form, ctx, "aylo.animation.bone", { entity = entity, name = name })
+	if result.found then
+		return result.bone
+	end
+	return nil
+end

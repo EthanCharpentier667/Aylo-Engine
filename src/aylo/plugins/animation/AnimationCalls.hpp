@@ -13,6 +13,7 @@
 #include "aylo/ecs/app/App.hpp"
 #include "aylo/ecs/app/PluginRegistry.hpp"
 #include "aylo/ecs/call/CallTraits.hpp"
+#include "aylo/ecs/entity/Entity.hpp"
 #include "aylo/ecs/type/String.hpp"
 #include "core/asset/AssetId.hpp"
 #include "plugins/AssetIdReflection.hpp"  // IWYU pragma: keep
@@ -23,6 +24,7 @@ namespace aylo::plugins::animation {
 inline constexpr std::string_view kLoadAnimationsCall = "aylo.animation.load";  ///< AnimationAssets::load().
 inline constexpr std::string_view kClipsCall = "aylo.animation.clips";          ///< The clip names of a file.
 inline constexpr std::string_view kLoadGraphCall = "aylo.animation.loadGraph";  ///< AnimGraphAssets::load().
+inline constexpr std::string_view kBoneCall = "aylo.animation.bone";            ///< The entity of an exposed bone.
 
 /// @brief The arguments of `aylo.animation.load`: asks for a model file, for its skeleton and clips.
 struct LoadAnimationsArguments {
@@ -60,6 +62,20 @@ struct GraphResult {
     core::asset::AssetId graph;  ///< The file's id.
 };
 AYLO_ECS_CALL_DATA(GraphResult, "aylo.animation.GraphResult", graph);
+
+/// @brief The arguments of `aylo.animation.bone`: an animated entity and the name of one of its exposed bones.
+struct BoneArguments {
+    ecs::Entity entity;  ///< The entity with the aylo.Animator.
+    ecs::String name;    ///< The bone's name, as the model file names it.
+};
+AYLO_ECS_CALL_DATA(BoneArguments, "aylo.animation.BoneArguments", entity, name);
+
+/// @brief The result of `aylo.animation.bone`.
+struct BoneResult {
+    ecs::Entity bone;    ///< The bone's entity, alive; null if the bone is not exposed, or not yet.
+    bool found = false;  ///< Whether `bone` is one.
+};
+AYLO_ECS_CALL_DATA(BoneResult, "aylo.animation.BoneResult", bone, found);
 
 /// @brief Registers `aylo.animation.load` and `aylo.animation.clips` on @p app, on the `aylo.AnimationAssets`
 /// resource, `aylo.animation.loadGraph` on `aylo.AnimGraphAssets`, and the plugin's setup forms. Called by the
