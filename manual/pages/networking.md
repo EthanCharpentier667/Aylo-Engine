@@ -15,6 +15,9 @@ messages: you decide **which side owns what**, and the engine replicates the res
 - **A state the server owns is followed by the clients.** A [state machine](states.md#states-the-server-owns) declared
   with `replicate = true` (the phase of a match) is changed by the server only, and every client goes through the same
   changes.
+- **Animations follow the server.** An animated entity's `aylo.Animator` on the server is summed up in a replicated
+  `aylo.AnimatorSync` that each client's animator follows: drive the animation from server scripts, see
+  [Animation](animation.md#which-side).
 - **Events do not cross the network.** To tell the other side something lasting, put it in a replicated component (for
   example the duel's `game.Winner`, spawned by the server when a laser hits). For a moment or a request (a kick, a
   goal, a player picking a team), send [your own messages](#your-own-messages).
