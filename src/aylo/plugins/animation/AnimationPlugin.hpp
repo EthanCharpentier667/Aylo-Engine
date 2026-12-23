@@ -20,15 +20,19 @@ class App;
 namespace aylo::plugins::animation {
 
 /// @brief Skeletal animation (docs/animation/design.md), on the server and the client: inserts the AnimationAssets
-/// resource and registers `aylo.animation.load` (`engine.assets.animations`) and `aylo.animation.clips`.
+/// and AnimGraphAssets resources and registers `aylo.animation.load` (`engine.assets.animations`),
+/// `aylo.animation.clips` and `aylo.animation.loadGraph` (`engine.assets.animgraph`).
 ///
-/// @details One system, on both sides: PreUpdate "aylo.Animation.Read" reads each queued file
-/// (model::loadAnimations()); a file that cannot be read fails with a message on the error output naming it. It
-/// requires no other plugin.
+/// @details Its systems run on both sides: PreUpdate "aylo.Animation.Read" reads each queued model file
+/// (model::loadAnimations()) and "aylo.Animation.ReadGraphs" each queued `.animgraph`; a file that cannot be read fails
+/// with a message on the error output naming it. PostUpdate "aylo.Animation.Animate" steps the graph of each Animator
+/// that has one, advances it and computes its pose. Graph files are hot reloaded. It requires no other plugin.
 class AYLO_PLUGIN_ANIMATION_API AnimationPlugin : public ecs::Plugin {
   public:
     static constexpr std::string_view kName = "aylo.Animation";             ///< The plugin's name.
     static constexpr std::string_view kReadSystem = "aylo.Animation.Read";  ///< Reads the queued files.
+    /// @brief Reads the queued animation graphs.
+    static constexpr std::string_view kReadGraphsSystem = "aylo.Animation.ReadGraphs";
     /// Advances the Animators and computes their poses (PostUpdate, both sides).
     static constexpr std::string_view kAnimateSystem = "aylo.Animation.Animate";
 

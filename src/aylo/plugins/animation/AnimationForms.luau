@@ -1,4 +1,5 @@
 engine.assets.animations = engine.forms.file("engine.assets.animations", "aylo.animation.load", {})
+engine.assets.animgraph = engine.forms.file("engine.assets.animgraph", "aylo.animation.loadGraph", {})
 
 -- engine.animation.clips(ctx, animations) -> the names of the clips of a file (its id, from engine.assets.animations),
 -- in the file's order. Fails with the reason when the file cannot be read.
@@ -62,6 +63,8 @@ local function start(form, animator, clip, fade, options)
 	forms.boolean(form, options, "loop")
 	forms.number(form, options, "speed")
 	animations = animations or animator.animations
+	-- The script drives the animator now: its graph waits until engine.animation.resume.
+	animator.direct = true
 	if options.loop ~= nil then
 		animator.loop = options.loop
 	end
@@ -119,10 +122,88 @@ end
 
 engine.forms.describe("engine.animation.stop", "(animator: any) -> ()")
 engine.animation.stop = function(animator)
-	animatorOf("engine.animation.stop", animator).playing = false
+	animator = animatorOf("engine.animation.stop", animator)
+	animator.playing = false
+	animator.direct = true
 end
 
+-- Plays the animator again, and gives it back to its graph if it has one.
 engine.forms.describe("engine.animation.resume", "(animator: any) -> ()")
 engine.animation.resume = function(animator)
-	animatorOf("engine.animation.resume", animator).playing = true
+	animator = animatorOf("engine.animation.resume", animator)
+	animator.playing = true
+	animator.direct = false
+end
+
+-- engine.animation.set / trigger / get: the parameters of an animator's graph, kept in the animator itself (the lists
+-- parameterNames and parameterValues), so they replicate with it. A bool is stored as 1 or 0.
+--
+--   engine.animation.set(animator, "speed", velocity.x)
+--   engine.animation.set(animator, "grounded", true)
+--   engine.animation.trigger(animator, "attack")
+
+-- Fails unless `name` names a parameter.
+local function parameterOf(form, name)
+	if type(name) ~= "string" or name == "" then
+		engine.forms.fail(form, "expected the parameter's name second")
+	end
+	return engine.assetId(name)
+end
+
+local function setParameter(animator, id, value)
+	local names = animator.parameterNames or {}
+	local values = animator.parameterValues or {}
+	for index, name in names do
+		if name == id then
+			values[index] = value
+			animator.parameterValues = values
+			return
+		end
+	end
+	-- Lists of different lengths (a table written by hand) are cut to the shorter one, as the engine reads them.
+	local count = math.min(#names, #values)
+	local keptNames, keptValues = {}, {}
+	for index = 1, count do
+		keptNames[index] = names[index]
+		keptValues[index] = values[index]
+	end
+	table.insert(keptNames, id)
+	table.insert(keptValues, value)
+	animator.parameterNames = keptNames
+	animator.parameterValues = keptValues
+end
+
+engine.forms.describe("engine.animation.set", "(animator: any, name: string, value: number | boolean) -> ()")
+engine.animation.set = function(animator, name, value)
+	local form = "engine.animation.set"
+	animator = animatorOf(form, animator)
+	local id = parameterOf(form, name)
+	if type(value) == "boolean" then
+		value = if value then 1 else 0
+	elseif type(value) ~= "number" then
+		engine.forms.fail(form, "expected the value third: a number or a boolean")
+	end
+	setParameter(animator, id, value)
+end
+
+engine.forms.describe("engine.animation.trigger", "(animator: any, name: string) -> ()")
+engine.animation.trigger = function(animator, name)
+	local form = "engine.animation.trigger"
+	animator = animatorOf(form, animator)
+	setParameter(animator, parameterOf(form, name), 1)
+end
+
+-- The value a script gave the parameter, or nil if it gave none (the graph's default then applies).
+engine.forms.describe("engine.animation.get", "(animator: any, name: string) -> number?")
+engine.animation.get = function(animator, name)
+	local form = "engine.animation.get"
+	animator = animatorOf(form, animator)
+	local id = parameterOf(form, name)
+	local values = animator.parameterValues or {}
+	for index, parameter in animator.parameterNames or {} do
+		if parameter == id then
+			return values[index]
+		end
+	end
+	return nil
 end

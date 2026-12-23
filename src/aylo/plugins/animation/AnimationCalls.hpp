@@ -22,6 +22,7 @@ namespace aylo::plugins::animation {
 
 inline constexpr std::string_view kLoadAnimationsCall = "aylo.animation.load";  ///< AnimationAssets::load().
 inline constexpr std::string_view kClipsCall = "aylo.animation.clips";          ///< The clip names of a file.
+inline constexpr std::string_view kLoadGraphCall = "aylo.animation.loadGraph";  ///< AnimGraphAssets::load().
 
 /// @brief The arguments of `aylo.animation.load`: asks for a model file, for its skeleton and clips.
 struct LoadAnimationsArguments {
@@ -48,8 +49,21 @@ struct ClipsResult {
 };
 AYLO_ECS_CALL_DATA(ClipsResult, "aylo.animation.ClipsResult", names, error);
 
+/// @brief The arguments of `aylo.animation.loadGraph`: asks for an animation graph file.
+struct LoadGraphArguments {
+    ecs::String path;  ///< The `.animgraph` file, from the assets folder.
+};
+AYLO_ECS_CALL_DATA(LoadGraphArguments, "aylo.animation.LoadGraphArguments", path);
+
+/// @brief The result of `aylo.animation.loadGraph`.
+struct GraphResult {
+    core::asset::AssetId graph;  ///< The file's id.
+};
+AYLO_ECS_CALL_DATA(GraphResult, "aylo.animation.GraphResult", graph);
+
 /// @brief Registers `aylo.animation.load` and `aylo.animation.clips` on @p app, on the `aylo.AnimationAssets`
-/// resource, and the plugin's setup forms. Called by the AnimationPlugin.
+/// resource, `aylo.animation.loadGraph` on `aylo.AnimGraphAssets`, and the plugin's setup forms. Called by the
+/// AnimationPlugin.
 AYLO_PLUGIN_ANIMATION_API void addAnimationCalls(ecs::App& app);
 
 /// @brief Registers the setup forms `engine.assets.animations` and `engine.animation.clips` on @p registry: its library

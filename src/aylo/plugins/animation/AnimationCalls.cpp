@@ -16,12 +16,17 @@
 #include "aylo/ecs/app/PluginRegistry.hpp"
 #include "aylo/ecs/system/ResourceParam.hpp"
 #include "aylo/model/Clip.hpp"
+#include "plugins/animation/AnimGraphAssets.hpp"
 #include "plugins/animation/AnimationAssets.hpp"
 
 namespace aylo::plugins::animation {
 namespace {
 AnimationsResult loadAnimations(ecs::ResMut<AnimationAssets> assets, const LoadAnimationsArguments& arguments) {
     return AnimationsResult{.animations = assets->load(std::filesystem::path{arguments.path.view()})};
+}
+
+GraphResult loadGraph(ecs::ResMut<AnimGraphAssets> graphs, const LoadGraphArguments& arguments) {
+    return GraphResult{.graph = graphs->load(std::filesystem::path{arguments.path.view()})};
 }
 
 ClipsResult listClips(ecs::ResMut<AnimationAssets> assets, const ClipsArguments& arguments) {
@@ -52,6 +57,7 @@ void addAnimationForms(ecs::PluginRegistry& registry) {
 void addAnimationCalls(ecs::App& app) {
     app.addCall(std::string{kLoadAnimationsCall}, &loadAnimations);
     app.addCall(std::string{kClipsCall}, &listClips);
+    app.addCall(std::string{kLoadGraphCall}, &loadGraph);
     addAnimationForms(app.getPluginRegistry());
 }
 
