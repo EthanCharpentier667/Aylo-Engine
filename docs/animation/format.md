@@ -77,15 +77,41 @@ Every value is stored as a float: a bool or a trigger is 0 or 1.
 
 ### `[state]`
 
-The first state is where an animator starts.
+The first state is where an animator starts. A state plays one clip, or blends several (a **blend state**, when it
+has an `x` parameter).
 
 | Key | Value | Default | Meaning |
 |---|---|---|---|
 | `name` | string | required | Unique in the file |
-| `clip` | string | none | The clip's name; none: the rest pose |
-| `animations` | string | none | The file of the clip, from `assets/`; none: the animator's `skeleton` |
+| `clip` | string | none | The clip's name; none: the rest pose. Not in a blend state |
+| `animations` | string | none | The file of the clip, from `assets/`; none: the animator's `skeleton`. Not in a blend state |
 | `speed` | number | `1` | The animator's `speed` in this state |
-| `loop` | `true`/`false` | `true` | Whether the clip loops |
+| `loop` | `true`/`false` | `true` | Whether the clip (a blend's cycle) loops |
+| `x` | string | none | A `float` or `int` parameter: the state blends its `motion` lines along it (a 1D blend tree) |
+| `y` | string | none | With `x`, a second parameter: the motions are points on a plane (a 2D blend space) |
+
+A blend state has one entry per clip, at least one:
+
+```text
+[state name="move" x="speed"]
+motion = { clip="Idle", x=0 }
+motion = { clip="Walk", x=1.5 }
+motion = { clip="Run", x=5, animations="characters/run.fbx" }
+
+[state name="strafe" x="moveX" y="moveY"]
+motion = { clip="Idle", x=0, y=0 }
+motion = { clip="Forward", x=0, y=1 }
+motion = { clip="Right", x=1, y=0 }
+```
+
+| Key | Value | Default | Meaning |
+|---|---|---|---|
+| `clip` | string | required | The clip's name |
+| `animations` | string | the `skeleton`'s file | Its file, from `assets/` |
+| `x` | number | required | Where the clip plays alone, on the `x` parameter |
+| `y` | number | required in a 2D blend, refused in a 1D one | Where it plays alone, on the `y` parameter |
+
+Two motions of a state are never at the same place.
 
 ### `[transition]`
 
@@ -118,7 +144,24 @@ Each frame, before the animator advances (`stepGraph()`, `StateMachine.cpp`):
    conditions all hold, passes: the triggers it tested are reset to 0 and the animator enters `to` from the clip's
    start, faded over the transition's `fade`. One transition at most a frame.
 
-Entering a state writes the animator's `state`, `animations`, `clip`, `loop`, `speed`, `time` (0) and `playing`. An
+Entering a state writes the animator's `state`, `animations`, `clip`, `loop`, `speed`, `time` (0) and `playing`. A
+blend state plays no clip of its own: `clip` and `animations` are none. The crossfade out of a blend state keeps the
+state in `fromState`, so the blend goes on under the fade.
+
+## Blending
+
+The weights of a blend state's motions come from its parameters, every frame (`BlendSpace.cpp`):
+
+- **1D**: the two motions around the value share it linearly; below the first or past the last, that motion alone.
+- **2D**: the motions' points are triangulated once, when the file is read (greedy: shortest edges first, none
+  crossing another or passing through a point). Inside a triangle, the weights are barycentric; outside them all,
+  linear along the nearest edge, or the nearest point. Points all on a line have no triangle, only their edges.
+
+**Cycles in step.** In a blend state the animator's `time` is the part of the cycle played, 0 to 1, and each motion
+is sampled at that part of its own clip. The cycle lasts the weighted mean of the clips' durations, so each clip plays
+at about its own pace and the feet of a walk and a run land together: a change of the weights never moves the
+cycle. A clip not loaded yet, or missing, gives its weight to the others. An `exit` in a blend state compares with
+that part. An
 animator whose `direct` is true (after `engine.animation.play`, `crossfade` or `stop`) is not stepped until `resume`.
 
 ## Errors
