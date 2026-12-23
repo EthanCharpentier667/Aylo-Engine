@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <random>
 #include <span>
 #include <string>
 #include <string_view>
@@ -184,8 +185,10 @@ inline std::vector<std::byte> triangleBuffer() {
 class AssetsFolder {
   public:
     AssetsFolder() {
+        // A random part as well: the test programs run at the same time, each with its own counter.
+        static const unsigned int kProcess = std::random_device{}();
         static std::atomic<int> counter{0};
-        _root = std::filesystem::temp_directory_path() / std::format("aylo_mesh_tests_{}", ++counter);
+        _root = std::filesystem::temp_directory_path() / std::format("aylo_mesh_tests_{:08x}_{}", kProcess, ++counter);
         std::filesystem::create_directories(_root / "models");
     }
     ~AssetsFolder() { std::filesystem::remove_all(_root); }
