@@ -5,8 +5,8 @@ ECS plugin: one shared library `plugin-<name>` in one folder, namespace `aylo::p
 
 ## Boundaries
 
-- A plugin depends on `core`, `ecs`, glm, the contracts and the plugins it requires, plus its own private packages
-  (physics engine, JSON, shader compiler, image decoding). Never on a `platform-*`, `render-*`, `audio-*`, `luau`,
+- A plugin depends on `core`, `ecs`, glm, the contracts, `model` (the model files) and the plugins it requires, plus
+  its own private packages (physics engine, JSON, shader compiler, image decoding). Never on a `platform-*`, `render-*`, `audio-*`, `luau`,
   `scripting`, `engine` or `replication` target.
 - The graphics plugin starts the backend from a registry the backend libraries fill, so no plugin depends on a backend.
 - The plugin graph has no cycle. The graphics plugin knows no plugin that draws; each drawing plugin is ordered against

@@ -34,6 +34,7 @@ One line per module; the detail of each (classes, files) is in `docs/Modules.md`
 | `src/aylo/scripting/` | `scripting` | The bridge turning what scripts declare into ECS data (`docs/scripting/plan.md`) |
 | `src/aylo/engine/` | `engine` | Runs a game folder: settings, loads the plugin and backend libraries, scripting, replication, reloads (`docs/engine/design.md`) |
 | `src/aylo/contract/` | `contract-*` | One interface per kind of backend, with its vocabulary (`docs/Backend.md`) |
+| `src/aylo/model/` | `model` | Reads the 3D model files (glTF, FBX, OBJ) into plain data, no GPU, no ECS: the mesh plugin and, later, the animation plugin on both sides |
 | `src/aylo/platform/`, `render/`, `audio/` | `platform-*`, `render-*`, `audio-*` | Backends fulfilling a contract; each wraps one third-party library (`platform-glfw`, `platform-sdl`, `render-vulkan`, `audio-miniaudio`) |
 | `src/aylo/backend/` | `backend-*` | Backends that fulfil the platform and renderer contracts together: `backend-raylib` (one library for both) and `backend-null` (no window, nothing drawn, for servers and tests) |
 | `src/aylo/interop/` | `interop-*` | What a renderer needs from a platform, per graphics API |
@@ -75,7 +76,8 @@ One line per module; the detail of each (classes, files) is in `docs/Modules.md`
 ```
 core <-  ecs, contract-*
 contract-*  <-  platform-*, render-*, audio-*, backend-*   (loaded by the engine, built before the executables)
-ecs, contract-*  <-  plugin-*                   (loaded by the engine, built before the executables)
+core, contract-renderer  <-  model
+ecs, contract-*, model  <-  plugin-*            (loaded by the engine, built before the executables)
 luau <-  scripting
 network  <-  replication
 ecs      <-  replication, scripting
@@ -93,8 +95,8 @@ scripting, replication  <-  engine  <-  executables, examples
   contract.
 - Backends link their contract only. They never depend on each other; what a renderer needs from a window goes through
   `interop-*`. A window library, miniaudio and the like never leave their backend folder.
-- A plugin depends on `core`, `ecs`, glm, the contracts and the plugins it requires, plus private packages. Never on a
-  `platform-*`, `render-*`, `audio-*` or `luau` target.
+- A plugin depends on `core`, `ecs`, glm, the contracts, `model` and the plugins it requires, plus private packages.
+  Never on a `platform-*`, `render-*`, `audio-*` or `luau` target.
 - `engine` links `core`, `ecs`, `luau`, `scripting`, `replication`, and nothing depends on it but the executables,
   examples and its tests. It links no plugin and no backend: it loads them from their libraries (`plugins/` next to the
   executable, `<game>/plugins/`; `lib/` holds the rest), as `project.luau` names them. A program can

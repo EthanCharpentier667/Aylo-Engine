@@ -116,7 +116,7 @@ base colour's `KHR_texture_transform` applied to every map. `StaticMeshDesc` gai
 `colors` and `uv2`, each in a vertex buffer of its own (bindings 1 to 3): a mesh without one binds the pass's default
 data (one buffer of tangents along X, white and zero UVs, grown for the largest mesh, its old versions kept until the
 pass goes since frames in flight may read them), so a model pays only for what it has. Tangents come from the file, or
-MikkTSpace (`mesh/detail/Tangents`, private) for the vertices without one, and only for a model with a normal map.
+MikkTSpace (`model/detail/Tangents`, private to the `model` library) for the vertices without one, and only for a model with a normal map.
 
 Set 1 of the static mesh layout holds a part's five textures (`MeshPartTextures`, per part and frame in flight,
 rewritten when a texture changes or goes, as a material's set 2); a game mesh shader still reads only the first, as
