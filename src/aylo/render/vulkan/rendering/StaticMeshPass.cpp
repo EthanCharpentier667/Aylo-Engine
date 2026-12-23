@@ -12,14 +12,15 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <format>
+#include <glm/ext/matrix_float4x4.hpp>
 #include <glm/ext/vector_float2.hpp>
 #include <glm/ext/vector_float3.hpp>
 #include <glm/ext/vector_float4.hpp>
+#include <glm/ext/vector_uint4.hpp>
+#include <glm/ext/vector_uint4_sized.hpp>
 #include <memory>
 #include <optional>
 #include <span>
-#include <stdexcept>
 #include <utility>
 #include <vector>
 #include <vulkan/vulkan_raii.hpp>
@@ -64,18 +65,53 @@ static_assert(sizeof(StaticMeshConstants) <= kMaxPushConstantsSize, "The push co
 
 /// @brief Vertices the default vertex data covers at first; it doubles from there.
 constexpr std::uint32_t kInitialDefaultVertices = 4096;
-/// @brief Bytes of default data per vertex: a tangent, a colour, a second UV.
-constexpr std::size_t kDefaultVertexBytes = (2 * sizeof(glm::vec4)) + sizeof(glm::vec2);
+/// @brief Bytes of default data per vertex: a tangent, a colour, a second UV, the joints and the weights.
+constexpr std::size_t kDefaultVertexBytes = (3 * sizeof(glm::vec4)) + sizeof(glm::vec2) + sizeof(glm::u16vec4);
+
+/// @brief Joint matrices a buffer of joints holds when it is first made: it doubles from there.
+constexpr std::size_t kInitialJoints = 256;
+
+/// @brief The vertex buffers of every static mesh pipeline: the vertices, then the tangents, the colours, the second
+/// UVs, the skin's joints and its weights, each in a buffer of its own.
+constexpr std::array kVertexBindings{
+    vk::VertexInputBindingDescription{0, sizeof(StaticMeshVertex), vk::VertexInputRate::eVertex},
+    vk::VertexInputBindingDescription{1, sizeof(glm::vec4), vk::VertexInputRate::eVertex},
+    vk::VertexInputBindingDescription{2, sizeof(glm::vec4), vk::VertexInputRate::eVertex},
+    vk::VertexInputBindingDescription{3, sizeof(glm::vec2), vk::VertexInputRate::eVertex},
+    vk::VertexInputBindingDescription{4, sizeof(glm::u16vec4), vk::VertexInputRate::eVertex},
+    vk::VertexInputBindingDescription{5, sizeof(glm::vec4), vk::VertexInputRate::eVertex}};
+
+/// @brief Their attributes, at the locations of mesh.vert.glsl.
+constexpr std::array kVertexAttributes{
+    vk::VertexInputAttributeDescription{0, 0, vk::Format::eR32G32B32Sfloat, offsetof(StaticMeshVertex, position)},
+    vk::VertexInputAttributeDescription{1, 0, vk::Format::eR32G32B32Sfloat, offsetof(StaticMeshVertex, normal)},
+    vk::VertexInputAttributeDescription{2, 0, vk::Format::eR32G32Sfloat, offsetof(StaticMeshVertex, uv)},
+    vk::VertexInputAttributeDescription{3, 1, vk::Format::eR32G32B32A32Sfloat, 0},
+    vk::VertexInputAttributeDescription{4, 2, vk::Format::eR32G32B32A32Sfloat, 0},
+    vk::VertexInputAttributeDescription{5, 3, vk::Format::eR32G32Sfloat, 0},
+    vk::VertexInputAttributeDescription{6, 4, vk::Format::eR16G16B16A16Uint, 0},
+    vk::VertexInputAttributeDescription{7, 5, vk::Format::eR32G32B32A32Sfloat, 0},
+};
 
 /// @brief Draws a buffer of mesh draws holds when it is first made: it doubles from there.
 constexpr std::size_t kInitialDraws = 64;
 
+/// @return Where the default joints start in a buffer of default data covering @p capacity vertices.
+constexpr std::size_t defaultJointsOffset(std::size_t capacity) noexcept {
+    return capacity * ((2 * sizeof(glm::vec4)) + sizeof(glm::vec2));
+}
+
+/// @return Where the default weights start in it: after the joints, aligned as a vec4 for the vertex fetch.
+constexpr std::size_t defaultWeightsOffset(std::size_t capacity) noexcept {
+    return defaultJointsOffset(capacity) + (capacity * sizeof(glm::u16vec4));
+}
+
 /// @return A pool for one set of one storage buffer per frame in flight.
 descriptor::DescriptorPool createPool(const core::Device& device, std::size_t framesInFlight) {
     const auto frames = static_cast<std::uint32_t>(framesInFlight);
-    // Two sets per frame (the pictures' and the shadow pass's), each with three buffers, the atlas and the sky's two
+    // Two sets per frame (the pictures' and the shadow pass's), each with four buffers, the atlas and the sky's two
     // maps.
-    const std::array sizes{vk::DescriptorPoolSize{vk::DescriptorType::eStorageBuffer, frames * 6},
+    const std::array sizes{vk::DescriptorPoolSize{vk::DescriptorType::eStorageBuffer, frames * 8},
                            vk::DescriptorPoolSize{vk::DescriptorType::eCombinedImageSampler, frames * 6}};
     return descriptor::DescriptorPool{device, frames * 2, sizes};
 }
@@ -116,23 +152,9 @@ pipeline::GraphicsPipeline buildPipeline(const core::Device& device, const vk::r
                                          vk::Format colorFormat, vk::Format depthFormat,
                                          const vk::raii::PipelineCache* cache,
                                          const contract::renderer::RenderState* state) {
-    // The vertices, then the tangents, the colours and the second UVs, each in a buffer of its own.
-    const std::array bindings{
-        vk::VertexInputBindingDescription{0, sizeof(StaticMeshVertex), vk::VertexInputRate::eVertex},
-        vk::VertexInputBindingDescription{1, sizeof(glm::vec4), vk::VertexInputRate::eVertex},
-        vk::VertexInputBindingDescription{2, sizeof(glm::vec4), vk::VertexInputRate::eVertex},
-        vk::VertexInputBindingDescription{3, sizeof(glm::vec2), vk::VertexInputRate::eVertex}};
-    const std::array attributes{
-        vk::VertexInputAttributeDescription{0, 0, vk::Format::eR32G32B32Sfloat, offsetof(StaticMeshVertex, position)},
-        vk::VertexInputAttributeDescription{1, 0, vk::Format::eR32G32B32Sfloat, offsetof(StaticMeshVertex, normal)},
-        vk::VertexInputAttributeDescription{2, 0, vk::Format::eR32G32Sfloat, offsetof(StaticMeshVertex, uv)},
-        vk::VertexInputAttributeDescription{3, 1, vk::Format::eR32G32B32A32Sfloat, 0},
-        vk::VertexInputAttributeDescription{4, 2, vk::Format::eR32G32B32A32Sfloat, 0},
-        vk::VertexInputAttributeDescription{5, 3, vk::Format::eR32G32Sfloat, 0},
-    };
     pipeline::GraphicsPipeline::Builder builder;
     builder.setShaders(vertex, fragment)
-        .setVertexInput(bindings, attributes)
+        .setVertexInput(kVertexBindings, kVertexAttributes)
         .setBlend(pipeline::GraphicsPipeline::BlendMode::kPremultipliedAlpha)
         .setColorFormat(colorFormat)
         .setDepth(depthFormat, true)
@@ -145,28 +167,6 @@ pipeline::GraphicsPipeline buildPipeline(const core::Device& device, const vk::r
             .setDepthBias(state->depthBias, state->depthBiasSlope);
     }
     return builder.build(device, cache);
-}
-
-/// @throws std::invalid_argument If an index of @p desc names no vertex, or a part goes past its indices.
-void validate(const contract::renderer::StaticMeshDesc& desc) {
-    if (desc.vertices.empty() || desc.indices.empty()) {
-        throw std::invalid_argument("A static mesh needs vertices and indices");
-    }
-    for (const std::uint32_t index : desc.indices) {
-        if (index >= desc.vertices.size()) {
-            throw std::invalid_argument(
-                std::format("A static mesh index ({}) names no vertex (it has {})", index, desc.vertices.size()));
-        }
-    }
-    for (const contract::renderer::StaticMeshPart& part : desc.parts) {
-        if (static_cast<std::size_t>(part.indexOffset) + part.indexCount > desc.indices.size()) {
-            throw std::invalid_argument("A static mesh part goes past its indices");
-        }
-    }
-    const auto fits = [&desc](std::size_t count) { return count == 0 || count == desc.vertices.size(); };
-    if (!fits(desc.tangents.size()) || !fits(desc.colors.size()) || !fits(desc.uv2.size())) {
-        throw std::invalid_argument("A static mesh's tangents, colours and second UVs are empty or one per vertex");
-    }
 }
 
 }  // namespace
@@ -209,6 +209,13 @@ StaticMeshPass::StaticMeshPass(const core::Device& device, const memory::Allocat
                                   vk::BufferUsageFlagBits::eStorageBuffer, memory::Allocator::MemoryAccess::kStaging);
         device.setName(*frame.shadowTiles->getBuffer(), "Shadow tiles");
         writeBuffer(frame, kShadowTilesBinding, *frame.shadowTiles);
+        // One identity matrix, so the binding is valid before the first skinned draw.
+        const glm::mat4 identity{1.0F};
+        frame.joints.emplace(allocator, sizeof(glm::mat4), vk::BufferUsageFlagBits::eStorageBuffer,
+                             memory::Allocator::MemoryAccess::kStaging);
+        frame.joints->write(std::as_bytes(std::span{&identity, 1}));
+        device.setName(*frame.joints->getBuffer(), "Joint matrices");
+        writeBuffer(frame, kJointsBinding, *frame.joints);
         uploadLights(index, noLights, false);
     }
 }
@@ -241,24 +248,11 @@ void StaticMeshPass::writeBuffer(Frame& frame, std::uint32_t binding, const memo
 pipeline::GraphicsPipeline StaticMeshPass::createShadowPipeline(const vk::raii::ShaderModule& vertex,
                                                                 const vk::raii::ShaderModule* fragment,
                                                                 contract::renderer::CullMode cull) const {
-    const std::array bindings{
-        vk::VertexInputBindingDescription{0, sizeof(StaticMeshVertex), vk::VertexInputRate::eVertex},
-        vk::VertexInputBindingDescription{1, sizeof(glm::vec4), vk::VertexInputRate::eVertex},
-        vk::VertexInputBindingDescription{2, sizeof(glm::vec4), vk::VertexInputRate::eVertex},
-        vk::VertexInputBindingDescription{3, sizeof(glm::vec2), vk::VertexInputRate::eVertex}};
-    const std::array attributes{
-        vk::VertexInputAttributeDescription{0, 0, vk::Format::eR32G32B32Sfloat, offsetof(StaticMeshVertex, position)},
-        vk::VertexInputAttributeDescription{1, 0, vk::Format::eR32G32B32Sfloat, offsetof(StaticMeshVertex, normal)},
-        vk::VertexInputAttributeDescription{2, 0, vk::Format::eR32G32Sfloat, offsetof(StaticMeshVertex, uv)},
-        vk::VertexInputAttributeDescription{3, 1, vk::Format::eR32G32B32A32Sfloat, 0},
-        vk::VertexInputAttributeDescription{4, 2, vk::Format::eR32G32B32A32Sfloat, 0},
-        vk::VertexInputAttributeDescription{5, 3, vk::Format::eR32G32Sfloat, 0},
-    };
     return pipeline::GraphicsPipeline::Builder{}
         .setShaders(vertex, fragment != nullptr
                                 ? *fragment
                                 : _shaders->get("staticmesh_shadow.frag", aylo_shader_staticmesh_shadow_frag))
-        .setVertexInput(bindings, attributes)
+        .setVertexInput(kVertexBindings, kVertexAttributes)
         .setCullMode(cullModeOf(cull))
         .setDepth(kWorld3DDepthFormat, true)
         .setDynamicDepthBias()
@@ -377,11 +371,16 @@ void StaticMeshPass::ensureDefaults(std::uint32_t vertices) {
     std::vector<std::byte> bytes(capacity * kDefaultVertexBytes);
     const glm::vec4 tangent{1.0F, 0.0F, 0.0F, 1.0F};
     const glm::vec4 color{1.0F};
+    const glm::vec4 weight{1.0F, 0.0F, 0.0F, 0.0F};
+    // The second UVs and the joints are zeros, as the buffer starts.
+    const std::size_t weights = defaultWeightsOffset(capacity);
     for (std::uint32_t vertex = 0; vertex < capacity; ++vertex) {
         std::memcpy(std::span{bytes}.subspan(vertex * sizeof(glm::vec4), sizeof(glm::vec4)).data(), &tangent,
                     sizeof(tangent));
         std::memcpy(std::span{bytes}.subspan((capacity + vertex) * sizeof(glm::vec4), sizeof(glm::vec4)).data(), &color,
                     sizeof(color));
+        std::memcpy(std::span{bytes}.subspan(weights + (vertex * sizeof(glm::vec4)), sizeof(glm::vec4)).data(), &weight,
+                    sizeof(weight));
     }
     _defaults.buffer.emplace(*_allocator, bytes.size(), vk::BufferUsageFlagBits::eVertexBuffer,
                              memory::Allocator::MemoryAccess::kStaging);
@@ -397,11 +396,18 @@ void StaticMeshPass::bindMesh(const vk::raii::CommandBuffer& commandBuffer, cons
     }
     const vk::Buffer defaults = *_defaults.buffer->getBuffer();
     const vk::DeviceSize capacity = _defaults.capacity;
-    const std::array buffers{*mesh.vertices.getBuffer(), mesh.tangents ? *mesh.tangents->getBuffer() : defaults,
+    const std::array buffers{*mesh.vertices.getBuffer(),
+                             mesh.tangents ? *mesh.tangents->getBuffer() : defaults,
                              mesh.colors ? *mesh.colors->getBuffer() : defaults,
-                             mesh.uv2 ? *mesh.uv2->getBuffer() : defaults};
-    const std::array<vk::DeviceSize, 4> offsets{0, 0, mesh.colors ? 0 : capacity * sizeof(glm::vec4),
-                                                mesh.uv2 ? 0 : capacity * 2 * sizeof(glm::vec4)};
+                             mesh.uv2 ? *mesh.uv2->getBuffer() : defaults,
+                             mesh.joints ? *mesh.joints->getBuffer() : defaults,
+                             mesh.weights ? *mesh.weights->getBuffer() : defaults};
+    const std::array<vk::DeviceSize, 6> offsets{0,
+                                                0,
+                                                mesh.colors ? 0 : capacity * sizeof(glm::vec4),
+                                                mesh.uv2 ? 0 : capacity * 2 * sizeof(glm::vec4),
+                                                mesh.joints ? 0 : defaultJointsOffset(_defaults.capacity),
+                                                mesh.weights ? 0 : defaultWeightsOffset(_defaults.capacity)};
     commandBuffer.bindVertexBuffers(0, buffers, offsets);
     commandBuffer.bindIndexBuffer(*mesh.indices.getBuffer(), 0, vk::IndexType::eUint32);
 }
@@ -439,7 +445,7 @@ pipeline::GraphicsPipeline StaticMeshPass::createMaterialPipeline(
 
 GpuStaticMesh StaticMeshPass::upload(const memory::Allocator& allocator,
                                      const contract::renderer::StaticMeshDesc& desc) {
-    validate(desc);
+    validateStaticMesh(desc);
     memory::Buffer vertices{allocator, std::as_bytes(std::span{desc.vertices}).size(),
                             vk::BufferUsageFlagBits::eVertexBuffer, memory::Allocator::MemoryAccess::kStaging};
     vertices.write(std::as_bytes(std::span{desc.vertices}));
@@ -471,22 +477,28 @@ GpuStaticMesh StaticMeshPass::upload(const memory::Allocator& allocator,
     mesh.tangents = extra(std::as_bytes(std::span{desc.tangents}), "Static mesh tangents");
     mesh.colors = extra(std::as_bytes(std::span{desc.colors}), "Static mesh colours");
     mesh.uv2 = extra(std::as_bytes(std::span{desc.uv2}), "Static mesh second UVs");
+    mesh.joints = extra(std::as_bytes(std::span{desc.joints}), "Static mesh joints");
+    mesh.weights = extra(std::as_bytes(std::span{desc.weights}), "Static mesh weights");
     return mesh;
 }
 
-void StaticMeshPass::upload(std::size_t frameIndex, std::span<const Draw> draws) {
+void StaticMeshPass::upload(std::size_t frameIndex, std::span<const Draw> draws, std::span<const glm::mat4> joints) {
     Frame& frame = _frames.at(frameIndex);
     frame.draws.assign(draws.begin(), draws.end());
     if (draws.empty()) {
         return;
     }
+    uploadJoints(frame, joints);
     _staging.clear();
     frame.keys.clear();
     for (const Draw& draw : draws) {
         const contract::renderer::StaticMeshBounds bounds =
             draw.mesh != nullptr ? draw.mesh->bounds : contract::renderer::StaticMeshBounds{};
-        _staging.push_back(
-            makeStaticMeshDrawData(draw.world, draw.color, bounds, draw.instanceValues, draw.receiveShadows));
+        StaticMeshDrawData data =
+            makeStaticMeshDrawData(draw.world, draw.color, bounds, draw.instanceValues, draw.receiveShadows);
+        data.skin = skinRangeOf(draw.mesh != nullptr && draw.mesh->joints.has_value(), draw.firstJoint, draw.jointCount,
+                                joints.size());
+        _staging.push_back(data);
         const glm::vec3 center = glm::vec3{draw.world * glm::vec4{(bounds.min + bounds.max) * 0.5F, 1.0F}};
         const bool blendedPart = draw.mesh != nullptr && draw.part < draw.mesh->parts.size() &&
                                  draw.mesh->parts.at(draw.part).alphaMode == contract::renderer::AlphaMode::kBlend;
@@ -509,6 +521,25 @@ void StaticMeshPass::upload(std::size_t frameIndex, std::span<const Draw> draws)
         writeBuffer(frame, kMeshDrawBinding, *frame.buffer);
     }
     frame.buffer->write(bytes);
+}
+
+void StaticMeshPass::uploadJoints(Frame& frame, std::span<const glm::mat4> joints) {
+    if (joints.empty()) {
+        return;
+    }
+    const std::span<const std::byte> bytes = std::as_bytes(joints);
+    if (!frame.joints || frame.joints->getSize() < bytes.size()) {
+        std::size_t capacity = kInitialJoints;
+        while (capacity < joints.size()) {
+            capacity *= 2;
+        }
+        // The frame's fence was waited for: its old buffer is not in use any more.
+        frame.joints.emplace(*_allocator, capacity * sizeof(glm::mat4), vk::BufferUsageFlagBits::eStorageBuffer,
+                             memory::Allocator::MemoryAccess::kStaging);
+        _allocator->getDevice().setName(*frame.joints->getBuffer(), "Joint matrices");
+        writeBuffer(frame, kJointsBinding, *frame.joints);
+    }
+    frame.joints->write(bytes);
 }
 
 void StaticMeshPass::record(const vk::raii::CommandBuffer& commandBuffer, std::size_t frameIndex,

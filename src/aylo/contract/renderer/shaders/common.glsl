@@ -37,9 +37,15 @@ struct AyloMeshDraw {
     vec4 boundsMin;     // xyz: the smallest corner of the model's box, in its space; w: 1 if shadows fall on it.
     vec4 boundsMax;     // xyz: the largest corner.
     vec4 instance[4];   // The draw's `instance uniform` values.
+    uvec4 skin;         // x: its first matrix in ayloJoint; y: how many, 0 for a rigid mesh.
 };
 layout(set = 3, binding = 0, std430) readonly buffer AyloMeshDraws {
     AyloMeshDraw ayloMeshDraws[];
+};
+// The joint matrices of the frame's skinned draws at set 3, binding 6, one after the other: each draw reads its own
+// from `skin.x`, each the joint's pose in the model's space times its inverse bind matrix.
+layout(set = 3, binding = 6, std430) readonly buffer AyloJoints {
+    mat4 ayloJoint[];
 };
 // The frame's lights (LightData.hpp in the Vulkan renderer, std430) at set 3, binding 1: the ambient light, then
 // `count.x` lights in the world's space, laid out as a clustered pass would read them.

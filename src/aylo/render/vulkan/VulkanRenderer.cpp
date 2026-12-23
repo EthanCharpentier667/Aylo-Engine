@@ -395,6 +395,7 @@ void VulkanRenderer::init(contract::platform::IPlatform& platform) {
             .addBinding(rendering::kShadowAtlasBinding, vk::DescriptorType::eCombinedImageSampler, materialStages)
             .addBinding(rendering::kSkySpecularBinding, vk::DescriptorType::eCombinedImageSampler, materialStages)
             .addBinding(rendering::kSkyDiffuseBinding, vk::DescriptorType::eCombinedImageSampler, materialStages)
+            .addBinding(rendering::kJointsBinding, vk::DescriptorType::eStorageBuffer, materialStages)
             .build(*_device));
     // Set 1 of a mesh holds its part's five textures (base colour, metallic-roughness, normal, occlusion, emissive): a
     // game mesh shader only reads the first, as TEXTURE.
@@ -627,6 +628,7 @@ void VulkanRenderer::beginFrame(const contract::renderer::Color& clearColor) {
     _lines3D.clear();
     _staticMeshDraws.clear();
     _staticMeshPartMaterials.clear();
+    _staticMeshJoints.clear();
     _lights3D.clear();
     _environment3D = contract::renderer::Environment3D{};
     _lightsGiven = false;
@@ -1071,10 +1073,14 @@ void VulkanRenderer::drawStaticMesh(const contract::renderer::StaticMeshDraw& dr
     if (_acquiredImage) {
         StaticMeshRequest request{.draw = draw,
                                   .firstPart = static_cast<std::uint32_t>(_staticMeshPartMaterials.size()),
-                                  .partCount = static_cast<std::uint32_t>(draw.partMaterials.size())};
+                                  .partCount = static_cast<std::uint32_t>(draw.partMaterials.size()),
+                                  .firstJoint = static_cast<std::uint32_t>(_staticMeshJoints.size()),
+                                  .jointCount = static_cast<std::uint32_t>(draw.joints.size())};
         request.draw.partMaterials = {};
+        request.draw.joints = {};
         _staticMeshPartMaterials.insert(_staticMeshPartMaterials.end(), draw.partMaterials.begin(),
                                         draw.partMaterials.end());
+        _staticMeshJoints.insert(_staticMeshJoints.end(), draw.joints.begin(), draw.joints.end());
         _staticMeshDraws.push_back(request);
     }
 }
@@ -1284,10 +1290,12 @@ void VulkanRenderer::uploadWorld(std::size_t frameIndex, glm::vec2 viewSize, glm
                                 : rendering::MaterialBinding{},
                 .instanceValues = draw.instanceValues,
                 .castShadows = draw.castShadows,
-                .receiveShadows = draw.receiveShadows});
+                .receiveShadows = draw.receiveShadows,
+                .firstJoint = request.firstJoint,
+                .jointCount = request.jointCount});
         }
     }
-    _staticMeshPass->upload(frameIndex, _meshDraws);
+    _staticMeshPass->upload(frameIndex, _meshDraws, _staticMeshJoints);
     const glm::vec3 camera = _view3D ? _view3D->position : glm::vec3{0.0F};
     const std::vector<contract::renderer::Light3D> selected = rendering::selectLights(_lights3D, camera);
     _shadowPlan = rendering::ShadowPlan{};
