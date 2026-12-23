@@ -13,7 +13,6 @@
 #include <exception>
 #include <filesystem>
 #include <format>
-#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
