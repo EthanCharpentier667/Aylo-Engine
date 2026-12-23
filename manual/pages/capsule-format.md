@@ -115,7 +115,7 @@ How you write a value depends on the type of the field (see [Components](compone
 | `f32`, `f64` | `0.25`, `-40`, `2`, `1.5e3` | a number; write `0.5`, not `.5`; no `inf` or `nan` |
 | `vec2`, `vec3`, `vec4` | `(x, y)`, `(x, y, z)`, `(x, y, z, w)` | parentheses, exactly that many numbers |
 | a length (`width`, `left`, `marginTop`... of `aylo.UiNode`) | `120`, `"50%"`, `"120px"`, `"auto"` | as in a script: a number is pixels; a percentage or `auto` is quoted. See [User interface](ui.md#an-interface-in-a-capsule-file) |
-| `assetId` | `"sprites/ship.png"`, `"game.ship"` | the asset's path from `assets/`, or the `name` a script gave it (an atlas made with `engine.assets.atlas({ name = ... })`, an animation of `aylo.SpriteAnimator`) |
+| `assetId` | `"sprites/ship.png"`, `"game.ship"` | the asset's path from `assets/`, or the `name` a script gave it (an atlas made with `engine.assets.atlas({ name = ... })`, an animation of `aylo.SpriteAnimator`, a clip of `aylo.Animator`) |
 | `string` | `"Player one"` | at most 255 bytes |
 | an enum field (`shape`, `type`, `blend`...) | `"circle"`, `1` | the name of its value, quoted, as in [Enum fields](components.md#enum-fields); its number also works |
 | a list (a [list field](components.md#list-fields), `{ "vec2" }`) | `[1, 2, 3]`, `[(0, 0), (4, 0)]`, `[]` | any number of values of its type, each written as above, replacing the whole list |

@@ -35,7 +35,7 @@ your game never needs a program of its own.
 - **Assets** are the files your game loads, named by their path under `assets/`. See [Assets](assets.md).
 - **Input** comes as actions your game names (`move`, `jump`), bound to keys, the mouse and a gamepad. See
   [Input](input.md).
-- **Animation** reads the skeletons and clips of your 3D characters, on the server and the clients. See
+- **Animation** plays the clips of your 3D characters, with crossfades, on the server and the clients. See
   [Animation](animation.md).
 - **Sound and music** play from a call, a component or an event, in 2D and in 3D. See [Audio](audio.md).
 - **Text** draws from font atlases, sharp at any size. See [Text and fonts](text.md); levels and backgrounds made in

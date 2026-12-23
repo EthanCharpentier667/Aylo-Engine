@@ -11,8 +11,102 @@ engine.settings.plugins = { "aylo.Mesh", "aylo.Animation" }
 ```
 
 !!! note "What is there today"
-    This first part reads the files and tells you the names of their clips. Playing a clip on a model, the state
-    machines of `.animgraph` files, blending and the bones a script can follow come next, on this page.
+    You can play a clip on a model, crossfade to another, slow it down, stop it, and hear when it ends. The state
+    machines of `.animgraph` files, blend trees, layers, and the bones a script can follow come next, on this page.
+
+## Play a clip
+
+Give a model an `aylo.Animator` next to its `aylo.MeshRenderer`. Its `skeleton` is the same model file, and it plays
+one of the file's clips:
+
+```luau
+-- scripts/main.luau (both sides)
+local heroMesh = engine.assets.mesh("characters/hero.glb")
+local hero = engine.assets.animations("characters/hero.glb")
+
+engine.ecs.system("game.SpawnHero", {
+	phase = "Startup",
+	side = "client",
+	run = function(ctx)
+		local animator = { skeleton = hero }
+		engine.animation.play(animator, "Idle")
+		ctx.commands:spawn({
+			["aylo.Transform3D"] = {},
+			["aylo.MeshRenderer"] = { mesh = heroMesh },
+			["aylo.Animator"] = animator,
+		})
+	end,
+})
+```
+
+Every frame, the plugin moves the clip's time, computes the pose of every bone, and the model is drawn in that pose.
+Before the file is read, the model shows its rest pose.
+
+To change what plays, write the animator from a system that lists it under `write`:
+
+```luau
+engine.ecs.system("game.HeroMoves", {
+	phase = "Update",
+	side = "client",
+	query = { read = { "game.Hero" }, write = { "aylo.Animator" } },
+	run = function(ctx)
+		for _, hero, animator in ctx.query do
+			if hero.speed > 3 then
+				engine.animation.crossfade(animator, "Run", 0.2)
+			elseif hero.speed > 0.1 then
+				engine.animation.crossfade(animator, "Walk", 0.2)
+			else
+				engine.animation.crossfade(animator, "Idle", 0.3)
+			end
+		end
+	end,
+})
+```
+
+Calling `play` or `crossfade` every frame is fine: a clip already playing goes on, without starting again.
+
+### Clips from other files
+
+A Mixamo character comes as one file for the character and one file per animation. Ask for each file, and name the
+file of the clip with `animations`:
+
+```luau
+local hero = engine.assets.animations("characters/hero.fbx")
+local jump = engine.assets.animations("characters/jump.fbx")
+
+-- in a system that writes the animator:
+engine.animation.play(animator, "mixamo.com", { animations = jump, loop = false })
+```
+
+Mixamo names every clip `mixamo.com`, so the file tells them apart. The clip moves the bones of the same names (see
+[Files](#files)).
+
+### Hear that a clip ended
+
+A clip played with `loop = false` stops on its last key: `playing` turns `false` and the event `aylo.AnimatorFinished`
+is sent once.
+
+```luau
+engine.ecs.system("game.BackToIdle", {
+	phase = "Update",
+	side = "client",
+	events = { read = { "aylo.AnimatorFinished" } },
+	run = function(ctx)
+		for event in ctx.events.read("aylo.AnimatorFinished") do
+			if event.clip == engine.assetId("Attack") then
+				print("the attack of", event.entity, "is over")
+			end
+		end
+	end,
+})
+```
+
+### Which side
+
+The plugin computes the pose on the server and on the clients, from the same values, so both get the same pose. The
+`aylo.Animator` is not replicated yet: add it on each side that needs it, as above, or in a [capsule](capsules.md)
+(`aylo.Animator = { skeleton = "characters/hero.glb", clip = "Idle" }`), which every side spawns. The server picking
+what plays for every client comes with the replication of the animator.
 
 ## List the clips of a model
 
@@ -62,6 +156,46 @@ bones) fits in both.
 
 ## Reference
 
+### aylo.Animator
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `skeleton` | asset | none | The model file whose skeleton moves: the same file as the `aylo.MeshRenderer`'s `mesh` |
+| `animations` | asset | none | The file of the clip; none: the `skeleton`'s file |
+| `clip` | asset | none | The clip's name (`"Walk"`); none: the rest pose |
+| `time` | number | `0` | Seconds into the clip; a looping clip keeps it within the clip's length |
+| `speed` | number | `1` | Multiplies the time: `2` twice as fast, `0` frozen, below `0` backward |
+| `loop` | boolean | `true` | Whether the clip starts again at its end; `false` stops on its last key |
+| `playing` | boolean | `true` | `false`: the time stands still and the pose stays |
+| `fromAnimations`, `fromClip`, `fromTime` | asset, asset, number | none | The clip being faded out, during a crossfade |
+| `fade`, `fadeDuration` | number | `0` | Seconds since the crossfade started, and how long it lasts; `0`: no crossfade |
+
+Both sides. You rarely write the `from` and `fade` fields: `engine.animation.crossfade` does.
+
+### Functions
+
+| Function | Does |
+|---|---|
+| `engine.animation.play(animator, clip, options?)` | Plays `clip` (its name) from its start. `options`: `animations` (the clip's file), `loop`, `speed`, `fade` (seconds of crossfade, `0` by default). A clip already playing goes on |
+| `engine.animation.crossfade(animator, clip, duration, options?)` | As `play`, blending from what played over `duration` seconds. `options`: `animations`, `loop`, `speed`. A crossfade under way is cut short: the new one starts from the clip that was playing |
+| `engine.animation.stop(animator)` | Freezes the animator in its pose (`playing = false`) |
+| `engine.animation.resume(animator)` | Plays on from where it stopped (`playing = true`) |
+
+`animator` is an `aylo.Animator` from a query that writes it, or the table you give to `spawn`. These functions only
+write its fields: they need no `calls`.
+
+### aylo.AnimatorFinished
+
+| Field | Type | Meaning |
+|---|---|---|
+| `entity` | entity | The entity whose animator played the clip |
+| `clip` | asset | The clip's name, as `engine.assetId("Attack")` |
+
+Sent once, on each side that plays the clip, when a clip with `loop = false` reaches its end. The sprite animator has
+its own event, `aylo.AnimationFinished`.
+
+### Files and calls
+
 | Form or function | Returns | Notes |
 |---|---|---|
 | `engine.assets.animations(path)` | animations id | a `.gltf`, `.glb` or `.fbx` file under `assets/`; the same id as `engine.assetId(path)`. Both sides |
@@ -82,10 +216,24 @@ bones) fits in both.
 | `engine.animation.clips: Animations 'characters/hero.glb': ...` | The file could not be read: missing, not a model, or broken. The rest of the message says why. |
 | `engine.animation.clips: no such animations: ask for them with engine.assets.animations` | The id was never asked for with the form. |
 
+| `engine.animation.play: expected an aylo.Animator first, from a query that writes it` | The first argument is not a component or a table. |
+| `engine.animation.play: expected the clip's name second` | The clip is not a name (a string) or an asset id. |
+| `engine.animation.play: unexpected 'louder', expected 'animations', 'loop', 'speed', 'fade'` | An option the function does not know. |
+| `engine.animation.crossfade: expected the fade's duration third: seconds, 0 or more` | The duration is missing or negative. |
+
+The plugin writes these on the error output, once per animator and clip, and leaves the bones at rest:
+
+- `[Animation] An animator plays a clip '<path>' does not have`: a misspelled clip, or one of another file (give
+  `animations`).
+- `[Animation] The clip '<name>' of '<path>' moves bones the skeleton lacks: <bones>`: the clip was made for another
+  rig, or its bones are named differently. The bones it knows still move.
+
 The plugin also writes `[Animation] Animations '<path>': ...` on the error output when it reads a file it cannot use,
 at the frame after you ask for it, even if no script lists its clips.
 
 ## See also
 
 - [2D and 3D](3d.md), for the models themselves.
+- [Capsules](capsules.md), to spawn an animated model on every side.
+- [Systems](systems.md), for `write` queries and reading events.
 - [Setup forms](setup-forms.md) and [Engine calls](engine-calls.md).
