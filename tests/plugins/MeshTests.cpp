@@ -30,11 +30,15 @@
 #include "aylo/ecs/app/App.hpp"
 #include "aylo/ecs/schedule/RunMode.hpp"
 #include "aylo/ecs/world/World.hpp"
+#include "aylo/model/Clip.hpp"
 #include "aylo/model/detail/GltfLoader.hpp"
 #include "core/asset/exceptions/AssetExceptions.hpp"
 #include "core/vfs/DirectorySource.hpp"
 #include "plugins/AssetDirectory.hpp"
 #include "plugins/AssetLoaders.hpp"
+#include "plugins/animation/AnimationAssets.hpp"
+#include "plugins/animation/AnimationPlugin.hpp"
+#include "plugins/animation/Animator.hpp"
 #include "plugins/mesh/MeshAssets.hpp"
 #include "plugins/mesh/MeshPlugin.hpp"
 #include "plugins/mesh/MeshRenderer.hpp"
@@ -60,6 +64,7 @@ class MeshApp {
         _app.insertResource(aylo::plugins::AssetDirectory{.path = assets.root()});
         aylo::test::plugins::addDrawingPlugins(_app, aylo::test::plugins::makeFakeRegistry(_state),
                                                aylo::test::plugins::makeFakeSettings());
+        _app.addPlugin(aylo::plugins::animation::AnimationPlugin{});
         _app.addPlugin(aylo::plugins::mesh::MeshPlugin{});
     }
 
@@ -172,6 +177,28 @@ TEST(MeshPlugin, CreatesASkinnedModelWithItsJointsAndWeights) {
         ASSERT_FALSE(fixture.state().staticMeshJoints.empty());
         EXPECT_TRUE(fixture.state().staticMeshJoints.back().empty());
     }
+}
+
+TEST(MeshPlugin, DrawsAnAnimatedModelInThePoseOfItsAnimator) {
+    const AssetsFolder assets;
+    assets.write("models/bar.glb", aylo::test::plugins::bytesOf(aylo::test::plugins::kSkinnedBarGlb));
+    MeshApp fixture{assets};
+    const aylo::core::asset::AssetId id = fixture.meshes().load("models/bar.glb");
+    auto& animations = *fixture.app().getWorld().getResources().getMut<aylo::plugins::animation::AnimationAssets>();
+    // Halfway through Bend, held there: the bar is half folded.
+    fixture.app().getWorld().spawn(aylo::plugins::transform::Transform3D{}, MeshRenderer{.mesh = id},
+                                   aylo::plugins::animation::Animator{.skeleton = animations.load("models/bar.glb"),
+                                                                      .clip = aylo::plugins::animation::clipId("Bend"),
+                                                                      .time = 0.5F,
+                                                                      .playing = false});
+
+    fixture.runFrames(4);
+
+    ASSERT_FALSE(fixture.state().staticMeshJoints.empty());
+    const std::vector<glm::mat4>& joints = fixture.state().staticMeshJoints.back();
+    const auto& skeleton = animations.get(id)->animations->skeleton;
+    ASSERT_EQ(joints.size(), skeleton.bones.size());
+    EXPECT_TRUE(std::ranges::any_of(joints, [](const glm::mat4& joint) { return joint != glm::mat4{1.0F}; }));
 }
 
 TEST(MeshPlugin, AFileThatCannotBeReadFailsWithItsReason) {
