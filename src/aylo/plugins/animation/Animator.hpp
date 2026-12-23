@@ -69,10 +69,20 @@ struct Animator {
     /// The bones that get an entity of their own (aylo.Bone), boneId() of their names: what a game attaches to or
     /// turns.
     std::vector<core::asset::AssetId> exposedBones;
+    // The layers of the graph above the base one, one slot each in the graph's order (slot 0: its second layer).
+    std::vector<core::asset::AssetId> layerStates;  ///< Each layer's current state, the id of its name.
+    std::vector<float> layerTimes;  ///< Seconds into each layer's clip (the part of its cycle, for a blend).
+    std::vector<core::asset::AssetId> layerFromStates;  ///< Each layer's state faded out; none: no fade.
+    std::vector<float> layerFromTimes;                  ///< Seconds into each layer's state faded out.
+    std::vector<float> layerFades;                      ///< Seconds since each layer's crossfade started.
+    std::vector<float> layerFadeDurations;              ///< How long each layer's crossfade lasts; 0: none under way.
+    std::vector<core::asset::AssetId> layerNames;  ///< The layers whose weight a script set, the ids of their names.
+    std::vector<float> layerWeights;               ///< Their weights, 0 to 1, in the same order.
 };
 AYLO_ECS_COMPONENT(Animator, "aylo.Animator", skeleton, animations, clip, time, speed, loop, playing, fromAnimations,
                    fromClip, fromTime, fade, fadeDuration, graph, state, direct, parameterNames, parameterValues,
-                   fromState, exposedBones);
+                   fromState, exposedBones, layerStates, layerTimes, layerFromStates, layerFromTimes, layerFades,
+                   layerFadeDurations, layerNames, layerWeights);
 
 /// @brief A clip bound to the skeleton of an animator, kept between frames.
 struct BoundAnimatorClip {
@@ -104,6 +114,10 @@ struct AnimatorPose {
     std::vector<std::shared_ptr<const BoundAnimatorClip>> clips;
     Pose from;                                  ///< Scratch: the pose of the clip faded out.
     Pose motion;                                ///< Scratch: the pose of one clip of a blend.
+    Pose layer;                                 ///< Scratch: the pose of a layer.
+    Pose layerFrom;                             ///< Scratch: the pose of a layer's state faded out.
+    Pose reference;                             ///< Scratch: the first key of an additive layer's clips.
+    std::vector<float> mask;                    ///< Scratch: a layer's weight on each bone.
     std::vector<core::asset::AssetId> boneIds;  ///< boneId() of each bone's name, in the skeleton's order.
     std::vector<ExposedBone> exposed;           ///< The bones of `exposedBones` that have their entity.
     std::vector<core::asset::AssetId> missing;  ///< The names of `exposedBones` the skeleton lacks, reported once.
@@ -136,6 +150,8 @@ struct AnimateResult {
 /// crossfade blends from the clip faded out to the current one over
 /// `fadeDuration` seconds of the frame's time, then forgets the clip faded out.
 /// With @p graph, and unless the animator is `direct`, the graph's state machine picks the clip first (stepGraph()).
+/// Then each other layer of @p graph steps its own state machine and puts its pose over the ones below, on the bones
+/// of its mask, by its weight (layerWeight()), even while the animator is `direct`.
 /// @p overrides turn bones toward the rotations scripts gave them (aylo.Bone), after the clips and before the model
 /// space and the joints are computed; a bone the skeleton lacks is skipped.
 AYLO_PLUGIN_ANIMATION_API AnimateResult animate(Animator& animator, AnimatorPose& pose, AnimationAssets& assets,

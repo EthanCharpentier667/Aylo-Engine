@@ -273,6 +273,113 @@ Playing bindPlaying(AnimatorPose& pose, AnimationAssets& assets, const Animator&
     return playing;
 }
 
+/// @brief Moves @p time, a layer's, by @p delta in the state @p state playing @p playing; what does not loop stops at
+/// its ends.
+void advanceLayer(float& time, const Playing& playing, const GraphState& state, float delta) {
+    time += delta * state.speed * playing.rate();
+    if (playing.motions.empty()) {
+        return;
+    }
+    const float length = playing.length();
+    time = state.loop ? wrapped(time, length) : std::clamp(time, 0.0F, length);
+}
+
+/// @return The state of @p graph named by @p id in the layer @p layer, or null.
+const GraphState* layerState(const AnimGraph& graph, std::size_t layer, AssetId id) {
+    const std::optional<std::size_t> found = graph.findState(id);
+    return found && graph.states.at(*found).layer == layer ? &graph.states.at(*found) : nullptr;
+}
+
+/// @brief Binds what the state @p state of a layer plays (nothing for null).
+Playing bindState(AnimatorPose& pose, AnimationAssets& assets, const Animator& animator, const AnimGraph& graph,
+                  const GraphState* state, std::vector<const BoundAnimatorClip*>& used, AnimateResult& result) {
+    if (state == nullptr) {
+        return {};
+    }
+    return bindPlaying(pose, assets, animator, state->animations, state->clipId, &graph,
+                       state->isBlend() ? state : nullptr, used, result);
+}
+
+/// @brief Writes into @p out the pose of a layer of mode @p mode over the pose @p below, playing @p playing of
+/// @p state at @p time: below itself when it plays nothing; with @p scratch and @p reference for what it samples.
+void layerPose(const model::Skeleton& bones, LayerMode mode, const GraphState& state, const Playing& playing,
+               float time, const Pose& below, Pose& out, Pose& scratch, Pose& reference) {
+    if (playing.motions.empty()) {
+        out = below;
+        return;
+    }
+    sample(bones, playing, time, state.loop, out, scratch);
+    if (mode == LayerMode::kAdditive) {
+        // What the clips do on top of their first key.
+        sample(bones, playing, 0.0F, state.loop, reference, scratch);
+        Pose added = below;
+        addPose(added, out, reference, 1.0F);
+        out = std::move(added);
+    }
+}
+
+/// @brief Writes into @p mask the weight @p weight on each bone of @p bones that @p layer's mask holds, 0 elsewhere.
+void maskOf(const GraphLayer& layer, const model::Skeleton& bones, float weight, std::vector<float>& mask) {
+    mask.assign(bones.bones.size(), weight);
+    if (layer.subtrees.empty() && layer.bones.empty()) {
+        return;
+    }
+    mask.assign(bones.bones.size(), 0.0F);
+    // Parents come first in a skeleton: a bone is in a subtree when it heads one or its parent is in one.
+    for (std::size_t bone = 0; bone < bones.bones.size(); ++bone) {
+        const model::Bone& read = bones.bones.at(bone);
+        const bool heads = std::ranges::find(layer.subtrees, read.name) != layer.subtrees.end();
+        const bool under = read.parent >= 0 && mask.at(static_cast<std::size_t>(read.parent)) > 0.0F;
+        mask.at(bone) = heads || under ? weight : 0.0F;
+    }
+    for (std::size_t bone = 0; bone < bones.bones.size(); ++bone) {
+        if (std::ranges::find(layer.bones, bones.bones.at(bone).name) != layer.bones.end()) {
+            mask.at(bone) = weight;
+        }
+    }
+}
+
+/// @brief Steps the layer @p layer of @p graph and puts its pose over @p pose's local pose.
+void applyLayer(Animator& animator, AnimatorPose& pose, AnimationAssets& assets, float delta, const AnimGraph& graph,
+                std::size_t layer, std::vector<const BoundAnimatorClip*>& used, AnimateResult& result) {
+    const model::Skeleton& bones = pose.skeleton->skeleton;
+    const GraphLayer& read = graph.layers.at(layer);
+    LayerCursor cursor = layerCursor(animator, layer);
+    std::vector<const BoundAnimatorClip*> unused;
+    const Playing before =
+        bindState(pose, assets, animator, graph, layerState(graph, layer, cursor.state), unused, result);
+    const std::optional<float> length = before.motions.empty() ? std::nullopt : std::optional{before.length()};
+    if (const std::optional<std::size_t> entered = stepLayer(animator, graph, layer, cursor, length)) {
+        askForPath(assets, graph.states.at(*entered).animationsPath, result);
+    }
+    const GraphState& state = *layerState(graph, layer, cursor.state);
+    const Playing current = bindState(pose, assets, animator, graph, &state, used, result);
+    advanceLayer(cursor.time, current, state, delta);
+    layerPose(bones, read.mode, state, current, cursor.time, pose.local, pose.layer, pose.motion, pose.reference);
+    if (cursor.fadeDuration > 0.0F) {
+        cursor.fade += delta;
+        const GraphState* from = layerState(graph, layer, cursor.fromState);
+        if (cursor.fade >= cursor.fadeDuration || from == nullptr) {
+            cursor.fade = 0.0F;
+            cursor.fadeDuration = 0.0F;
+            cursor.fromState = AssetId{};
+            cursor.fromTime = 0.0F;
+        } else {
+            const Playing fromPlaying = bindState(pose, assets, animator, graph, from, used, result);
+            advanceLayer(cursor.fromTime, fromPlaying, *from, delta);
+            layerPose(bones, read.mode, *from, fromPlaying, cursor.fromTime, pose.local, pose.layerFrom, pose.motion,
+                      pose.reference);
+            blendPoses(pose.layerFrom, pose.layer, cursor.fade / cursor.fadeDuration, pose.layer);
+        }
+    }
+    storeLayerCursor(animator, layer, graph.layers.size(), cursor);
+    const float weight = layerWeight(animator, graph, layer);
+    if (weight > 0.0F) {
+        maskOf(read, bones, weight, pose.mask);
+        blendPoses(pose.local, pose.layer, pose.mask, pose.local);
+    }
+}
+
 /// @return The rotation of the model-space matrix @p model, its scale taken out.
 glm::quat rotationOf(const glm::mat4& model) {
     const transform::Transform3D parts = transformOf(model);
@@ -357,6 +464,11 @@ AnimateResult animate(Animator& animator, AnimatorPose& pose, AnimationAssets& a
         } else {
             sample(bones, from, animator.fromTime, animator.loop, pose.from, pose.motion);
             blendPoses(pose.from, pose.local, animator.fade / animator.fadeDuration, pose.local);
+        }
+    }
+    if (graph != nullptr) {
+        for (std::size_t layer = 1; layer < graph->layers.size(); ++layer) {
+            applyLayer(animator, pose, assets, delta, *graph, layer, used, result);
         }
     }
     // Only the clips playing and faded out stay bound: a game that plays many clips does not keep them all.
