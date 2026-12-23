@@ -48,6 +48,12 @@ The same file can hold the model and its clips, or only an armature and its clip
 "without skin" is fine. Clips of another file move a model's bones by their names, so keep the names of the bones the
 same between the files of one character.
 
+!!! warning "One exporter per character"
+    A clip of another file moves each bone as that file sets it. Two exporters can give the same rig different
+    bone frames. Blender's FBX export turns and scales its armature, and its glTF export does not. So export a
+    character and all its animations to the same format, from the same tool: all FBX from Mixamo, or all glTF from
+    Blender.
+
 Every model is in metres with Y up, whatever its file says, as for [models](3d.md#models-aylomeshrenderer).
 
 ## Reference
