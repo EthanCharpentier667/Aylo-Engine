@@ -7,6 +7,7 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -17,6 +18,7 @@
 #include "TestModels.hpp"
 #include "aylo/ecs/app/App.hpp"
 #include "aylo/ecs/schedule/RunMode.hpp"
+#include "aylo/ecs/time/TimePlugin.hpp"
 #include "aylo/scripting/ScriptHost.hpp"
 #include "plugins/AssetDirectory.hpp"
 #include "plugins/animation/AnimationPlugin.hpp"
@@ -209,4 +211,148 @@ TEST(ScriptAnimation, ThePlayFormsNameTheirMistakes) {
               std::string::npos);
     EXPECT_NE(server.run(R"(engine.animation.crossfade({}, "Bend", -1))").find("expected the fade's duration third"),
               std::string::npos);
+}
+
+TEST(ScriptAnimation, AGraphTakesACharacterThroughItsStatesFromParametersOnly) {
+    ServerScripts server;
+    server.app.addPlugin(aylo::ecs::TimePlugin::manual(std::chrono::milliseconds{100}));
+    server.assets.write("hero.animgraph", std::string_view{R"([animgraph fade=0.1]
+[parameter name="speed" type=float]
+[parameter name="grounded" type=bool]
+[parameter name="attack" type=trigger]
+
+[state name="idle"]
+[state name="walk" clip="Bend"]
+[state name="run" clip="Bend" speed=2]
+[state name="attack" clip="Bend" animations="models/bend.fbx" loop=false]
+
+[transition from="idle" to="walk"]
+when = { parameter="speed", above=0.1 }
+[transition from="walk" to="run"]
+when = { parameter="speed", above=3 }
+when = { parameter="grounded", equals=true }
+[transition from="*" to="attack"]
+when = { parameter="attack" }
+[transition from="attack" to="idle" exit=1]
+)"});
+    ASSERT_EQ(server.run(R"(
+        local bar = engine.assets.animations("models/bar.glb")
+        local hero = engine.assets.animgraph("hero.animgraph")
+        assert(hero == engine.assetId("hero.animgraph"))
+        local names = { "idle", "walk", "run", "attack" }
+        probe.frame = 0
+        probe.states = {}
+        engine.ecs.system("test.Spawn", {
+            phase = "Startup",
+            run = function(ctx)
+                ctx.commands:spawn({ ["aylo.Animator"] = { skeleton = bar, graph = hero } })
+            end,
+        })
+        engine.ecs.system("test.Drive", {
+            phase = "Update",
+            query = { write = { "aylo.Animator" } },
+            run = function(ctx)
+                probe.frame += 1
+                for _, animator in ctx.query do
+                    for _, name in names do
+                        if animator.state == engine.assetId(name)
+                            and probe.states[#probe.states] ~= name then
+                            table.insert(probe.states, name)
+                        end
+                    end
+                    if probe.frame == 3 then
+                        engine.animation.set(animator, "speed", 1)
+                    elseif probe.frame == 5 then
+                        engine.animation.set(animator, "speed", 5)
+                        engine.animation.set(animator, "grounded", true)
+                        probe.speed = engine.animation.get(animator, "speed")
+                        probe.unset = engine.animation.get(animator, "attack")
+                    elseif probe.frame == 7 then
+                        engine.animation.trigger(animator, "attack")
+                        engine.animation.set(animator, "speed", 0)
+                    end
+                end
+            end,
+        })
+    )"),
+              "");
+    for (int frame = 0; frame < 40; ++frame) {
+        server.app.runFrame();
+    }
+    EXPECT_EQ(server.run(R"(
+        assert(probe.speed == 5 and probe.unset == nil)
+        local seen = table.concat(probe.states, " ")
+        assert(seen == "idle walk run attack idle", seen)
+    )"),
+              "");
+}
+
+TEST(ScriptAnimation, PlayOverridesTheGraphUntilResume) {
+    ServerScripts server;
+    server.assets.write("hero.animgraph", std::string_view{"[state name=\"idle\"]\n"});
+    ASSERT_EQ(server.run(R"(
+        local bar = engine.assets.animations("models/bar.glb")
+        local hero = engine.assets.animgraph("hero.animgraph")
+        probe.frame = 0
+        engine.ecs.system("test.Spawn", {
+            phase = "Startup",
+            run = function(ctx)
+                ctx.commands:spawn({ ["aylo.Animator"] = { skeleton = bar, graph = hero } })
+            end,
+        })
+        engine.ecs.system("test.Drive", {
+            phase = "Update",
+            query = { write = { "aylo.Animator" } },
+            run = function(ctx)
+                probe.frame += 1
+                for _, animator in ctx.query do
+                    if probe.frame == 2 then
+                        engine.animation.play(animator, "Bend")
+                        probe.direct = animator.direct
+                    elseif probe.frame == 3 then
+                        probe.kept = animator.clip == engine.assetId("Bend")
+                        engine.animation.resume(animator)
+                        probe.resumed = animator.direct == false and animator.playing
+                    elseif probe.frame == 4 then
+                        probe.back = animator.clip ~= engine.assetId("Bend") and animator.state == engine.assetId("idle")
+                    end
+                end
+            end,
+        })
+    )"),
+              "");
+    for (int frame = 0; frame < 5; ++frame) {
+        server.app.runFrame();
+    }
+    EXPECT_EQ(server.run(R"(
+        assert(probe.direct, "play makes it direct")
+        assert(probe.kept, "the graph waits")
+        assert(probe.resumed, "resume")
+        assert(probe.back, "back to the graph")
+    )"),
+              "");
+}
+
+TEST(ScriptAnimation, TheParameterFormsNameTheirMistakes) {
+    ServerScripts server;
+    EXPECT_NE(server.run("engine.animation.set({}, 3, 1)").find("engine.animation.set: expected the parameter's name"),
+              std::string::npos);
+    EXPECT_NE(server.run("engine.animation.set({}, 'speed', 'fast')")
+                  .find("engine.animation.set: expected the value third: a number or a boolean"),
+              std::string::npos);
+    EXPECT_NE(server.run("engine.animation.trigger(nil, 'attack')")
+                  .find("engine.animation.trigger: expected an aylo.Animator"),
+              std::string::npos);
+    EXPECT_NE(server.run("engine.assets.animgraph(1)").find("engine.assets.animgraph: expected the file's path first"),
+              std::string::npos);
+    EXPECT_EQ(server.run(R"(
+        local animator = {}
+        engine.animation.set(animator, "grounded", true)
+        engine.animation.trigger(animator, "attack")
+        engine.animation.set(animator, "grounded", false)
+        assert(#animator.parameterNames == 2 and animator.parameterNames[1] == engine.assetId("grounded"))
+        assert(animator.parameterValues[1] == 0 and animator.parameterValues[2] == 1)
+        assert(engine.animation.get(animator, "attack") == 1)
+    )"),
+              "");
 }
