@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "core/asset/AssetId.hpp"
+#include "plugins/animation/BlendSpace.hpp"
 #include "plugins/animation/Export.hpp"
 
 namespace aylo::plugins::animation {
@@ -54,16 +55,33 @@ struct GraphCondition {
     float value = 0.0F;                       ///< What it compares with; unused by kSet.
 };
 
-/// @brief A state: one clip, played while the graph is in it.
-struct GraphState {
-    std::string name;                 ///< Its name, unique in the graph.
-    core::asset::AssetId id;          ///< AssetId::fromPath() of the name, as Animator::state holds it.
-    std::string clip;                 ///< The clip's name; empty: the rest pose.
-    core::asset::AssetId clipId;      ///< clipId() of it; none when empty.
+/// @brief One clip of a blend state, at its place on the blend's axes.
+struct GraphMotion {
+    std::string clip;                 ///< The clip's name.
+    core::asset::AssetId clipId;      ///< clipId() of it.
     std::string animationsPath;       ///< The clip's file; empty: the animator's skeleton's.
     core::asset::AssetId animations;  ///< AssetId::fromPath() of the file; none when empty.
-    float speed = 1.0F;               ///< The animator's speed in this state.
-    bool loop = true;                 ///< Whether the clip loops.
+    float x = 0.0F;                   ///< Where it plays alone on the first axis.
+    float y = 0.0F;                   ///< Where it plays alone on the second axis; 0 in a 1D blend.
+};
+
+/// @brief A state: one clip, or a blend of several by one or two parameters, played while the graph is in it.
+struct GraphState {
+    std::string name;                  ///< Its name, unique in the graph.
+    core::asset::AssetId id;           ///< AssetId::fromPath() of the name, as Animator::state holds it.
+    std::string clip;                  ///< The clip's name; empty: the rest pose.
+    core::asset::AssetId clipId;       ///< clipId() of it; none when empty.
+    std::string animationsPath;        ///< The clip's file; empty: the animator's skeleton's.
+    core::asset::AssetId animations;   ///< AssetId::fromPath() of the file; none when empty.
+    float speed = 1.0F;                ///< The animator's speed in this state.
+    bool loop = true;                  ///< Whether the clip loops.
+    std::optional<std::size_t> x;      ///< The parameter of a blend's first axis, its index; none: one clip.
+    std::optional<std::size_t> y;      ///< The parameter of a 2D blend's second axis; none: 1D.
+    std::vector<GraphMotion> motions;  ///< A blend's clips, in the file's order.
+    Triangulation triangulation;       ///< A 2D blend's triangles and edges, indices into motions.
+
+    /// @return Whether it blends several clips (it has an `x` parameter).
+    [[nodiscard]] bool isBlend() const noexcept { return x.has_value(); }
 };
 
 /// @brief A way from one state to another.

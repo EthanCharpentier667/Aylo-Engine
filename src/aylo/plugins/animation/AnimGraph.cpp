@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <format>
+#include <glm/ext/vector_float2.hpp>
 #include <initializer_list>
 #include <memory>
 #include <optional>
@@ -22,11 +23,13 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <tuple>
 #include <utility>
 #include <vector>
 
 #include "core/asset/AssetId.hpp"
 #include "plugins/animation/Animator.hpp"
+#include "plugins/animation/BlendSpace.hpp"
 #include "plugins/animation/exceptions/AnimGraphException.hpp"
 
 namespace aylo::plugins::animation {
@@ -399,24 +402,120 @@ void readParameter(const Section& section, AnimGraph& graph) {
     graph.parameters.push_back(std::move(parameter));
 }
 
-/// @brief Reads a `[state]` section into @p graph.
+/// @return The file named by @p path, normalized, and its id; none when @p path is empty.
+std::pair<std::string, AssetId> fileNamed(std::string path) {
+    if (path.empty()) {
+        return {};
+    }
+    path = std::filesystem::path{path}.lexically_normal().generic_string();
+    const AssetId id = AssetId::fromPath(std::filesystem::path{path});
+    return {std::move(path), id};
+}
+
+/// @brief Reads the `motion` lines of the blend state @p state, from @p section.
+void readMotions(const Section& section, const AnimGraph& graph, GraphState& state, bool twoAxes) {
+    for (const Entry& entry : section.entries) {
+        if (entry.name.text != "motion") {
+            fail(graph.path, entry.name,
+                 std::format("unknown entry '{}' of a state, expected 'motion'", entry.name.text));
+        }
+        const Fields fields{entry.fields, graph.path, "a motion", {"clip", "animations", "x", "y"}};
+        GraphMotion motion{.clip = fields.requiredString("clip", entry.name, "a motion")};
+        motion.clipId = clipId(motion.clip);
+        std::tie(motion.animationsPath, motion.animations) = fileNamed(fields.string("animations").value_or(""));
+        const std::optional<float> x = fields.number("x");
+        if (!x) {
+            fail(graph.path, entry.name, "a motion needs an x: where it plays alone");
+        }
+        motion.x = *x;
+        const std::optional<float> y = fields.number("y");
+        if (twoAxes != y.has_value()) {
+            fail(graph.path, entry.name,
+                 twoAxes ? "a motion of a state with 'x' and 'y' needs a y"
+                         : "a motion of a state with only 'x' takes no y: give the state a 'y' parameter");
+        }
+        motion.y = y.value_or(0.0F);
+        for (const GraphMotion& other : state.motions) {
+            if (other.x == motion.x && other.y == motion.y) {
+                fail(graph.path, entry.name, "two motions of a state are at the same place");
+            }
+        }
+        state.motions.push_back(std::move(motion));
+    }
+    if (state.motions.empty()) {
+        fail(graph.path, section.name, std::format("the blend state '{}' needs 'motion' lines, its clips", state.name));
+    }
+}
+
+/// @brief Reads a `[state]` section into @p graph; the parameters of a blend are resolved later (resolveBlend()).
 void readState(const Section& section, AnimGraph& graph) {
-    const Fields fields{section.attributes, graph.path, "a state", {"name", "clip", "animations", "speed", "loop"}};
+    const Fields fields{
+        section.attributes, graph.path, "a state", {"name", "clip", "animations", "speed", "loop", "x", "y"}};
     GraphState state{.name = fields.requiredString("name", section.name, "a state")};
     if (graph.findState(state.name)) {
         fail(graph.path, section.name, std::format("a state '{}' is already declared", state.name));
     }
     state.id = AssetId::fromPath(std::filesystem::path{state.name});
-    state.clip = fields.string("clip").value_or("");
-    state.clipId = state.clip.empty() ? AssetId{} : clipId(state.clip);
-    state.animationsPath = fields.string("animations").value_or("");
-    if (!state.animationsPath.empty()) {
-        state.animationsPath = std::filesystem::path{state.animationsPath}.lexically_normal().generic_string();
-        state.animations = AssetId::fromPath(std::filesystem::path{state.animationsPath});
-    }
     state.speed = fields.number("speed").value_or(1.0F);
     state.loop = fields.boolean("loop").value_or(true);
+    const bool blend = fields.find("x") != nullptr;
+    if (!blend) {
+        if (const Token* y = fields.find("y")) {
+            fail(graph.path, *y, "a state with a 'y' parameter needs an 'x' one too");
+        }
+        if (!section.entries.empty()) {
+            fail(graph.path, section.entries.front().name,
+                 "only a blend state (with an 'x' parameter) has 'motion' lines");
+        }
+        state.clip = fields.string("clip").value_or("");
+        state.clipId = state.clip.empty() ? AssetId{} : clipId(state.clip);
+        std::tie(state.animationsPath, state.animations) = fileNamed(fields.string("animations").value_or(""));
+    } else {
+        for (const std::string_view single : {"clip", "animations"}) {
+            if (const Token* given = fields.find(single)) {
+                fail(graph.path, *given,
+                     std::format("a blend state takes its clips from its 'motion' lines, not '{}'", single));
+            }
+        }
+        readMotions(section, graph, state, fields.find("y") != nullptr);
+    }
     graph.states.push_back(std::move(state));
+}
+
+/// @return The index of the number parameter named by the attribute @p axis of @p fields.
+std::size_t axisParameter(const Fields& fields, std::string_view axis, const AnimGraph& graph) {
+    const std::string name = fields.string(axis).value_or("");
+    const Token& where = *fields.find(axis);
+    const std::optional<std::size_t> parameter = graph.findParameter(name);
+    if (!parameter) {
+        fail(graph.path, where, std::format("unknown parameter '{}'", name));
+    }
+    const ParameterType type = graph.parameters.at(*parameter).type;
+    if (type != ParameterType::kFloat && type != ParameterType::kInt) {
+        fail(graph.path, where, std::format("a blend follows a float or int parameter, and '{}' is not one", name));
+    }
+    return *parameter;
+}
+
+/// @brief Resolves the parameters of the blend state @p state, read from @p section, once every parameter is read,
+/// and triangulates a 2D blend.
+void resolveBlend(const Section& section, const AnimGraph& graph, GraphState& state) {
+    const Fields fields{
+        section.attributes, graph.path, "a state", {"name", "clip", "animations", "speed", "loop", "x", "y"}};
+    if (fields.find("x") == nullptr) {
+        return;
+    }
+    state.x = axisParameter(fields, "x", graph);
+    if (fields.find("y") == nullptr) {
+        return;
+    }
+    state.y = axisParameter(fields, "y", graph);
+    std::vector<glm::vec2> points;
+    points.reserve(state.motions.size());
+    for (const GraphMotion& motion : state.motions) {
+        points.emplace_back(motion.x, motion.y);
+    }
+    state.triangulation = triangulate(points);
 }
 
 /// @return The index of the state named by the attribute @p name of @p fields.
@@ -515,8 +614,7 @@ void readHeader(const Section& section, AnimGraph& graph) {
 /// @brief Fails unless @p section, which takes no entries, has none.
 void expectNoEntries(const Section& section, std::string_view path) {
     if (!section.entries.empty()) {
-        fail(path, section.entries.front().name,
-             std::format("a {} section takes no entries: only a transition has 'when'", section.name.text));
+        fail(path, section.entries.front().name, std::format("a {} section takes no entries", section.name.text));
     }
 }
 }  // namespace
@@ -554,7 +652,6 @@ AnimGraph readAnimGraph(std::string_view text, std::string_view path) {
             expectNoEntries(section, path);
             readParameter(section, graph);
         } else if (kind == "state") {
-            expectNoEntries(section, path);
             readState(section, graph);
         } else if (kind != "transition") {
             fail(path, section.name,
@@ -564,8 +661,11 @@ AnimGraph readAnimGraph(std::string_view text, std::string_view path) {
     if (graph.states.empty()) {
         throw exceptions::AnimGraphException{std::format("{}: an animation graph needs a [state]", path)};
     }
+    std::size_t state = 0;
     for (const Section& section : sections) {
-        if (section.name.text == "transition") {
+        if (section.name.text == "state") {
+            resolveBlend(section, graph, graph.states.at(state++));
+        } else if (section.name.text == "transition") {
             readTransition(section, graph);
         }
     }
