@@ -10,11 +10,14 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <glm/ext/vector_float4.hpp>
+#include <glm/ext/vector_uint4_sized.hpp>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "aylo/contract/renderer/drawing/StaticMesh.hpp"
+#include "aylo/model/Skeleton.hpp"
 
 namespace aylo::model {
 
@@ -43,6 +46,12 @@ struct Model {
     std::vector<std::array<std::optional<std::size_t>, kPartMapCount>> partMaps;
     std::vector<ModelImage> images;      ///< The images the parts use.
     std::vector<std::string> partNames;  ///< Per part: the name of its material in the file, or empty without one.
+    /// The bones that move its vertices; empty for a model with nothing that moves (see Skeleton).
+    Skeleton skeleton;
+    /// Per vertex, when the skeleton is not empty: up to four bones, indices in `skeleton.bones`.
+    std::vector<glm::u16vec4> boneIndices;
+    /// Per vertex, when the skeleton is not empty: the weight of each of its bones, adding up to 1.
+    std::vector<glm::vec4> boneWeights;
 };
 
 }  // namespace aylo::model

@@ -9,8 +9,9 @@
 
 #include <string_view>
 
-#include "Model.hpp"
+#include "aylo/model/Clip.hpp"
 #include "aylo/model/Export.hpp"
+#include "aylo/model/Model.hpp"
 #include "core/vfs/FileSource.hpp"
 
 namespace aylo::model {
@@ -24,5 +25,11 @@ namespace aylo::model {
 /// @throws core::asset::exceptions::AssetLoadException If the format is not one of those, or the file cannot be read,
 /// naming the file and why.
 [[nodiscard]] AYLO_MODEL_API Model loadModel(std::string_view path, const core::vfs::FileSource& source);
+
+/// @return The skeleton and the clips of the model file at @p path, read through @p source like loadModel(), without
+/// its geometry: a file with no triangle is fine. A file with no animation gives no clip.
+/// @throws core::asset::exceptions::AssetLoadException If the format is not one of those, or the file cannot be read,
+/// naming the file and why. An OBJ file has no animation: its skeleton and clips are empty.
+[[nodiscard]] AYLO_MODEL_API Animations loadAnimations(std::string_view path, const core::vfs::FileSource& source);
 
 }  // namespace aylo::model
