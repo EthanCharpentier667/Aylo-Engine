@@ -224,7 +224,7 @@ TEST(ScriptAnimation, AGraphTakesACharacterThroughItsStatesFromParametersOnly) {
 [state name="idle"]
 [state name="walk" clip="Bend"]
 [state name="run" clip="Bend" speed=2]
-[state name="attack" clip="Bend" animations="models/bend.fbx" loop=false]
+[state name="attack" clip="Armature|Bend" animations="models/bend.fbx" loop=false]
 
 [transition from="idle" to="walk"]
 when = { parameter="speed", above=0.1 }
@@ -353,6 +353,61 @@ TEST(ScriptAnimation, TheParameterFormsNameTheirMistakes) {
         assert(#animator.parameterNames == 2 and animator.parameterNames[1] == engine.assetId("grounded"))
         assert(animator.parameterValues[1] == 0 and animator.parameterValues[2] == 1)
         assert(engine.animation.get(animator, "attack") == 1)
+    )"),
+              "");
+}
+
+TEST(ScriptAnimation, ABlendStateFollowsASpeedFromZeroToFiveInOneCycle) {
+    ServerScripts server;
+    server.app.addPlugin(aylo::ecs::TimePlugin::manual(std::chrono::milliseconds{50}));
+    server.assets.write("move.animgraph", std::string_view{R"([parameter name="speed" type=float]
+[state name="move" x="speed"]
+motion = { clip="Bend", x=0 }
+motion = { clip="Armature|Bend", x=1.5, animations="models/bend.fbx" }
+motion = { clip="Bend", x=5 }
+)"});
+    ASSERT_EQ(server.run(R"(
+        local bar = engine.assets.animations("models/bar.glb")
+        local graph = engine.assets.animgraph("move.animgraph")
+        probe.frame = 0
+        probe.ok = true
+        probe.last = nil
+        engine.ecs.system("test.Spawn", {
+            phase = "Startup",
+            run = function(ctx)
+                ctx.commands:spawn({ ["aylo.Animator"] = { skeleton = bar, graph = graph } })
+            end,
+        })
+        engine.ecs.system("test.Speed", {
+            phase = "Update",
+            query = { write = { "aylo.Animator" } },
+            run = function(ctx)
+                probe.frame += 1
+                for _, animator in ctx.query do
+                    if probe.frame > 2 then
+                        -- Always the one state, its time the part of one cycle that never jumps back at a threshold.
+                        local inMove = animator.state == engine.assetId("move")
+                        local inCycle = animator.time >= 0 and animator.time < 1
+                        local onward = probe.last == nil or animator.time > probe.last or animator.time < 0.1
+                        if not (inMove and inCycle and onward) and probe.why == nil then
+                            probe.why = string.format("frame %d: move %s, time %f, last %s", probe.frame,
+                                tostring(inMove), animator.time, tostring(probe.last))
+                        end
+                        probe.ok = probe.ok and inMove and inCycle and onward
+                        probe.last = animator.time
+                    end
+                    engine.animation.set(animator, "speed", math.min(5, probe.frame * 0.25))
+                end
+            end,
+        })
+    )"),
+              "");
+    for (int frame = 0; frame < 24; ++frame) {
+        server.app.runFrame();
+    }
+    EXPECT_EQ(server.run(R"(
+        assert(probe.ok, probe.why)
+        assert(probe.last ~= nil and probe.frame >= 20)
     )"),
               "");
 }

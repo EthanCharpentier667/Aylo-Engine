@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 
 #include <cstddef>
+#include <format>
 #include <glm/ext/matrix_float4x4.hpp>
 #include <glm/ext/vector_float4.hpp>
 #include <glm/geometric.hpp>
@@ -24,10 +25,12 @@
 #include "core/vfs/DirectorySource.hpp"
 #include "plugins/AssetDirectory.hpp"
 #include "plugins/AssetLoaders.hpp"
+#include "plugins/animation/AnimGraph.hpp"
 #include "plugins/animation/AnimationAssets.hpp"
 #include "plugins/animation/AnimationPlugin.hpp"
 #include "plugins/animation/Animator.hpp"
 #include "plugins/animation/Pose.hpp"
+#include "plugins/animation/StateMachine.hpp"
 
 namespace {
 using aylo::core::asset::AssetId;
@@ -68,6 +71,45 @@ struct Files {
         aylo::plugins::animation::toModelSpace(bones, pose, model);
         aylo::plugins::animation::jointMatrices(bones, model, joints);
         return joints;
+    }
+
+    /// @return The local pose of the skeleton of @p skeleton moved by the first clip of @p file at @p time.
+    [[nodiscard]] aylo::plugins::animation::Pose localPose(AssetId skeleton, AssetId file, float time) {
+        const auto& bones = assets.read(skeleton)->animations->skeleton;
+        const auto& source = *assets.read(file)->animations;
+        aylo::plugins::animation::Pose pose = aylo::plugins::animation::restPoseOf(bones);
+        aylo::plugins::animation::sampleClip(
+            aylo::plugins::animation::bindClip(source.clips.at(0), source.skeleton, bones), time, pose);
+        return pose;
+    }
+
+    /// @return The joint matrices of the skeleton of @p skeleton in the local pose @p pose.
+    [[nodiscard]] std::vector<glm::mat4> jointsOf(AssetId skeleton, const aylo::plugins::animation::Pose& pose) {
+        const auto& bones = assets.read(skeleton)->animations->skeleton;
+        std::vector<glm::mat4> model;
+        std::vector<glm::mat4> joints;
+        aylo::plugins::animation::toModelSpace(bones, pose, model);
+        aylo::plugins::animation::jointMatrices(bones, model, joints);
+        return joints;
+    }
+
+    /// @return The duration of the first clip of @p file.
+    [[nodiscard]] float durationOf(AssetId file) { return assets.read(file)->animations->clips.at(0).duration; }
+
+    /// @return A graph whose one state blends the bar's Bend (at speed 0) and the first clip of bar.fbx (at 2), and
+    /// goes to "hold" (Bend alone) on the trigger "hold".
+    [[nodiscard]] aylo::plugins::animation::AnimGraph blendGraph() {
+        return aylo::plugins::animation::readAnimGraph(std::format(R"([parameter name="speed" type=float]
+[parameter name="hold" type=trigger]
+[state name="move" x="speed"]
+motion = {{ clip="Bend", x=0 }}
+motion = {{ clip="{}", x=2, animations="models/bar.fbx" }}
+[state name="hold" clip="Bend"]
+[transition from="move" to="hold" fade=0.5]
+when = {{ parameter="hold" }}
+)",
+                                                                   firstClip(fbx)),
+                                                       "move.animgraph");
     }
 
     /// @return The name of the first clip of @p file.
@@ -238,4 +280,61 @@ TEST(AnimationPlugin, LoadsTheModelsACapsuleNames) {
     ASSERT_NE(loaders, nullptr);
     EXPECT_TRUE(loaders->load("models/hero.fbx"));
     EXPECT_NE(app.getWorld().getResources().get<AnimationAssets>()->get(AssetId::fromPath("models/hero.fbx")), nullptr);
+}
+
+TEST(Animator, ABlendStateMixesItsClipsByItsParameterInOneCycle) {
+    Files files;
+    const aylo::plugins::animation::AnimGraph graph = files.blendGraph();
+    Animator animator{.skeleton = files.glb};
+    aylo::plugins::animation::setParameter(animator, AssetId::fromPath("speed"), 1.0F);
+    AnimatorPose pose;
+    const float glbDuration = files.durationOf(files.glb);
+    const float fbxDuration = files.durationOf(files.fbx);
+
+    animate(animator, pose, files.assets, 0.25F, &graph);
+
+    EXPECT_EQ(animator.state, AssetId::fromPath("move"));
+    EXPECT_EQ(animator.clip, AssetId{});
+    // The time is the part of the cycle, which lasts the weighted mean of the clips' durations.
+    const float phase = 0.25F / ((0.5F * glbDuration) + (0.5F * fbxDuration));
+    EXPECT_NEAR(animator.time, phase, 1e-5F);
+    aylo::plugins::animation::Pose expected;
+    aylo::plugins::animation::blendPoses(files.localPose(files.glb, files.glb, phase * glbDuration),
+                                         files.localPose(files.glb, files.fbx, phase * fbxDuration), 0.5F, expected);
+    expectSameJoints(pose.joints, files.jointsOf(files.glb, expected));
+
+    // A new value moves the weights, not the cycle: each clip goes on from the same part of it.
+    aylo::plugins::animation::setParameter(animator, AssetId::fromPath("speed"), 0.0F);
+    animate(animator, pose, files.assets, 0.1F, &graph);
+    const float next = phase + (0.1F / glbDuration);
+    EXPECT_NEAR(animator.time, next, 1e-5F);
+    expectSameJoints(pose.joints, files.jointsOf(files.glb, files.localPose(files.glb, files.glb, next * glbDuration)));
+}
+
+TEST(Animator, ABlendStateIsFadedOutAsABlend) {
+    Files files;
+    const aylo::plugins::animation::AnimGraph graph = files.blendGraph();
+    Animator animator{.skeleton = files.glb};
+    aylo::plugins::animation::setParameter(animator, AssetId::fromPath("speed"), 2.0F);
+    AnimatorPose pose;
+    animate(animator, pose, files.assets, 0.2F, &graph);
+    const float phase = animator.time;
+
+    aylo::plugins::animation::setParameter(animator, AssetId::fromPath("hold"), 1.0F);
+    animate(animator, pose, files.assets, 0.1F, &graph);
+
+    EXPECT_EQ(animator.state, AssetId::fromPath("hold"));
+    EXPECT_EQ(animator.fromState, AssetId::fromPath("move"));
+    EXPECT_EQ(animator.fromClip, AssetId{});
+    // The blend goes on under the fade: at speed 2, the fbx clip alone.
+    const float fromPhase = phase + (0.1F / files.durationOf(files.fbx));
+    EXPECT_NEAR(animator.fromTime, fromPhase, 1e-5F);
+    aylo::plugins::animation::Pose expected;
+    aylo::plugins::animation::blendPoses(files.localPose(files.glb, files.fbx, fromPhase * files.durationOf(files.fbx)),
+                                         files.localPose(files.glb, files.glb, 0.1F), 0.1F / 0.5F, expected);
+    expectSameJoints(pose.joints, files.jointsOf(files.glb, expected));
+
+    animate(animator, pose, files.assets, 1.0F, &graph);
+    EXPECT_EQ(animator.fromState, AssetId{});
+    EXPECT_FLOAT_EQ(animator.fadeDuration, 0.0F);
 }
