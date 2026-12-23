@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <format>
 #include <glm/ext/vector_float2.hpp>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -40,11 +41,12 @@ const BoundClip* boundClip(AnimatorPose& pose, AnimationAssets& assets, AssetId 
     if (clip == AssetId{}) {
         return nullptr;
     }
-    const auto kept = std::ranges::find_if(pose.clips, [file, clip](const BoundAnimatorClip& bound) {
-        return bound.animations == file && bound.clip == clip;
-    });
+    const auto kept =
+        std::ranges::find_if(pose.clips, [file, clip](const std::shared_ptr<const BoundAnimatorClip>& bound) {
+            return bound->animations == file && bound->clip == clip;
+        });
     if (kept != pose.clips.end()) {
-        return kept->bound.clip != nullptr ? &kept->bound : nullptr;
+        return (*kept)->bound.clip != nullptr ? &(*kept)->bound : nullptr;
     }
     const AnimationAssets::Entry* entry = assets.read(file);
     if (entry == nullptr || entry->state == AnimationState::kQueued) {
@@ -71,8 +73,8 @@ const BoundClip* boundClip(AnimatorPose& pose, AnimationAssets& assets, AssetId 
             }
         }
     }
-    pose.clips.push_back(std::move(bound));
-    const BoundClip& keptBound = pose.clips.back().bound;
+    pose.clips.push_back(std::make_shared<const BoundAnimatorClip>(std::move(bound)));
+    const BoundClip& keptBound = pose.clips.back()->bound;
     return keptBound.clip != nullptr ? &keptBound : nullptr;
 }
 
@@ -222,7 +224,8 @@ void normalize(Playing& playing) {
 
 /// @brief Adds to @p used the clips of @p pose that @p playing plays.
 void markUsed(const AnimatorPose& pose, const Playing& playing, std::vector<const BoundAnimatorClip*>& used) {
-    for (const BoundAnimatorClip& kept : pose.clips) {
+    for (const std::shared_ptr<const BoundAnimatorClip>& owned : pose.clips) {
+        const BoundAnimatorClip& kept = *owned;
         if (std::ranges::any_of(playing.motions,
                                 [&kept](const Motion& motion) { return &kept.bound == motion.clip; })) {
             used.push_back(&kept);
@@ -311,7 +314,8 @@ AnimateResult animate(Animator& animator, AnimatorPose& pose, AnimationAssets& a
         }
     }
     // Only the clips playing and faded out stay bound: a game that plays many clips does not keep them all.
-    std::erase_if(pose.clips, [&used](const BoundAnimatorClip& bound) {
+    std::erase_if(pose.clips, [&used](const std::shared_ptr<const BoundAnimatorClip>& owned) {
+        const BoundAnimatorClip& bound = *owned;
         return std::ranges::find(used, &bound) == used.end() && bound.bound.clip != nullptr;
     });
     toModelSpace(bones, pose.local, pose.model);

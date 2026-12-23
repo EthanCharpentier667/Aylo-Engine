@@ -7,11 +7,11 @@
 
 #pragma once
 
-#include <deque>
 #include <glm/ext/matrix_float4x4.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 #include "aylo/ecs/component/ComponentTraits.hpp"
@@ -86,11 +86,16 @@ struct AnimatorPose {
     Pose local;                                         ///< Each bone relative to its parent.
     std::vector<glm::mat4> model;                       ///< Each bone in the model's space.
     std::vector<glm::mat4> joints;                      ///< Each bone's joint matrix, for the renderer.
-    std::deque<BoundAnimatorClip> clips;  ///< The clips bound, those playing and faded out; never moved once added.
-    Pose from;                            ///< Scratch: the pose of the clip faded out.
-    Pose motion;                          ///< Scratch: the pose of one clip of a blend.
+    /// @brief The clips bound, those playing and faded out; each on the heap, so a blend binding more never moves
+    /// the ones already bound, and the pose still copies and moves without throwing, as a component must. A copy of
+    /// the pose shares them: a bound clip never changes.
+    std::vector<std::shared_ptr<const BoundAnimatorClip>> clips;
+    Pose from;    ///< Scratch: the pose of the clip faded out.
+    Pose motion;  ///< Scratch: the pose of one clip of a blend.
 };
 AYLO_ECS_COMPONENT(AnimatorPose, "aylo.AnimatorPose");
+// Checked here too: libc++ and libstdc++ differ on which containers move without throwing.
+static_assert(std::is_nothrow_move_constructible_v<AnimatorPose>);
 
 /// @brief A clip that does not loop reached its end: sent once, by the AnimationPlugin, in the PostUpdate that saw it.
 /// Not "aylo.AnimationFinished", which is the sprite animator's.
