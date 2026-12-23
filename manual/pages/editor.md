@@ -52,8 +52,8 @@ An `.actor` named there opens alone (see below).
 Drag a panel by its tab to dock it elsewhere. The editor remembers where they are, and **View**, **Reset layout** docks
 them as they were the first time. **File**, **Save scene** (Ctrl+S) saves the scene; **File**, **Quit** closes the editor.
 **Edit**, **Undo** (Ctrl+Z) and **Redo** (Ctrl+Shift+Z or Ctrl+Y) go back and forth through your changes to the scene or
-actor you are editing, the material and the particle effect; **Edit**, **Duplicate** (Ctrl+D) and **Delete** act on the selected nodes. On macOS, Cmd works
-wherever this page says Ctrl.
+actor you are editing, the material and the particle effect; **Edit**, **Duplicate** (Ctrl+D) and **Delete** act on the selected nodes. On macOS, press Cmd
+wherever this page says Ctrl (Ctrl+Z does nothing there); the editor's menus show Cmd+Z, Cmd+S and so on.
 
 ## The Scene panel
 

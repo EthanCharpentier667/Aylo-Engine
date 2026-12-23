@@ -38,6 +38,7 @@
 #include "core/asset/AssetId.hpp"
 #include "core/asset/exceptions/AssetExceptions.hpp"
 #include "editor/EditorState.hpp"
+#include "editor/gui/Shortcut.hpp"
 #include "editor/gui/Text.hpp"
 #include "plugins/graphics/TextureAssets.hpp"
 #include "plugins/shader/Material.hpp"
@@ -351,7 +352,7 @@ void drawMaterialInspector(EditorState& state) {
     }
     ImGui::Separator();
     ImGui::BeginDisabled(!state.materialUnsaved);
-    if (ImGui::Button("Save (Ctrl+S)")) {
+    if (ImGui::Button(std::format("Save ({})", gui::shortcutText("S")).c_str())) {
         saveMaterial(state);
     }
     ImGui::EndDisabled();

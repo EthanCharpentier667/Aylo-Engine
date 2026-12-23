@@ -23,6 +23,7 @@
 #include "aylo/ecs/schedule/Schedules.hpp"
 #include "aylo/ecs/world/World.hpp"
 #include "editor/EditorState.hpp"
+#include "editor/gui/Shortcut.hpp"
 #include "editor/gui/Text.hpp"
 #include "editor/gui/Theme.hpp"
 #include "editor/play/OnlinePlay.hpp"
@@ -176,7 +177,8 @@ void drawViewMenuItems(EditorState& state) {
 
 /// @brief The items of the File menu.
 void drawFileMenuItems(EditorState& state, contract::platform::IPlatform& platform) {
-    if (ImGui::MenuItem("Save", "Ctrl+S", false, state.getEdited().has_value() || state.materialUnsaved)) {
+    if (ImGui::MenuItem("Save", gui::shortcutText("S").c_str(), false,
+                        state.getEdited().has_value() || state.materialUnsaved)) {
         saveShown(state);
     }
     if (ImGui::MenuItem("Export...", nullptr, false, state.session && state.session->exporter)) {
@@ -193,17 +195,17 @@ void drawEditMenuItems(EditorState& state) {
     const auto edited = state.getEdited();
     const bool editing = edited && !state.play.isPlaying();
     const std::optional<std::string> undo = nextEditText(state, false);
-    if (ImGui::MenuItem(undo.value_or("Undo").c_str(), "Ctrl+Z", false, undo.has_value())) {
+    if (ImGui::MenuItem(undo.value_or("Undo").c_str(), gui::shortcutText("Z").c_str(), false, undo.has_value())) {
         undoEdit(state);
     }
     const std::optional<std::string> redo = nextEditText(state, true);
-    if (ImGui::MenuItem(redo.value_or("Redo").c_str(), "Ctrl+Shift+Z", false, redo.has_value())) {
+    if (ImGui::MenuItem(redo.value_or("Redo").c_str(), gui::shortcutText("Shift+Z").c_str(), false, redo.has_value())) {
         redoEdit(state);
     }
     ImGui::Separator();
     const std::vector<std::uint32_t> selected = editing ? state.getSelectedNodes() : std::vector<std::uint32_t>{};
     const bool anyNode = std::ranges::any_of(selected, [](std::uint32_t node) { return node != 0; });
-    if (ImGui::MenuItem("Duplicate", "Ctrl+D", false, anyNode)) {
+    if (ImGui::MenuItem("Duplicate", gui::shortcutText("D").c_str(), false, anyNode)) {
         duplicateSelection(state);
     }
     if (ImGui::MenuItem("Delete", "Delete", false, anyNode)) {
@@ -296,7 +298,7 @@ void drawToolbar(EditorState& state, contract::platform::IPlatform& platform) {
     if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_S, ImGuiInputFlags_RouteGlobal)) {
         saveShown(state);
     }
-    // A text field being typed in keeps Ctrl+Z for its own text.
+    // A text field being typed in keeps Ctrl+Z (Cmd+Z on macOS) for its own text.
     const bool typing = ImGui::GetIO().WantTextInput;
     if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Z, ImGuiInputFlags_RouteGlobal) && !typing) {
         undoEdit(state);
