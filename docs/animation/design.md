@@ -1,0 +1,169 @@
+# Skeletal animation: design and plan
+
+Goal: **a 3D character from a glTF or FBX file plays, blends and chains its animations, driven by a state machine a
+game edits in the editor and feeds from Luau, the same on the server and on every client.** Milestone `0.2.0-alpha`,
+except the ragdoll (`0.3.0-alpha`, it needs the physics joints).
+
+Based on the code of 2026-12-23. A model is read by `aylo.Mesh` (`src/aylo/plugins/mesh/detail/`: cgltf for glTF,
+ufbx for FBX and OBJ), flattened into one `contract::renderer::StaticMeshDesc`, and drawn by `aylo.MeshRenderer` on
+one entity, client side only; the manual says "no skins or animations". The 2D `aylo.SpriteAnimator` is the model to
+follow: plain reflected values, replicated, each process advancing the time itself. The snippets below are a direction,
+not a specification.
+
+## Decisions
+
+The answers of the design review of 2026-12-23.
+
+| # | Decision | Why |
+|---|---|---|
+| A1 | **Hybrid skeleton.** The pose of every bone lives in a component of the animated entity (arrays of local transforms), not in entities. A bone the game names in `exposedBones` also gets an entity, child of the model, that follows it. | A character has 30 to 100 bones: one entity each costs iteration and replication for nothing. The few bones a game touches (a hand that holds a sword, a head that looks, a hitbox) are entities, with everything an entity gets (Transform3D, colliders, scripts). |
+| A2 | **glTF and FBX** give skeletons, skins and clips from the first version. OBJ has neither. | Both readers exist; FBX is what Mixamo and the asset stores ship. |
+| A3 | **The server evaluates the skeleton.** Skeletons and clips load on both sides without a GPU; the pose code knows no renderer. | Bone hitboxes, root motion and animation events that deal damage are gameplay: the authoritative side computes them. |
+| A4 | **One owner for the model files.** The glTF/FBX/OBJ readers move out of `aylo.Mesh` into a library both sides load (no GPU), the only module that links cgltf and ufbx. `aylo.Mesh` (client) and `aylo.Animation` (both sides) depend on it. | Rule 7 of `AGENTS.md` (a third-party library stays private to one module), and the server must read skeletons while `aylo.Mesh` is client only. |
+| A5 | **Skinning in the vertex shader**, with up to 4 joints per vertex and a joint matrix buffer per drawn instance, in every pass that draws meshes (main, shadows, `#pragma mesh` materials). **raylib skins too** (its GPU skinning). | The simplest path that covers every pass; both renderers stay equal. A compute pre-skin can come later if profiling asks for it. |
+| A6 | **A state machine as data, and a direct API.** A game describes states, transitions and blends in a `.animgraph` file and feeds it parameters from scripts; `engine.animation.play()` / `crossfade()` bypass the graph for simple or scripted cases (cutscenes), until `resume()`. | A graph keeps the logic out of the scripts and visible in the editor; a one-line `play` stays possible. |
+| A7 | **`.animgraph` is a text asset** in `assets/`, read by both sides, hot-reloaded, edited by the editor or by hand. Format in the style of the capsule files (`docs/CapsuleFormat.md`). | Versionable, diffable, one source of truth for the editor and the runtime. |
+| A8 | **Blends of the first version:** crossfade between states (duration, curve), 1D blend trees, 2D blend spaces, layers with bone masks, override and additive. | What a third-person character needs (locomotion by speed, strafing, shooting while running). |
+| A9 | **Root motion**, per state, applied **by the server** to the `Transform3D`, or through `moveAndSlide` / the body when the entity has one. Clients predict it like any other movement. | Attacks, dodges and climbing need the animation to move the character. |
+| A10 | **Exposed bones are read, written and constrained.** An exposed bone follows the animation; a script may write its rotation after the animation (a head looking at a target); two built-in constraints, **look-at** and **two-bone IK** (a foot on the ground, a hand on a handle), run after the graph. | The usual procedural needs, without each game writing IK in Luau. |
+| A11 | **Animation events** are markers of a clip in the `.animgraph` (an instant, or a named interval), sent as an ECS event readable from Luau, on both sides; each marker says its side (`server`, `client`, `both`). | Footsteps (client: sound), hit windows (server: damage); placed in the editor on the clip's timeline. |
+| A12 | **Replication: parameters, and per layer the current state, the transition under way and the time.** Clients run the same graph locally, smooth between snapshots, and snap to the received state when they diverge. No bone pose on the network. | A handful of bytes per character; a missed trigger cannot leave a client in another state. |
+| A13 | **Clips from any file, matched by bone name.** A `.animgraph` names clips from other files (one FBX per Mixamo animation); a clip drives the bones of the same name, a bone it does not know keeps the bind pose and is reported once. No retargeting between different skeletons. | The Mixamo workflow, at the cost of a name lookup at load. Retargeting is a project of its own. |
+| A14 | **Bone hitboxes and ragdoll.** An exposed bone may carry a kinematic collider that follows it on the server; a hit reports the bone's entity. A ragdoll turns the exposed bones into bodies linked by joints (needs PHY3-03). | Headshots and hit reactions; ragdoll on death. |
+| A15 | **The editor:** a preview viewport (its own camera, a model swapped by dropping a model or a capsule on it), clip preview (play, pause, scrub, speed), a node graph editor for the `.animgraph`, transition preview, the events timeline, a debug view while playing. The graph widget is **written for the editor on `ImDrawList`**, no node editor library. | What Unity's Animator and Godot's AnimationTree give. A state machine has no typed pins: a small widget of our own is simpler than adapting a pin-based library to ImGui 1.92 docking. |
+
+## What a script sees (target)
+
+```luau
+-- scripts/main.luau (both sides)
+local hero = engine.assets.animgraph("characters/hero.animgraph")
+
+engine.ecs.system("game.SpawnHero", {
+	phase = "Startup",
+	side = "server",
+	run = function(ctx)
+		ctx.commands:spawn({
+			["aylo.Transform3D"] = {},
+			["aylo.MeshRenderer"] = { mesh = engine.assets.mesh("characters/hero.glb") },
+			["aylo.Animator"] = { graph = hero, exposedBones = { "hand_r", "head" } },
+		})
+	end,
+})
+
+engine.ecs.system("game.FeedHero", {
+	phase = "Update",
+	side = "server",
+	query = { read = { "game.Hero", "aylo.Velocity3D" }, write = { "aylo.Animator" } },
+	run = function(ctx)
+		for entity, hero, velocity in ctx:query() do
+			engine.animation.set(entity, "speed", vector.magnitude(velocity.linear))
+			if hero.justAttacked then engine.animation.trigger(entity, "attack") end
+		end
+	end,
+})
+
+engine.ecs.on("aylo.AnimationMarker", function(ctx, event)
+	if event.name == "hit" and event.phase == "begin" then -- the interval "hit" of the attack clip opens
+		-- deal damage with the sword's collider
+	end
+end)
+```
+
+```text
+# assets/characters/hero.animgraph (format to settle in ANIM-07)
+skeleton characters/hero.glb
+parameters
+    speed float 0
+    attack trigger
+layer base
+    state locomotion blend1d speed
+        clip characters/idle.fbx 0
+        clip characters/walk.fbx 1.5
+        clip characters/run.fbx 5
+    state attack clip characters/attack.fbx loop=false root_motion=true
+        marker hit 0.20..0.40 side=server
+    transition locomotion -> attack when attack fade=0.1
+    transition attack -> locomotion at_end fade=0.2
+layer upper mask=spine_01 mode=override
+    ...
+```
+
+## Modules
+
+| Where | What |
+|---|---|
+| `src/aylo/plugins/model/` (new, `plugin-model`, no ECS system, both sides) | The model readers moved from `aylo.Mesh` (A4): geometry, materials, and now skins and clips. Owns cgltf, ufbx, mikktspace. |
+| `src/aylo/plugins/animation/` (new, `aylo.Animation`, both sides) | Skeleton and clip assets, the pose (sampling, blending, local to model space), `aylo.Animator`, the `.animgraph` reader and state machine, layers and masks, events, root motion, exposed bones, IK, the engine calls `engine.animation.*` and the setup form `engine.assets.animgraph`. No renderer. |
+| `src/aylo/plugins/mesh/` | Skinned models: the joint matrices of an animated entity's pose go with its draw. |
+| `src/aylo/contract/renderer/` | `StaticMeshVertex` gains joints and weights (or a skinned vertex stream), the draw gains its joint matrices. |
+| `src/aylo/render/vulkan/`, `src/aylo/backend/raylib/` | Skinning in the vertex shaders of every mesh pass. |
+| `src/aylo/plugins/physics/` | Kinematic colliders following exposed bones; the ragdoll. |
+| `src/aylo/editor/` | The preview viewport, the node graph widget (`gui/`), the Animator panel, the events timeline, the debug view. |
+
+## Tasks
+
+Each task is one pull request. The epic is "[Animation] Skeletal animation".
+
+| Id | Task | Blocked by |
+|---|---|---|
+| ANIM-01 | The model readers leave `aylo.Mesh` for `plugin-model`, loadable on both sides; no change of behaviour | |
+| ANIM-02 | Skeletons and clips read from glTF and FBX: joint hierarchy, bind pose, inverse bind matrices, skin weights, TRS channels (step, linear, cubic); `aylo.Animation` plugin and its assets | ANIM-01 |
+| ANIM-03 | Pose evaluation on the CPU: sample a clip, blend poses, local to model space; clips of another file matched by bone name (A13); a benchmark of 100 characters | ANIM-02 |
+| ANIM-04 | Skinned meshes in the renderer contract and in Vulkan: joints and weights per vertex, joint matrices per draw, every mesh pass and `#pragma mesh` materials | ANIM-02 |
+| ANIM-05 | raylib draws skinned meshes | ANIM-04 |
+| ANIM-06 | `aylo.Animator` and the direct API: `play`, `crossfade`, speed, loop, `AnimationFinished`; the model draws its pose; the server evaluates; manual page `animation.md` | ANIM-03, ANIM-04 |
+| ANIM-07 | The `.animgraph` format and the state machine: parameters (float, int, bool, trigger), states, transitions (conditions, exit time, fade), `engine.assets.animgraph`, `engine.animation.set/trigger`, hot reload | ANIM-06 |
+| ANIM-08 | Blend trees 1D and blend spaces 2D as states of the graph | ANIM-07 |
+| ANIM-09 | Layers, bone masks, override and additive layers | ANIM-07 |
+| ANIM-10 | Replication of the animator (A12) and a convergence test | ANIM-07 |
+| ANIM-11 | Animation events: markers and intervals per clip, `aylo.AnimationMarker`, per side | ANIM-07 |
+| ANIM-12 | Root motion, applied by the server to the transform or through `moveAndSlide` / the body | ANIM-06 |
+| ANIM-13 | Exposed bones: entities following bones, attachments, scripts overriding a bone after the animation | ANIM-06 |
+| ANIM-14 | Look-at and two-bone IK constraints | ANIM-13 |
+| ANIM-15 | Bone hitboxes: kinematic colliders following exposed bones on the server, hits naming the bone | ANIM-13 |
+| ANIM-16 | Ragdoll: exposed bones become bodies linked by joints, and back | ANIM-15, PHY3-03 |
+| ANIM-17 | Editor: the animation preview viewport (own camera, model swapped by drag and drop) and clip preview (play, pause, scrub, speed) | ANIM-06 |
+| ANIM-18 | Editor: the node graph widget on `ImDrawList` (nodes, arrows, pan, zoom, selection, box select, context menus) | |
+| ANIM-19 | Editor: the Animator panel edits a `.animgraph` (parameters, states, transitions, blend trees, layers, masks) with undo, redo and save; transitions and parameters previewed live | ANIM-08, ANIM-09, ANIM-17, ANIM-18 |
+| ANIM-20 | Editor: the events timeline of a clip | ANIM-11, ANIM-17 |
+| ANIM-21 | Editor: the debug view while playing (state, transition, parameters, layer weights, bones drawn over the model) | ANIM-19 |
+| ANIM-22 | A 3D character demo game in Luau (`examples/games/`) and a manual walkthrough | ANIM-10, ANIM-11, ANIM-12, ANIM-14 |
+
+```mermaid
+flowchart LR
+    A1["ANIM-01 model library"] --> A2["ANIM-02 skeletons, clips"]
+    A2 --> A3["ANIM-03 pose"]
+    A2 --> A4["ANIM-04 skinning Vulkan"]
+    A4 --> A5["ANIM-05 skinning raylib"]
+    A3 --> A6["ANIM-06 Animator, direct API"]
+    A4 --> A6
+    A6 --> A7["ANIM-07 .animgraph, state machine"]
+    A7 --> A8["ANIM-08 blend trees"]
+    A7 --> A9["ANIM-09 layers, masks"]
+    A7 --> A10["ANIM-10 replication"]
+    A7 --> A11["ANIM-11 events"]
+    A6 --> A12["ANIM-12 root motion"]
+    A6 --> A13["ANIM-13 exposed bones"]
+    A13 --> A14["ANIM-14 IK"]
+    A13 --> A15["ANIM-15 bone hitboxes"]
+    A15 --> A16["ANIM-16 ragdoll"]
+    P3["PHY3-03 joints"] --> A16
+    A6 --> A17["ANIM-17 preview viewport"]
+    A18["ANIM-18 node graph widget"] --> A19["ANIM-19 Animator panel"]
+    A8 --> A19
+    A9 --> A19
+    A17 --> A19
+    A11 --> A20["ANIM-20 events timeline"]
+    A17 --> A20
+    A19 --> A21["ANIM-21 debug view"]
+    A10 --> A22["ANIM-22 demo game"]
+    A11 --> A22
+    A12 --> A22
+    A14 --> A22
+```
+
+## Not in this plan
+
+Retargeting between different skeletons, morph targets (blend shapes), animation compression, GPU or compute
+skinning caches, crowds (animation textures), cloth and hair, motion matching, curves on other properties than bones
+(a light's intensity, a material parameter).
