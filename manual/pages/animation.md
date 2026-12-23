@@ -271,6 +271,69 @@ them. A state is either one clip (`clip=`) or a blend (`x=` and its `motion` lin
 of it work the same. In a blend state, the animator's `time` is the part of the cycle played, from `0` to `1`, and
 `clip` is none.
 
+### Layers: shoot while running
+
+A character that shoots while it runs plays two things at once: the legs run, the arms and chest aim and fire. Give
+the graph a **layer** for the upper body. Every state before the first `[layer]` is in the **base** layer, the one you
+had so far; the states after a `[layer]` section are that layer's, with a state machine of their own on the same
+parameters. A `mask` says which bones the layer moves: `subtree` takes a bone and every bone under it, `bone` a bone
+alone. A layer with no mask moves every bone.
+
+```text
+[parameter name="speed" type=float]
+[parameter name="shoot" type=trigger]
+
+[state name="idle" clip="Idle"]
+[state name="run" clip="Run"]
+[transition from="idle" to="run"]
+when = { parameter="speed", above=0.1 }
+[transition from="run" to="idle"]
+when = { parameter="speed", below=0.1 }
+
+[layer name="upper"]
+mask = { subtree="Spine" }
+
+[state name="none"]
+[state name="shoot" clip="Shoot" loop=false]
+[transition from="none" to="shoot" fade=0.1]
+when = { parameter="shoot" }
+[transition from="shoot" to="none" exit=1 fade=0.2]
+```
+
+```luau
+-- in a system that writes the animator; `speed` is how fast the character moves, `fired` whether it shot
+engine.animation.set(animator, "speed", speed)
+if fired then
+    engine.animation.trigger(animator, "shoot")
+end
+```
+
+The legs follow `speed` in the base layer, and the `upper` layer plays the shot on the spine and everything above it.
+A state with no `clip` in a layer above the base (`none` here) moves nothing: the bones keep the pose of the layers
+below, so the layer fades in when it enters `shoot` and out when it goes back. A transition goes between two states of
+the same layer, and the first state of a layer is where it starts. Layers apply in the file's order, each over the
+ones before it.
+
+**Weight.** A layer has a `weight`, from `0` (it does nothing) to `1` (its pose replaces the one below on its bones),
+`1` by default. Set it in the file, `[layer name="upper" weight=0.5]`, or change it from a script, to raise a gun
+slowly for instance:
+
+```luau
+engine.animation.setLayerWeight(animator, "upper", aim) -- aim from 0 to 1
+```
+
+**Additive layers.** With `mode=additive`, a layer adds what its clips do on top of their first key, instead of
+replacing the pose: a breath, a recoil, a flinch, played over whatever the character does. Make such a clip start
+from a neutral pose, since its first key is what is taken away.
+
+```text
+[layer name="breath" mode=additive weight=0.6]
+[state name="breathe" clip="Breathe"]
+```
+
+Layers work while a script drives the base layer with `play` or `crossfade`, too: the base layer waits, the others go
+on.
+
 ### Back to the direct functions
 
 `engine.animation.play`, `crossfade` and `stop` still work on an animator that has a graph: the graph waits while your
@@ -437,10 +500,13 @@ bones) fits in both.
 | `direct` | boolean | `false` | `true`: `play`, `crossfade` or `stop` drive the animator and the graph waits until `resume` |
 | `parameterNames`, `parameterValues` | list of assets, list of numbers | empty | The graph's parameters a script set, as `engine.assetId(name)` and its value |
 | `fromState` | asset | none | The graph's state being faded out, during a crossfade: a blend state fades out as a blend |
+| `layerStates`, `layerTimes` | list of assets, list of numbers | empty | Each [layer](#layers-shoot-while-running) above the base, in the file's order: its current state and the seconds into its clip |
+| `layerFromStates`, `layerFromTimes`, `layerFades`, `layerFadeDurations` | lists | empty | Each layer's crossfade under way, as `fromState`, `fromTime`, `fade` and `fadeDuration` for the base layer |
+| `layerNames`, `layerWeights` | list of assets, list of numbers | empty | The layers whose weight a script set, as `engine.assetId(name)`, and their weight, `0` to `1` |
 | `exposedBones` | list of assets | empty | The bones that get an entity, as `engine.assetId("hand_r")`; in a capsule, `exposedBones = ["hand_r"]`. See [Attach things to bones](#attach-things-to-bones) |
 
-Both sides. You rarely write the `from`, `fade`, `state`, `direct` and `parameter` fields: `engine.animation.crossfade`,
-`set`, `trigger` and the graph do.
+Both sides. You rarely write the `from`, `fade`, `state`, `direct`, `parameter` and `layer` fields:
+`engine.animation.crossfade`, `set`, `trigger`, `setLayerWeight` and the graph do.
 
 ### Functions
 
@@ -453,6 +519,8 @@ Both sides. You rarely write the `from`, `fade`, `state`, `direct` and `paramete
 | `engine.animation.set(animator, name, value)` | Sets the graph parameter `name` to `value`, a number or a boolean (stored as `1` or `0`) |
 | `engine.animation.trigger(animator, name)` | Sets the trigger `name`, until a transition testing it passes |
 | `engine.animation.get(animator, name)` | The value a script gave the parameter `name` (a number), or `nil` |
+| `engine.animation.setLayerWeight(animator, layer, weight)` | Sets the weight of the layer named `layer`, from `0` to `1` |
+| `engine.animation.layerWeight(animator, layer)` | The weight a script gave the layer `layer`, or `nil` (the file's `weight` applies) |
 
 `animator` is an `aylo.Animator` from a query that writes it, or the table you give to `spawn`. These functions only
 write its fields: they need no `calls`.
@@ -499,7 +567,8 @@ its own event, `aylo.AnimationFinished`.
 
 The file is text, in the style of [capsule files](capsule-format.md): sections in brackets with `key=value` pairs,
 strings in double quotes, `#` for comments. The sections may come in any order, except `[animgraph]`, which comes
-first when you write it. The first `[state]` is where an animator starts.
+first when you write it, and `[layer]`, whose place says which states are its own. The first `[state]` is where an
+animator starts.
 
 `[animgraph]`, optional:
 
@@ -537,11 +606,27 @@ The `motion` lines of a blend state, at least one:
 | `x` | number | required | Where the clip plays alone, on the `x` parameter |
 | `y` | number | required with a `y` parameter, refused without | Where it plays alone, on the `y` parameter |
 
+`[layer]`, followed by its `mask = { ... }` lines; the states after it, up to the next `[layer]`, are its own, and it
+has at least one:
+
+| Key | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | string | required | Its name, once in the file; `base` is the name of the states before the first `[layer]` |
+| `mode` | `override` or `additive` | `override` | Replace the pose below on its bones, or add what its clips do on top of their first key |
+| `weight` | `0` to `1` | `1` | Its weight until a script sets one |
+
+| Mask line | Meaning |
+|---|---|
+| `mask = { subtree="Spine" }` | The bone `Spine` and every bone under it |
+| `mask = { bone="Head" }` | The bone `Head` alone |
+
+A layer with no `mask` line moves every bone. A name the skeleton does not have masks nothing.
+
 `[transition]`, followed by its `when = { ... }` lines (see [Transitions](#transitions)):
 
 | Key | Value | Default | Meaning |
 |---|---|---|---|
-| `from` | string | required | The state it leaves, or `"*"` for any state but `to` |
+| `from` | string | required | The state it leaves, or `"*"` for any state of `to`'s layer but `to` |
 | `to` | string | required | The state it enters |
 | `fade` | seconds | the graph's `fade` | The crossfade into `to` |
 | `exit` | `0` to `1` | none | The part of the clip played before it may pass |
@@ -564,6 +649,8 @@ A transition needs a `when` or an `exit`.
 | `engine.assets.animgraph: expected the file's path first` | The form got something that is not a non-empty string. |
 | `engine.animation.set: expected the parameter's name second` | The name is not a non-empty string. |
 | `engine.animation.set: expected the value third: a number or a boolean` | The value is missing, or a string. |
+| `engine.animation.setLayerWeight: expected the layer's name second` | The name is not a non-empty string. |
+| `engine.animation.setLayerWeight: expected the weight third: a number from 0 to 1` | The weight is missing, or out of `0` to `1`. |
 | `engine.animation.bone: expected the animated entity second` | The second argument is not an entity. |
 | `engine.animation.bone: expected the bone's name third` | The name is not a non-empty string. |
 
@@ -584,7 +671,7 @@ A graph file with a mistake is written on the error output as `[Animation] Anima
 
 | Message | Cause |
 |---|---|
-| `unknown section 'stat', expected animgraph, parameter, state or transition` | A misspelled section. |
+| `unknown section 'stat', expected animgraph, parameter, state, layer or transition` | A misspelled section. |
 | `unknown 'colour' of a state, expected 'name', 'clip', 'animations', 'speed', 'loop', 'x', 'y'` | A key the section does not take. |
 | `'clip' must be a string, in quotes` | `clip=Idle` instead of `clip="Idle"`. |
 | `unknown state 'run'` | A transition names a state the file does not declare. |
@@ -603,6 +690,11 @@ A graph file with a mistake is written on the error output as `[Animation] Anima
 | `a motion of a state with only 'x' takes no y: give the state a 'y' parameter` | A `y` on a motion of a 1D blend. |
 | `a motion of a state with 'x' and 'y' needs a y` | A motion of a 2D blend without its `y`. |
 | `two motions of a state are at the same place` | Two `motion` lines with the same `x` (and `y`). |
+| `the base layer needs a [state] before the first [layer]` | A `[layer]` before any state. |
+| `the layer 'upper' needs a [state] before the next [layer]` | A layer with no state of its own. |
+| `a transition goes between two states of the same layer` | `from` and `to` in different layers. |
+| `'mode' must be override or additive` | Another mode. |
+| `a mask takes one 'subtree' or one 'bone', a bone's name` | A `mask` line with both, neither, or an empty name. |
 
 While hot reload is on, a mistake in a saved file is reported the same way, and the last graph that worked is kept.
 
