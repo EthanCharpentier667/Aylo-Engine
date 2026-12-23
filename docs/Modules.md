@@ -188,7 +188,8 @@ architecture rules, and this file keeps the detail, which changes with every fea
       the layers above the base, `stepLayer()`, run by `animate()`, and the layers' weights) `BlendSpace.hpp` (the weights of blend trees and triangulated blend spaces) and `Bone.hpp` (the `Bone` component of
       the exposed bones' entities, spawned and placed by the PostUpdate system `aylo.Animation.ExposeBones`, found by
       `aylo.animation.bone`); the forms `engine.animation.set`, `trigger` and `get` write the animator's parameters, `setLayerWeight` and
-      `layerWeight` its layers' weights. Design and plan
+      `layerWeight` its layers' weights. `AnimatorSync.hpp`: the replicated `AnimatorSync` the server writes (PostUpdate
+      system `aylo.Animation.Sync`) and each client's animator follows (`aylo.Animation.Follow`). Design and plan
       in `docs/animation/design.md`.
     - `plugins/audio/` (`aylo::plugins::audio`) — `AudioPlugin`: `AudioRegistry` (starts the device the settings name,
       `"null"` always registered, as `NullAudioDevice`), `AudioConfig`, `AudioVolumes`, the `AudioAssets` resource (sounds by `AssetId`, opened

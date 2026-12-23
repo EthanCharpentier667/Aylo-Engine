@@ -211,8 +211,8 @@ workflow, a character in one FBX and each animation in another (`Pose.AClipOfAno
   - `time`, `speed`, `loop`, `playing`;
   - the crossfade: `fromAnimations`, `fromClip`, `fromTime`, `fade`, `fadeDuration`.
 
-  Each process advances it, so the server and the clients compute the same pose from the same values. It is not
-  replicated yet (ANIM-10): a game adds it on each side, or in a capsule.
+  Each process advances it, so the server and the clients compute the same pose from the same values. A game adds it
+  on each side, or in a capsule; the server's choices reach the clients through `aylo.AnimatorSync` (ANIM-10).
 - **`aylo.AnimatorPose`** has no reflected field and is not replicated. The PostUpdate system `aylo.Animation.Animate`
   (both sides) adds it once the skeleton's file is loaded, then rewrites it every frame:
   - the local pose, the model-space matrices and the joint matrices;
@@ -262,8 +262,8 @@ workflow, a character in one FBX and each animation in another (`Pose.AClipOfAno
 - **From scripts** (`AnimationForms.luau`): `engine.animation.set(animator, name, value)` (a bool becomes 1 or 0),
   `trigger(animator, name)` and `get(animator, name)` rewrite the two lists of the component view or table given.
   `play`, `crossfade` and `stop` set `direct`; `resume` clears it.
-- **Not yet**: the graph is not replicated (ANIM-10). Each side steps it from the same parameters, so a game feeds them
-  on both sides, or on the server once ANIM-10 sends the animator.
+- **Replication**: each side steps the graph; the server's states, times and parameters reach the clients through
+  `aylo.AnimatorSync` (ANIM-10).
 
 ## Blend trees and blend spaces (ANIM-08)
 
@@ -325,6 +325,30 @@ workflow, a character in one FBX and each animation in another (`Pose.AClipOfAno
   (`blendPoses()` with a weight per bone). The bone overrides of ANIM-13 come after every layer.
 - **From scripts**: the layers' lists are plain fields; `engine.animation.setLayerWeight(animator, layer, weight)` and
   `layerWeight(animator, layer)` write and read the weights, in Luau only, as `set` and `get` do the parameters.
+
+## Replication (ANIM-10)
+
+- **What crosses**: `aylo.AnimatorSync` (`AnimatorSync.hpp`), registered `kBoth` / `kEveryChange`: the base layer's
+  clip settings, each layer's state, time and remaining fade, the parameters and the layer weights. No pose, no bone.
+  The animator itself stays local on each side (a capsule spawns it), so a client may write its own and the server's
+  bytes are only what A12 lists.
+- **Server** (`aylo.Animation.Sync`, PostUpdate, server side, after the poses and the bones): `syncOf()` the animator;
+  the component is written only when `sameButTimes()` says something besides the times changed, or once in
+  `kResyncSeconds` (1 s). Snapshots compare encoded bytes, so between writes nothing is sent. It runs before
+  `net.assignIds` and `net.snapshot`, named by string and declared as groups (`Schedules::declareGroup()`): the plugin
+  does not depend on `replication`, and an App without the server's systems orders against nothing. An animator with
+  `replicate = false` gets no sync, which also keeps its entity off the network.
+- **Client** (`aylo.Animation.Follow`, PostUpdate, client side, before `aylo.Animation.Animate`): `followSync()` copies
+  the parameters, weights and clip settings, enters the server's state of each layer when it differs (crossfaded over
+  the fade the server had left, at the server's time), and, when the times are new (`AnimatorPose::followedTimes`),
+  snaps a time that is more than `kSnapSeconds` (0.2 s) off, or `kSnapCycle` (0.15) of a blend's cycle, measured
+  around the loop of the layer's length (`AnimatorPose::lengths`). The client runs the same graph in between, so its
+  motion is smooth, and a trigger the client never saw still takes it to the server's state.
+- **Measured**: an AnimatorSync of two layers and two parameters is 93 bytes on the wire
+  (`AnimationReplicationTests`), sent when it changes; asset ids are 8 bytes each. Quantizing the times and the
+  parameters, or per-field deltas (network v1 sends whole components), would cut it further.
+- **Tests**: `AnimatorSyncTests` (plugins) and `AnimationReplicationTests` (engine: a server and two clients over the
+  loopback converge on every layer's state, after a trigger they never see).
 
 ## Not in this plan
 
