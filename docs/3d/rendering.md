@@ -133,6 +133,20 @@ MikkTSpace (`model/detail/Tangents`, private to the `model` library) for the ver
 - The `model` library writes a model's joints and weights into its `StaticMeshDesc`, and the mesh plugin uploads them
   as they are. The animator (ANIM-06) gives the joint matrices.
 
+**Skinned meshes in raylib (ANIM-05).** raylib's own GPU skinning belongs to its models and animations, which the
+engine does not use, so `backend/raylib/renderer/draw/SkinShader` has a skinning shader of its own (GLSL 330):
+
+- Each part of a skinned mesh adds two vertex buffers to the raylib mesh's vertex array: its joints (as floats) and its
+  weights, one per corner, since raylib meshes are unindexed (`Skin.hpp`: `skinAttributesOf()`). raylib binds them to
+  `vertexBoneIndices` and `vertexBoneWeights` in every shader it loads.
+- A draw with joint matrices sends them as `vec4` columns (`jointColumnsOf()`), 128 matrices at most
+  (`kMaxSkinJoints`): a joint past them is the identity, as a joint past a draw's range is in Vulkan. A draw without
+  matrices uses raylib's default material, so it is drawn as uploaded.
+- The shader skins the position and then draws as raylib's default shader does (texture times colour, unlit). An
+  OpenGL context older than 3.3, or a shader that does not compile, leaves skinned meshes in their bind pose with one
+  warning.
+- `raylib-tests` covers what is computed without OpenGL (`tests/raylib/`).
+
 Set 1 of the static mesh layout holds a part's five textures (`MeshPartTextures`, per part and frame in flight,
 rewritten when a texture changes or goes, as a material's set 2); a game mesh shader still reads only the first, as
 `TEXTURE`. The push constants (`StaticMeshConstants`, 80 bytes) carry the factors, the maps the part has and its alpha
