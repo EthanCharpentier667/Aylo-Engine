@@ -12,6 +12,7 @@
 #include <glm/ext/vector_float2.hpp>
 #include <glm/ext/vector_float3.hpp>
 #include <glm/ext/vector_float4.hpp>
+#include <glm/ext/vector_uint4_sized.hpp>
 #include <span>
 #include <vector>
 
@@ -89,6 +90,12 @@ struct StaticMeshDesc {
     std::vector<glm::vec4> tangents;
     std::vector<glm::vec4> colors;  ///< Per vertex, or empty (white): linear RGBA multiplying the base colour.
     std::vector<glm::vec2> uv2;     ///< Per vertex, or empty: a second set of texture coordinates (lightmaps).
+    /// Per vertex, or empty (a rigid mesh): the four joints a skinned vertex follows, indices into the joint matrices
+    /// of a draw (StaticMeshDraw::joints). Given with `weights`, or neither.
+    std::vector<glm::u16vec4> joints;
+    /// Per vertex, or empty: how much each of `joints` moves it, adding up to 1. A vertex whose weights are all 0 stays
+    /// as uploaded.
+    std::vector<glm::vec4> weights;
 };
 
 /// @brief One drawing of a static mesh in the 3D world, by IRenderer::drawStaticMesh().
@@ -104,6 +111,10 @@ struct StaticMeshDraw {
     /// Draws only the parts partMaterials names (not default): a pass drawn again over some parts (a material's next
     /// pass), the others left alone.
     bool listedPartsOnly{false};
+    /// Its joint matrices, if the mesh is skinned (StaticMeshDesc::joints): per joint, its pose in the mesh's space
+    /// times its inverse bind matrix. Empty: the mesh as uploaded, its bind pose. A joint index past the end follows no
+    /// joint. Only read during drawStaticMesh().
+    std::span<const glm::mat4> joints;
     bool castShadows{true};     ///< Whether it casts shadows (of the lights that cast them).
     bool receiveShadows{true};  ///< Whether shadows fall on it.
 };
