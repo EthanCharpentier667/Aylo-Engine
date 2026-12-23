@@ -43,7 +43,7 @@ struct Bone {
 /// @brief The bones of a model, a parent before its children: the joints of its skins, the nodes its clips move,
 /// their ancestors, and the meshes hanging from them (which then follow their node rigidly).
 /// @details Empty for a model with nothing that moves. A model whose skeleton is not empty gives each of its vertices
-/// up to four bones (Model::boneIndices, Model::boneWeights); the vertices of a mesh outside the skeleton follow the
+/// up to four bones (Model::mesh, its joints and weights); the vertices of a mesh outside the skeleton follow the
 /// last bone, kStaticBone, which never moves.
 struct AYLO_MODEL_API Skeleton {
     std::vector<Bone> bones;  ///< A parent before its children.

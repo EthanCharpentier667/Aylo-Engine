@@ -341,8 +341,8 @@ class ModelBuilder {
         if (!_layout.skeleton.bones.empty()) {
             _model.skeleton = std::move(_layout.skeleton);
         } else {
-            _model.boneIndices.clear();
-            _model.boneWeights.clear();
+            _model.mesh.joints.clear();
+            _model.mesh.weights.clear();
         }
         // Tangents are only for normal maps: a model with neither keeps none, and does not pay for them.
         const bool normalMaps = std::ranges::any_of(_model.mesh.parts,
@@ -429,8 +429,8 @@ class ModelBuilder {
             influences = Influences{.bones = glm::u16vec4{static_cast<std::uint16_t>(bone), 0, 0, 0},
                                     .weights = glm::vec4{1.0F, 0.0F, 0.0F, 0.0F}};
         }
-        _model.boneIndices.push_back(influences->bones);
-        _model.boneWeights.push_back(influences->weights);
+        _model.mesh.joints.push_back(influences->bones);
+        _model.mesh.weights.push_back(influences->weights);
     }
 
     /// @return The bone of @p node, if it is in the skeleton.

@@ -61,8 +61,8 @@ glm::vec3 skinnedAtRest(const Model& model, std::size_t vertex) {
     const std::vector<glm::mat4> rest = model.skeleton.restPose();
     glm::vec4 moved{0.0F};
     for (glm::length_t slot = 0; slot < 4; ++slot) {
-        const float weight = model.boneWeights.at(vertex)[slot];
-        const std::size_t bone = model.boneIndices.at(vertex)[slot];
+        const float weight = model.mesh.weights.at(vertex)[slot];
+        const std::size_t bone = model.mesh.joints.at(vertex)[slot];
         moved += weight * (rest.at(bone) * model.skeleton.bones.at(bone).inverseBind *
                            glm::vec4{model.mesh.vertices.at(vertex).position, 1.0F});
     }
@@ -76,23 +76,23 @@ void expectRestingBar(const Model& model) {
     const std::optional<std::uint32_t> tip = model.skeleton.find("Tip");
     ASSERT_TRUE(root && tip);
     EXPECT_EQ(model.skeleton.bones.at(*tip).parent, static_cast<std::int32_t>(*root));
-    ASSERT_EQ(model.boneIndices.size(), model.mesh.vertices.size());
-    ASSERT_EQ(model.boneWeights.size(), model.mesh.vertices.size());
+    ASSERT_EQ(model.mesh.joints.size(), model.mesh.vertices.size());
+    ASSERT_EQ(model.mesh.weights.size(), model.mesh.vertices.size());
     bool sawTop = false;
     bool sawBottom = false;
     for (std::size_t vertex = 0; vertex < model.mesh.vertices.size(); ++vertex) {
         const glm::vec3 position = model.mesh.vertices.at(vertex).position;
         const glm::vec3 skinned = skinnedAtRest(model, vertex);
         EXPECT_NEAR(glm::distance(skinned, position), 0.0F, 1e-4F) << "vertex " << vertex;
-        const glm::vec4 weights = model.boneWeights.at(vertex);
+        const glm::vec4 weights = model.mesh.weights.at(vertex);
         EXPECT_NEAR(weights.x + weights.y + weights.z + weights.w, 1.0F, 1e-5F);
         if (position.y > 1.9F) {
             sawTop = true;
-            EXPECT_EQ(model.boneIndices.at(vertex).x, *tip);
+            EXPECT_EQ(model.mesh.joints.at(vertex).x, *tip);
             EXPECT_NEAR(weights.x, 1.0F, 1e-5F);
         } else if (position.y < 0.1F) {
             sawBottom = true;
-            EXPECT_EQ(model.boneIndices.at(vertex).x, *root);
+            EXPECT_EQ(model.mesh.joints.at(vertex).x, *root);
             EXPECT_NEAR(weights.x, 1.0F, 1e-5F);
         }
     }
@@ -168,7 +168,7 @@ TEST(Skeleton, AModelWithNothingThatMovesHasNoSkeleton) {
     const SkinnedFiles files;
     const Model quad = aylo::model::loadModel("models/quad.obj", files.source());
     EXPECT_TRUE(quad.skeleton.bones.empty());
-    EXPECT_TRUE(quad.boneIndices.empty());
+    EXPECT_TRUE(quad.mesh.joints.empty());
     const Animations none = aylo::model::loadAnimations("models/quad.obj", files.source());
     EXPECT_TRUE(none.clips.empty());
 }
