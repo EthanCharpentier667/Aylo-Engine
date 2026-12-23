@@ -15,7 +15,6 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <glm/ext/matrix_float4x4.hpp>
 #include <glm/ext/vector_float2.hpp>
 #include <glm/ext/vector_float3.hpp>
@@ -26,7 +25,6 @@
 #include <iterator>
 #include <optional>
 #include <span>
-#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -37,6 +35,8 @@
 #include "aylo/contract/renderer/view/View3D.hpp"
 #include "backend/raylib/renderer/Convert.hpp"
 #include "backend/raylib/renderer/TextureTable.hpp"
+#include "backend/raylib/renderer/draw/Skin.hpp"
+#include "backend/raylib/renderer/draw/SkinShader.hpp"
 
 namespace aylo::backend::raylib::renderer::draw {
 namespace {
@@ -47,9 +47,8 @@ float* allocateFloats(std::size_t count) {
     return static_cast<float*>(MemAlloc(static_cast<unsigned int>(count * sizeof(float))));
 }
 
-/// @return The triangles of @p part as an unindexed raylib mesh, uploaded.
-::Mesh uploadPart(const cr::StaticMeshDesc& desc, const cr::StaticMeshPart& part) {
-    const std::size_t count = part.indexCount - (part.indexCount % 3);
+/// @return The triangles of @p part as an unindexed raylib mesh, of @p count corners, not uploaded yet.
+::Mesh meshOf(const cr::StaticMeshDesc& desc, const cr::StaticMeshPart& part, std::size_t count) {
     ::Mesh mesh{};
     mesh.vertexCount = static_cast<int>(count);
     mesh.triangleCount = static_cast<int>(count / 3);
@@ -68,26 +67,7 @@ float* allocateFloats(std::size_t count) {
         std::ranges::copy(std::array{vertex.normal.x, vertex.normal.y, vertex.normal.z}, at(normals, 3));
         std::ranges::copy(std::array{vertex.uv.x, vertex.uv.y}, at(uvs, 2));
     }
-    UploadMesh(&mesh, false);
     return mesh;
-}
-
-/// @throws std::invalid_argument If an index of @p desc names no vertex, or a part goes past its indices.
-void validate(const cr::StaticMeshDesc& desc) {
-    if (desc.vertices.empty() || desc.indices.empty()) {
-        throw std::invalid_argument("A static mesh needs vertices and indices");
-    }
-    for (const std::uint32_t index : desc.indices) {
-        if (index >= desc.vertices.size()) {
-            throw std::invalid_argument(
-                std::format("A static mesh index ({}) names no vertex (it has {})", index, desc.vertices.size()));
-        }
-    }
-    for (const cr::StaticMeshPart& part : desc.parts) {
-        if (static_cast<std::size_t>(part.indexOffset) + part.indexCount > desc.indices.size()) {
-            throw std::invalid_argument("A static mesh part goes past its indices");
-        }
-    }
 }
 
 /// @return @p matrix as a raylib matrix, whose fields go row by row.
@@ -112,9 +92,7 @@ World3D::~World3D() {
     }
     for (const std::optional<std::vector<Part>>& parts : _meshes) {
         if (parts) {
-            for (const Part& part : *parts) {
-                UnloadMesh(part.mesh);
-            }
+            release(*parts);
         }
     }
     if (_material) {
@@ -122,8 +100,28 @@ World3D::~World3D() {
     }
 }
 
+World3D::Part World3D::upload(const cr::StaticMeshDesc& desc, const cr::StaticMeshPart& part) {
+    const std::size_t count = part.indexCount - (part.indexCount % 3);
+    Part uploaded{.mesh = meshOf(desc, part, count), .baseColor = part.baseColor, .texture = part.texture};
+    UploadMesh(&uploaded.mesh, false);
+    const std::optional<SkinAttributes> skin = skinAttributesOf(desc, part, count);
+    if (skin && _skinShader.isAvailable()) {
+        uploaded.skin = SkinShader::upload(uploaded.mesh, *skin);
+    }
+    return uploaded;
+}
+
+void World3D::release(const std::vector<Part>& parts) {
+    for (const Part& part : parts) {
+        if (part.skin) {
+            SkinShader::release(*part.skin);
+        }
+        UnloadMesh(part.mesh);
+    }
+}
+
 cr::StaticMeshId World3D::create(const cr::StaticMeshDesc& desc) {
-    validate(desc);
+    validateMesh(desc);
     std::vector<cr::StaticMeshPart> wanted = desc.parts;
     if (wanted.empty()) {
         wanted.push_back(
@@ -134,7 +132,7 @@ cr::StaticMeshId World3D::create(const cr::StaticMeshDesc& desc) {
         if (part.indexCount < 3) {
             continue;
         }
-        parts.push_back(Part{.mesh = uploadPart(desc, part), .baseColor = part.baseColor, .texture = part.texture});
+        parts.push_back(upload(desc, part));
     }
     std::uint32_t index = 0;
     if (!_freeSlots.empty()) {
@@ -154,9 +152,7 @@ void World3D::destroy(cr::StaticMeshId id) {
     if (parts == nullptr) {
         return;
     }
-    for (const Part& part : *parts) {
-        UnloadMesh(part.mesh);
-    }
+    release(*parts);
     _meshes.at(id.index).reset();
     ++_generations.at(id.index);
     _freeSlots.push_back(id.index);
@@ -201,11 +197,15 @@ void World3D::drawMeshes(const TextureTable& textures) {
             continue;
         }
         const ::Matrix transform = toMatrix(draw.world);
+        const bool posed = !draw.joints.empty();
+        if (posed && _skinShader.isAvailable()) {
+            _skinShader.setJoints(draw.joints);
+        }
         for (const Part& part : *parts) {
             const ::Texture2D* texture = textures.find(part.texture);
             diffuse.texture = texture != nullptr ? *texture : whiteTexture();
             diffuse.color = toColor(part.baseColor * draw.color);
-            DrawMesh(part.mesh, *_material, transform);
+            DrawMesh(part.mesh, part.skin && posed ? _skinShader.skinning(*_material) : *_material, transform);
         }
     }
 }
