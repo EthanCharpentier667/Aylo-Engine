@@ -11,7 +11,6 @@
 #include <cmath>
 #include <filesystem>
 #include <format>
-#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
