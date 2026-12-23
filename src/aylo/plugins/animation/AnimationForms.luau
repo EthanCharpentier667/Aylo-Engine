@@ -209,6 +209,63 @@ engine.animation.get = function(animator, name)
 	return nil
 end
 
+-- engine.animation.setLayerWeight / layerWeight: the weight of a layer of an animator's graph, 0 to 1, kept in the
+-- animator itself (the lists layerNames and layerWeights), so it replicates with it.
+--
+--   engine.animation.setLayerWeight(animator, "upper", 1)
+
+-- Fails unless `name` names a layer.
+local function layerOf(form, name)
+	if type(name) ~= "string" or name == "" then
+		engine.forms.fail(form, "expected the layer's name second")
+	end
+	return engine.assetId(name)
+end
+
+engine.forms.describe("engine.animation.setLayerWeight", "(animator: any, layer: string, weight: number) -> ()")
+engine.animation.setLayerWeight = function(animator, layer, weight)
+	local form = "engine.animation.setLayerWeight"
+	animator = animatorOf(form, animator)
+	local id = layerOf(form, layer)
+	if type(weight) ~= "number" or weight < 0 or weight > 1 then
+		engine.forms.fail(form, "expected the weight third: a number from 0 to 1")
+	end
+	local names = animator.layerNames or {}
+	local weights = animator.layerWeights or {}
+	for index, name in names do
+		if name == id then
+			weights[index] = weight
+			animator.layerWeights = weights
+			return
+		end
+	end
+	local count = math.min(#names, #weights)
+	local keptNames, keptWeights = {}, {}
+	for index = 1, count do
+		keptNames[index] = names[index]
+		keptWeights[index] = weights[index]
+	end
+	table.insert(keptNames, id)
+	table.insert(keptWeights, weight)
+	animator.layerNames = keptNames
+	animator.layerWeights = keptWeights
+end
+
+-- The weight a script gave the layer, or nil if it gave none (the graph's weight then applies).
+engine.forms.describe("engine.animation.layerWeight", "(animator: any, layer: string) -> number?")
+engine.animation.layerWeight = function(animator, layer)
+	local form = "engine.animation.layerWeight"
+	animator = animatorOf(form, animator)
+	local id = layerOf(form, layer)
+	local weights = animator.layerWeights or {}
+	for index, name in animator.layerNames or {} do
+		if name == id then
+			return weights[index]
+		end
+	end
+	return nil
+end
+
 -- engine.animation.bone(ctx, entity, name) -> the entity of the exposed bone `name` of `entity`'s aylo.Animator, or nil
 -- while it has none: list the bone in the animator's exposedBones, and its entity is there from the next frame.
 --
