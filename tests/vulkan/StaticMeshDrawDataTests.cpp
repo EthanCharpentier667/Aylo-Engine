@@ -11,7 +11,10 @@
 #include <glm/ext/matrix_transform.hpp>
 #include <glm/ext/vector_float3.hpp>
 #include <glm/ext/vector_float4.hpp>
+#include <glm/ext/vector_uint4.hpp>
+#include <glm/ext/vector_uint4_sized.hpp>
 #include <glm/geometric.hpp>
+#include <stdexcept>
 
 #include "aylo/contract/renderer/drawing/StaticMesh.hpp"
 #include "aylo/contract/renderer/shaders/CompiledShader.hpp"
@@ -89,4 +92,25 @@ TEST(StaticMeshDrawData, SaysWhetherShadowsFallOnTheModel) {
     const StaticMeshDrawData data =
         makeStaticMeshDrawData(glm::mat4{1.0F}, glm::vec4{1.0F}, StaticMeshBounds{}, {}, false);
     EXPECT_FLOAT_EQ(data.boundsMin.w, 0.0F);
+}
+
+TEST(StaticMeshDrawData, ASkinnedDrawReadsItsOwnJointsAndABrokenOneIsDrawnRigid) {
+    using aylo::render::vulkan::rendering::skinRangeOf;
+    EXPECT_EQ(StaticMeshDrawData{}.skin, glm::uvec4{0U});
+    EXPECT_EQ(skinRangeOf(true, 4, 3, 7), glm::uvec4(4U, 3U, 0U, 0U));
+    EXPECT_EQ(skinRangeOf(false, 4, 3, 7), glm::uvec4{0U});  // a rigid mesh ignores the joints of its draw
+    EXPECT_EQ(skinRangeOf(true, 0, 0, 7), glm::uvec4{0U});   // no joints: the bind pose
+    EXPECT_EQ(skinRangeOf(true, 5, 3, 7), glm::uvec4{0U});   // past the frame's joints
+}
+
+TEST(StaticMeshDesc, GivesJointsAndWeightsTogetherOnePerVertex) {
+    using aylo::render::vulkan::rendering::validateStaticMesh;
+    StaticMeshDesc desc{.vertices = {StaticMeshVertex{}, StaticMeshVertex{}, StaticMeshVertex{}}, .indices = {0, 1, 2}};
+    EXPECT_NO_THROW(validateStaticMesh(desc));
+    desc.joints.assign(3, glm::u16vec4{0});
+    EXPECT_THROW(validateStaticMesh(desc), std::invalid_argument);  // weights missing
+    desc.weights.assign(3, glm::vec4{1.0F, 0.0F, 0.0F, 0.0F});
+    EXPECT_NO_THROW(validateStaticMesh(desc));
+    desc.weights.pop_back();
+    EXPECT_THROW(validateStaticMesh(desc), std::invalid_argument);  // not one per vertex
 }
