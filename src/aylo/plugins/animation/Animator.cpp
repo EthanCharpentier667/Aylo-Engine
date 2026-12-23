@@ -355,6 +355,7 @@ void applyLayer(Animator& animator, AnimatorPose& pose, AnimationAssets& assets,
     const GraphState& state = *layerState(graph, layer, cursor.state);
     const Playing current = bindState(pose, assets, animator, graph, &state, used, result);
     advanceLayer(cursor.time, current, state, delta);
+    pose.lengths.at(layer) = current.length();
     layerPose(bones, read.mode, state, current, cursor.time, pose.local, pose.layer, pose.motion, pose.reference);
     if (cursor.fadeDuration > 0.0F) {
         cursor.fade += delta;
@@ -447,6 +448,8 @@ AnimateResult animate(Animator& animator, AnimatorPose& pose, AnimationAssets& a
     }
     current = playingNow(used);
     result.finished = advance(animator, current, delta);
+    pose.lengths.assign(graph != nullptr ? graph->layers.size() : 1, 0.0F);
+    pose.lengths.front() = current.length();
     sample(bones, current, animator.time, animator.loop, pose.local, pose.motion);
 
     if (animator.fadeDuration > 0.0F) {
