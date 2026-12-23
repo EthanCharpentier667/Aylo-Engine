@@ -55,9 +55,9 @@ engine.ecs.system("game.FeedHero", {
 	side = "server",
 	query = { read = { "game.Hero", "aylo.Velocity3D" }, write = { "aylo.Animator" } },
 	run = function(ctx)
-		for entity, hero, velocity in ctx.query do
-			engine.animation.set(entity, "speed", vector.magnitude(velocity.linear))
-			if hero.justAttacked then engine.animation.trigger(entity, "attack") end
+		for entity, hero, velocity, animator in ctx.query do
+			engine.animation.set(animator, "speed", vector.magnitude(velocity.linear))
+			if hero.justAttacked then engine.animation.trigger(animator, "attack") end
 		end
 	end,
 })
@@ -69,23 +69,23 @@ engine.ecs.on("aylo.AnimationMarker", function(ctx, event)
 end)
 ```
 
+The graph's format is in [format.md](format.md) (ANIM-07); blend trees (ANIM-08), layers (ANIM-09) and markers
+(ANIM-11) extend it.
+
 ```text
-# assets/characters/hero.animgraph (format to settle in ANIM-07)
-skeleton characters/hero.glb
-parameters
-    speed float 0
-    attack trigger
-layer base
-    state locomotion blend1d speed
-        clip characters/idle.fbx 0
-        clip characters/walk.fbx 1.5
-        clip characters/run.fbx 5
-    state attack clip characters/attack.fbx loop=false root_motion=true
-        marker hit 0.20..0.40 side=server
-    transition locomotion -> attack when attack fade=0.1
-    transition attack -> locomotion at_end fade=0.2
-layer upper mask=spine_01 mode=override
-    ...
+# assets/characters/hero.animgraph
+[parameter name="speed" type=float]
+[parameter name="attack" type=trigger]
+
+[state name="idle" clip="Idle"]
+[state name="run" clip="Run"]
+[state name="attack" clip="Slash" animations="characters/attack.fbx" loop=false]
+
+[transition from="idle" to="run" fade=0.2]
+when = { parameter="speed", above=0.1 }
+[transition from="*" to="attack" fade=0.1]
+when = { parameter="attack" }
+[transition from="attack" to="idle" exit=1 fade=0.2]
 ```
 
 ## Modules
@@ -228,12 +228,42 @@ workflow, a character in one FBX and each animation in another (`Pose.AClipOfAno
   the component given, a view from a `write` query or a spawn table. They need no engine call.
   - `play` on the clip already playing changes nothing but its options, so a script may call it every frame.
   - A crossfade always starts from the clip playing: one under way is cut short.
-  - `resume` only plays on. Giving control back to the graph comes with ANIM-07.
+  - `resume` plays on and gives the animator back to its graph (ANIM-07).
 - **Drawing.** `aylo.Mesh` now requires `aylo.Animation`. It reads the entity's `AnimatorPose` and gives its joint
   matrices with the draw. This works because the mesh's joint indices and the skeleton's bones come in the same order:
   both are read from the same file by the same `model` reader.
 - **Capsules.** `AssetLoaders` now calls every loader of an extension, so a `.glb` named in a capsule (an `Animator`'s
   `skeleton`) is asked for both as a mesh and as animations.
+
+## The animation graph (ANIM-07)
+
+- **The file** (`AnimGraph.hpp/.cpp`): `readAnimGraph()` reads the format of [format.md](format.md) into an
+  `AnimGraph` of parameters, states and transitions, indices resolved, or throws `AnimGraphException` with the file,
+  line and column. Its lexer and parser follow the capsule files' rules but are the plugin's own: the capsule reader
+  lives in the scripting module, which a plugin cannot link.
+- **The asset** (`AnimGraphAssets.hpp/.cpp`, resource `aylo.AnimGraphAssets`, both sides): `load(path)` gives the id
+  at once (`aylo.animation.loadGraph`, the setup form `engine.assets.animgraph`, or a capsule naming a `.animgraph`
+  through `AssetLoaders`); the file is read on first use or by the PreUpdate system `aylo.Animation.ReadGraphs`, which
+  reports a failure once. `AnimGraphReloadable` reads a changed file again when hot reload is on and keeps the last
+  graph when the new one is broken.
+- **The animator holds the graph's state**, so the server and the clients, and a reload, all start from plain values:
+  `graph`, `state` (the id of its name), `direct`, and the parameters as two parallel lists, `parameterNames` (ids of
+  the names) and `parameterValues` (floats). A list, not a map, because a component's reflected fields are lists at
+  most; a parameter a script never set has the graph's default.
+- **The state machine** (`StateMachine.hpp/.cpp`) is plain code on an `Animator` and an `AnimGraph`:
+  `stepGraph()` runs inside `animate()` before the time advances, unless `direct`. It enters the first state when the
+  animator is in none the graph has, goes back to its state's clip when the animator plays another (after `resume`,
+  or a reload that changed it), else passes the first transition in the file's order that leaves the current state,
+  whose `exit` (a part of the clip, compared with `time / duration` of the current loop) is reached and whose
+  conditions hold. It resets the triggers that transition tested, and enters the new state with its fade. One
+  transition a frame: a chain of transitions takes one frame each, which keeps every frame's work bounded.
+- **Hot reload keeps the state** because the animator holds its id: a state still in the new graph goes on, from where
+  its clip was; a removed one sends the animator to the first state.
+- **From scripts** (`AnimationForms.luau`): `engine.animation.set(animator, name, value)` (a bool becomes 1 or 0),
+  `trigger(animator, name)` and `get(animator, name)` rewrite the two lists of the component view or table given.
+  `play`, `crossfade` and `stop` set `direct`; `resume` clears it.
+- **Not yet**: the graph is not replicated (ANIM-10). Each side steps it from the same parameters, so a game feeds them
+  on both sides, or on the server once ANIM-10 sends the animator.
 
 ## Not in this plan
 
