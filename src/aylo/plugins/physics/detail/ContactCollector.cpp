@@ -54,7 +54,8 @@ bool keyHolds(std::uint64_t key, JPH::BodyID body) noexcept {
 JPH::ValidateResult ContactCollector::OnContactValidate(const JPH::Body& first, const JPH::Body& second,
                                                         JPH::RVec3Arg /*baseOffset*/,
                                                         const JPH::CollideShapeResult& /*result*/) {
-    return _ignored.contains(keyOf(first.GetID(), second.GetID()))
+    return _ignored.contains(keyOf(first.GetID(), second.GetID())) ||
+                   sameGroup(first.GetUserData(), second.GetUserData())
                ? JPH::ValidateResult::RejectAllContactsForThisBodyPair
                : JPH::ValidateResult::AcceptAllContactsForThisBodyPair;
 }
@@ -124,6 +125,30 @@ void ContactCollector::heedPair(JPH::BodyID first, JPH::BodyID second) {
     if (const auto found = _ignored.find(keyOf(first, second)); found != _ignored.end()) {
         _ignored.erase(found);
     }
+}
+
+bool ContactCollector::setGroup(std::uint64_t entity, std::uint64_t group) {
+    if (group == 0) {
+        return _groups.erase(entity) > 0;
+    }
+    const auto [found, added] = _groups.try_emplace(entity, group);
+    if (!added && found->second == group) {
+        return false;
+    }
+    found->second = group;
+    return true;
+}
+
+bool ContactCollector::sameGroup(std::uint64_t first, std::uint64_t second) const {
+    if (_groups.empty()) {
+        return false;
+    }
+    const auto left = _groups.find(first);
+    if (left == _groups.end()) {
+        return false;
+    }
+    const auto right = _groups.find(second);
+    return right != _groups.end() && left->second == right->second;
 }
 
 }  // namespace aylo::plugins::physics::detail
