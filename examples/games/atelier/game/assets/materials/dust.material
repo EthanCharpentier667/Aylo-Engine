@@ -1,0 +1,4 @@
+{
+  "shader": "shaders/dust.glsl",
+  "values": { "density": 0.35 }
+}

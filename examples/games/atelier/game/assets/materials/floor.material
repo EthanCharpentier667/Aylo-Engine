@@ -1,0 +1,5 @@
+{
+  "shader": "shaders/floor.glsl",
+  "values": {"woodColor": [0.55, 0.36, 0.22], "woodDark": [0.33, 0.19, 0.11], "plankWidth": 0.24, "highlight": 0},
+  "textures": {"grainNoise": "textures/floor.png"}
+}

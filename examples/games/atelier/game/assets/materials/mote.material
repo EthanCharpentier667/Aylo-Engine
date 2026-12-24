@@ -1,0 +1,4 @@
+{
+  "shader": "shaders/mote.glsl",
+  "values": { "density": 2.0 }
+}
