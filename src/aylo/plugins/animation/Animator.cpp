@@ -34,6 +34,7 @@
 #include "plugins/animation/AnimationAssets.hpp"
 #include "plugins/animation/BlendSpace.hpp"
 #include "plugins/animation/Bone.hpp"
+#include "plugins/animation/Markers.hpp"
 #include "plugins/animation/Pose.hpp"
 #include "plugins/animation/StateMachine.hpp"
 #include "plugins/transform/Transform.hpp"
@@ -99,6 +100,8 @@ float wrapped(float time, float duration) {
 struct Motion {
     const BoundClip* clip{nullptr};  ///< Bound; never null.
     float weight = 1.0F;             ///< Its share; the motions' sum to 1.
+    AssetId file;                    ///< The clip's file.
+    AssetId name;                    ///< clipId() of the clip.
 };
 
 /// @brief What an animator plays: one clip, the clips of a blend state, or nothing (the rest pose).
@@ -253,7 +256,8 @@ Playing bindPlaying(AnimatorPose& pose, AnimationAssets& assets, const Animator&
     const auto bind = [&](AssetId motionFile, AssetId motionClip, float weight) {
         const BoundClip* bound = boundClip(pose, assets, fileOf(motionFile, animator.skeleton), motionClip, result);
         if (bound != nullptr) {
-            playing.motions.push_back(Motion{.clip = bound, .weight = weight});
+            playing.motions.push_back(Motion{
+                .clip = bound, .weight = weight, .file = fileOf(motionFile, animator.skeleton), .name = motionClip});
         }
     };
     if (blend == nullptr) {
@@ -271,6 +275,30 @@ Playing bindPlaying(AnimatorPose& pose, AnimationAssets& assets, const Animator&
     }
     markUsed(pose, playing, used);
     return playing;
+}
+
+/// @brief Adds to @p result the markers of @p graph that @p playing passes, from @p before by @p moved (both in its
+/// time's units), @p loop or not: those of its clip, or of a blend's heaviest clip, so a walk and a run blended do
+/// not both step.
+void passMarkers(const AnimGraph* graph, const Playing& playing, float before, float moved, bool loop,
+                 AnimateResult& result) {
+    const float length = playing.length();
+    if (graph == nullptr || graph->clips.empty() || length <= 0.0F) {
+        return;
+    }
+    const Motion& heaviest = *std::ranges::max_element(playing.motions, {}, &Motion::weight);
+    const GraphClip* clip = graph->findClip(heaviest.file, heaviest.name);
+    if (clip == nullptr) {
+        return;
+    }
+    std::vector<MarkerCrossing> crossings;
+    crossMarkers(*clip, before / length, moved / length, loop, before == 0.0F, crossings);
+    for (const MarkerCrossing& crossing : crossings) {
+        result.markers.push_back(MarkerHit{.clip = heaviest.name,
+                                           .name = crossing.marker->name,
+                                           .phase = crossing.phase,
+                                           .side = crossing.marker->side});
+    }
 }
 
 /// @brief Moves @p time, a layer's, by @p delta in the state @p state playing @p playing; what does not loop stops at
@@ -354,6 +382,7 @@ void applyLayer(Animator& animator, AnimatorPose& pose, AnimationAssets& assets,
     }
     const GraphState& state = *layerState(graph, layer, cursor.state);
     const Playing current = bindState(pose, assets, animator, graph, &state, used, result);
+    passMarkers(&graph, current, cursor.time, delta * state.speed * current.rate(), state.loop, result);
     advanceLayer(cursor.time, current, state, delta);
     pose.lengths.at(layer) = current.length();
     layerPose(bones, read.mode, state, current, cursor.time, pose.local, pose.layer, pose.motion, pose.reference);
@@ -447,6 +476,9 @@ AnimateResult animate(Animator& animator, AnimatorPose& pose, AnimationAssets& a
         }
     }
     current = playingNow(used);
+    if (animator.playing) {
+        passMarkers(graph, current, animator.time, delta * animator.speed * current.rate(), animator.loop, result);
+    }
     result.finished = advance(animator, current, delta);
     pose.lengths.assign(graph != nullptr ? graph->layers.size() : 1, 0.0F);
     pose.lengths.front() = current.length();

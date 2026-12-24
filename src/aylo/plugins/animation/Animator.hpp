@@ -18,10 +18,13 @@
 #include "aylo/ecs/component/ComponentTraits.hpp"
 #include "aylo/ecs/entity/Entity.hpp"
 #include "aylo/ecs/event/EventTraits.hpp"
+#include "aylo/ecs/type/String.hpp"
 #include "core/asset/AssetId.hpp"
 #include "plugins/AssetIdReflection.hpp"  // IWYU pragma: keep
+#include "plugins/animation/AnimGraph.hpp"
 #include "plugins/animation/Bone.hpp"
 #include "plugins/animation/Export.hpp"
+#include "plugins/animation/Markers.hpp"
 #include "plugins/animation/Pose.hpp"
 
 namespace aylo::model {
@@ -140,12 +143,31 @@ struct AnimatorFinished {
 };
 AYLO_ECS_EVENT(AnimatorFinished, "aylo.AnimatorFinished", entity, clip);
 
+/// @brief A frame passed a marker of a clip of an animator's graph (a `[clip]` section): sent by the AnimationPlugin
+/// in the PostUpdate that passed it, on the sides the marker names, in the order the markers were passed.
+struct AnimationMarker {
+    ecs::Entity entity;         ///< The entity whose Animator played the clip.
+    core::asset::AssetId clip;  ///< clipId() of its name.
+    ecs::String name;           ///< The marker's name.
+    ecs::String phase;          ///< "instant", "begin" (an interval entered) or "end" (an interval left).
+};
+AYLO_ECS_EVENT(AnimationMarker, "aylo.AnimationMarker", entity, clip, name, phase);
+
 /// @return The id of the clip named @p name, as a script writes it (`clip = "Walk"`).
 [[nodiscard]] AYLO_PLUGIN_ANIMATION_API core::asset::AssetId clipId(std::string_view name);
+
+/// @brief A marker an animator passed in a call of animate().
+struct MarkerHit {
+    core::asset::AssetId clip;  ///< clipId() of its clip.
+    std::string name;           ///< Its name.
+    MarkerPhase phase{MarkerPhase::kInstant};
+    MarkerSide side{MarkerSide::kBoth};  ///< Who hears it.
+};
 
 /// @brief What animate() did.
 struct AnimateResult {
     bool finished = false;              ///< A clip that does not loop reached its end in this call.
+    std::vector<MarkerHit> markers;     ///< The markers passed, in order: the base layer's, then each other layer's.
     std::vector<std::string> warnings;  ///< Clips not found or bones missing, each said once per animator.
 };
 

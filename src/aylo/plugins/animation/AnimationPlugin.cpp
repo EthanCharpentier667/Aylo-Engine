@@ -33,6 +33,7 @@
 #include "aylo/ecs/query/QueryTerms.hpp"
 #include "aylo/ecs/resource/Resources.hpp"
 #include "aylo/ecs/schedule/Phase.hpp"
+#include "aylo/ecs/schedule/RunMode.hpp"
 #include "aylo/ecs/schedule/Schedules.hpp"
 #include "aylo/ecs/system/EventWriter.hpp"
 #include "aylo/ecs/system/ResourceParam.hpp"
@@ -49,9 +50,11 @@
 #include "plugins/animation/AnimGraphReloadable.hpp"
 #include "plugins/animation/AnimationAssets.hpp"
 #include "plugins/animation/AnimationCalls.hpp"
+#include "plugins/animation/AnimationSides.hpp"
 #include "plugins/animation/Animator.hpp"
 #include "plugins/animation/AnimatorSync.hpp"
 #include "plugins/animation/Bone.hpp"
+#include "plugins/animation/Markers.hpp"
 #include "plugins/transform/Transform.hpp"
 #include "plugins/transform/TransformPlugin.hpp"
 
@@ -96,10 +99,37 @@ std::unordered_map<ecs::Entity, std::vector<BoneOverride>> overridesOf(ecs::Quer
     return overrides;
 }
 
+/// @return Whether a marker of @p side is heard where @p sides run.
+bool heard(MarkerSide side, const AnimationSides& sides) {
+    switch (side) {
+        case MarkerSide::kServer:
+            return sides.server;
+        case MarkerSide::kClient:
+            return sides.client;
+        case MarkerSide::kBoth:
+            return true;
+    }
+    return true;
+}
+
+/// @return The name scripts read for @p phase.
+std::string_view phaseName(MarkerPhase phase) {
+    switch (phase) {
+        case MarkerPhase::kBegin:
+            return "begin";
+        case MarkerPhase::kEnd:
+            return "end";
+        case MarkerPhase::kInstant:
+            return "instant";
+    }
+    return "instant";
+}
+
 /// @brief PostUpdate: advances each Animator and computes its pose, added to its entity the first time.
 void animateModels(ecs::ResMut<AnimationAssets> assets, ecs::ResMut<AnimGraphAssets> graphs, ecs::Res<ecs::Time> time,
-                   ecs::Commands& commands, ecs::Query<Animator, ecs::Optional<AnimatorPose>> animators,
-                   ecs::Query<const Bone> bones, ecs::EventWriter<AnimatorFinished> finished) {
+                   ecs::Res<AnimationSides> sides, ecs::Commands& commands,
+                   ecs::Query<Animator, ecs::Optional<AnimatorPose>> animators, ecs::Query<const Bone> bones,
+                   ecs::EventWriter<AnimatorFinished> finished, ecs::EventWriter<AnimationMarker> markers) {
     const std::unordered_map<ecs::Entity, std::vector<BoneOverride>> overrides = overridesOf(bones);
     for (auto [entity, animator, pose] : animators) {
         AnimatorPose added;
@@ -111,6 +141,12 @@ void animateModels(ecs::ResMut<AnimationAssets> assets, ecs::ResMut<AnimGraphAss
             animate(*animator, target, *assets, time->delta, graphOf(*graphs, *animator), turns);
         for (const std::string& warning : result.warnings) {
             std::cerr << std::format("[Animation] {}\n", warning);
+        }
+        for (const MarkerHit& hit : result.markers) {
+            if (heard(hit.side, *sides)) {
+                markers.send(AnimationMarker{
+                    .entity = entity, .clip = hit.clip, .name = hit.name, .phase = phaseName(hit.phase)});
+            }
         }
         if (result.finished) {
             finished.send(AnimatorFinished{.entity = entity, .clip = animator.get().clip});
@@ -242,6 +278,10 @@ void AnimationPlugin::build(ecs::App& app) {
     static_cast<void>(app.getWorld().getComponents().registerType<AnimatorSync>(
         {.presence = ecs::Presence::kBoth, .replication = ecs::ReplicationMode::kEveryChange}));
     static_cast<void>(app.getWorld().getEvents().registerType<AnimatorFinished>());
+    static_cast<void>(app.getWorld().getEvents().registerType<AnimationMarker>());
+    const ecs::RunMode mode = app.getSchedules().getRunMode();
+    resources.insert(AnimationSides{.server = ecs::runsIn(ecs::Side::kServer, mode),
+                                    .client = ecs::runsIn(ecs::Side::kClient, mode)});
     addAnimationCalls(app);
     app.addSystem(ecs::Phase::kPreUpdate, std::string{kReadSystem}, &readAnimations);
     app.addSystem(ecs::Phase::kPreUpdate, std::string{kReadGraphsSystem}, &readGraphs);
