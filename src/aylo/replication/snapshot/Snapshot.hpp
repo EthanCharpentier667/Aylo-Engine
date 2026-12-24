@@ -59,6 +59,12 @@ inline constexpr std::size_t kEmptySize = kHeaderSize + (4 * sizeof(std::uint16_
 /// @brief The size of a part (kPart) with no record.
 inline constexpr std::size_t kEmptyPartSize = kEmptySize + kPartHeaderSize;
 
+/// @brief The size of a removal: NetworkId (4) and short id (2).
+inline constexpr std::size_t kRemovalSize = 6;
+
+/// @brief The size of a despawn: NetworkId (4).
+inline constexpr std::size_t kDespawnSize = 4;
+
 /// @brief The size computeComponentSizes() gives to a component whose size depends on its value (it has a list or a
 /// string): each of its values is then written after its length, a `u16`.
 inline constexpr std::size_t kVariableSize = std::numeric_limits<std::size_t>::max();
@@ -118,6 +124,10 @@ struct Snapshot {
 /// @param record A record.
 /// @return The bytes `record` takes in a snapshot.
 [[nodiscard]] AYLO_REPLICATION_API std::size_t computeWireSize(const SpawnRecord& record) noexcept;
+
+/// @param record A record.
+/// @return The bytes `record` takes in a snapshot.
+[[nodiscard]] AYLO_REPLICATION_API std::size_t computeWireSize(const UpdateRecord& record) noexcept;
 
 /// @param snapshot A snapshot.
 /// @return The bytes `snapshot` takes once encoded.
