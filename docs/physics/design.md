@@ -465,7 +465,9 @@ its body. An entity owns one joint of its family and may be `connected` by any n
 - **Zero.** The joint remembers where the owner was in the connected body's axes when it was made (`JointStore::Zero`).
   The constraint is built again when a body is rebuilt or a limit changes, and keeps that zero: a half open door stays
   half open. Changing the type, `connected`, an anchor or the axis takes a new zero, and so does a body that went away
-  and came back. Without limits, a distance joint keeps the length it had then.
+  and came back. Without limits, a distance joint keeps the length it had then. A `Joint3D` with `useRest` gives its
+  zero instead of having it measured: `connectedAnchor` and `rest`, the owner's rotation in the other body's axes. A
+  ragdoll is linked bent, and its limits count from the skeleton's rest pose.
 - **What a change costs.** `JointSpec` groups the fields: `Frame` (made again), `Limits` and `collide` (constraint built
   again), `Drive` (motor and friction, set on the constraint as it is, so a motor steered every tick keeps the solver's
   warm start). Any change wakes both bodies.
@@ -481,4 +483,8 @@ its body. An entity owns one joint of its family and may be `connected` by any n
 - **`collide`.** Off by default: the two bodies overlap at a hinge more often than not. The pair is refused in
   `ContactCollector::OnContactValidate` (and the contact cache of the owner invalidated, as Jolt does not ask again for a
   contact that lasts), so it sends no contact event either.
+- **Groups.** `PhysicsWorld::setCollisionGroup(entity, group)` keeps the bodies of one group from touching, joined or
+  not, in the same callback: the parts of a ragdoll overlap at every joint. It is by entity, so a rebuilt body stays in
+  its group, and `endBodyPass()` forgets the entities without a body. Queries still see the bodies. C++ only: a script
+  has the layers.
 - **Network.** Not replicated: the server simulates, clients receive the poses.

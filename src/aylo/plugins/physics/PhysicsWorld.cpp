@@ -281,7 +281,17 @@ std::vector<ecs::Entity> PhysicsWorld::endBodyPass() {
         destroyed.push_back(detail::entityFromBits(entry->first));
         entry = _impl->bodies.erase(entry);
     }
+    _impl->contacts.forgetGroups([this](std::uint64_t entity) { return !_impl->bodies.contains(entity); });
     return destroyed;
+}
+
+void PhysicsWorld::setCollisionGroup(ecs::Entity entity, ecs::Entity group) {
+    if (!_impl->contacts.setGroup(entity.getBits(), group.getBits())) {
+        return;
+    }
+    if (const auto found = _impl->bodies.find(entity.getBits()); found != _impl->bodies.end()) {
+        _impl->system.GetBodyInterface().InvalidateContactCache(found->second.body);
+    }
 }
 
 void PhysicsWorld::moveKinematic(ecs::Entity entity, const transform::Transform2D& transform, float deltaSeconds) {

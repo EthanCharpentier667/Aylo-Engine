@@ -427,7 +427,7 @@ The fields are the same in 2D and in 3D, with vec2 or vec3 vectors. Distances ar
 | `type` | string | `"fixed"` | the kind of joint (above) |
 | `connected` | entity | none | the other body; none links to the world, where the body is |
 | `anchor` | vector | zero | where the joint holds this body, from its position and in its axes: the hinge of a door |
-| `connectedAnchor` | vector | zero | `"distance"`: where it holds the other body, in that body's axes; with no `connected`, a point of the world |
+| `connectedAnchor` | vector | zero | `"distance"`, and any type with `useRest`: where it holds the other body, in that body's axes; with no `connected`, a point of the world |
 | `axis` | vector | `(1, 0)` in 2D, `(0, 1, 0)` in 3D | the direction of a `"slider"`, a 3D `"hinge"` or a `"cone"`, in this body's axes |
 | `useLimits` | bool | `false` | whether `lower`, `upper` and `swing` apply |
 | `lower`, `upper` | f32 | `0` | how far the body goes from the zero: an angle for a `"hinge"` (`lower` from -pi to 0, `upper` from 0 to pi) and the twist of a `"cone"`, a distance for a `"slider"`. For a `"distance"`, the shortest and longest length |
@@ -437,6 +437,8 @@ The fields are the same in 2D and in 3D, with vec2 or vec3 vectors. Distances ar
 | `motorForce` | f32 | `0` | the most force (or torque, for a hinge) the motor uses; `0` for no maximum |
 | `friction` | f32 | `0` | a force (or torque) that slows the joint when no motor runs |
 | `collide` | bool | `false` | whether the two linked bodies still collide with each other |
+| `useRest` | bool | `false` | `aylo.Joint3D` only: the zero is the place `connectedAnchor` and `rest` describe, not where the bodies are |
+| `rest` | quaternion `{ x, y, z, w }` | the identity | with `useRest`: how this body is turned at the zero, in the other body's axes (in the world with no `connected`) |
 
 - **Limits.** Without `useLimits`, a hinge turns and a slider moves without end, and a `"distance"` keeps the length it
   starts with (a rod). With `lower = 0`, a `"distance"` is a rope: slack until it reaches `upper`. A motor stops at the
@@ -444,7 +446,10 @@ The fields are the same in 2D and in 3D, with vec2 or vec3 vectors. Distances ar
 - **The end of a joint.** Remove the component to undo the joint. When one of the two entities is despawned the joint
   goes too, and the other is free; if it was `connected`, the component is removed from the body that had it.
 - **Changing one.** The motor, the limits, `friction` and `collide` change without moving the zero. A new `type`,
-  `connected`, `anchor`, `connectedAnchor` or `axis` makes the joint again, where the bodies are.
+  `connected`, `anchor`, `connectedAnchor`, `axis`, `useRest` or `rest` makes the joint again, where the bodies are.
+- **A zero of your own.** To link a body that is already bent (a door spawned half open, a knee), set `useRest`: give the
+  hinge's place on both bodies, `anchor` and `connectedAnchor`, and `rest`. The limits then count from there, and the
+  joint pulls the body back if it starts outside them.
 - **One joint per body.** An entity has one `aylo.Joint`, but any number of joints can name it in `connected`: a chain is
   links that each name the one before.
 - **On the server.** Joints are simulated by the server and are not sent to clients, which receive where the bodies are.
@@ -503,6 +508,9 @@ aylo.Collider3D = { size = (1, 2, 0.1) }
 aylo.RigidBody = { mass = 20 }
 aylo.Joint3D = { type = "hinge", connected = "Post", anchor = (-0.6, 0, 0), friction = 5 }
 ```
+
+A character whose bones are linked bodies is a ragdoll: see [Fall down: ragdolls](animation.md#fall-down-ragdolls),
+which makes the bodies and the joints for you.
 
 ## The debug view
 

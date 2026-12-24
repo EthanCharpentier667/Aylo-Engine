@@ -39,6 +39,8 @@ struct JointSpec {
         JPH::Vec3 anchor = JPH::Vec3::sZero();       ///< In the owner's axes, from its position.
         JPH::Vec3 otherAnchor = JPH::Vec3::sZero();  ///< In the other body's axes, from its position.
         JPH::Vec3 axis = JPH::Vec3::sAxisY();        ///< Unit, in the owner's axes.
+        bool useRest = false;                        ///< Whether the zero is otherAnchor and rest, not measured.
+        JPH::Quat rest = JPH::Quat::sIdentity();     ///< The owner's rotation at the zero, in the other's axes.
         [[nodiscard]] bool operator==(const Frame& other) const = default;
     };
     /// @brief How far the body may go: a change makes the constraint again, with the same zero.
@@ -73,7 +75,8 @@ struct JointSpec {
 /// @brief The joints of a world, one per owner, each a Jolt constraint while both its bodies exist.
 /// @details A joint remembers where the two bodies were when it was made (its zero), so that a constraint built again
 /// after a body was rebuilt or a limit changed does not take the current angle for the new zero. A joint whose body
-/// went away forgets it, and is made again where the bodies are if it comes back.
+/// went away forgets it, and is made again where the bodies are if it comes back. A joint may give its zero itself
+/// (JointSpec::Frame::useRest).
 class JointStore {
   public:
     /// @brief Starts a pass: the joints not set before endPass() are removed.

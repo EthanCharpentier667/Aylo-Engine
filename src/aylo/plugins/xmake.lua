@@ -134,6 +134,11 @@ plugin("physics-debug", {"plugin-physics", "plugin-graphics", "plugin-input", "p
     add_files("physics/debug/**.cpp")
     add_headerfiles("physics/debug/**.hpp")
 
+-- Between the animation and the physics, which do not know each other: the bones moved by bodies.
+plugin("ragdoll", {"plugin-animation", "plugin-physics", "plugin-transform", "model"})
+    add_files("ragdoll/**.cpp")
+    add_headerfiles("ragdoll/**.hpp")
+
 plugin("ui", {"plugin-graphics", "plugin-input", "plugin-text"})
     add_files("ui/**.cpp")
     add_files("ui/UiForms.luau")
@@ -168,5 +173,5 @@ plugin("persistence", {})
 target("plugin-libraries")
     set_kind("phony")
     add_deps("plugin-audio", "plugin-capsule", "plugin-graphics", "plugin-http", "plugin-input", "plugin-json", "plugin-mesh", "plugin-particle",
-             "plugin-persistence", "plugin-physics", "plugin-physics-debug", "plugin-shader", "plugin-shape", "plugin-sprite", "plugin-text",
+             "plugin-persistence", "plugin-physics", "plugin-physics-debug", "plugin-ragdoll", "plugin-shader", "plugin-shape", "plugin-sprite", "plugin-text",
              "plugin-tilemap", "plugin-transform", "plugin-ui")

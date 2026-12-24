@@ -59,7 +59,7 @@ class AYLO_PLUGIN_PHYSICS_API ContactCollector final : public JPH::ContactListen
     ContactCollector(ContactCollector&& other) noexcept = delete;
     ContactCollector& operator=(ContactCollector&& other) noexcept = delete;
 
-    /// @brief Jolt: two bodies are about to touch. Refuses the pairs ignorePair() named.
+    /// @brief Jolt: two bodies are about to touch. Refuses the pairs ignorePair() named, and those of one group.
     JPH::ValidateResult OnContactValidate(const JPH::Body& first, const JPH::Body& second, JPH::RVec3Arg baseOffset,
                                           const JPH::CollideShapeResult& result) override;
     /// @brief Jolt: two sub-shapes started touching. Records a start when it is the pair's first contact.
@@ -83,8 +83,21 @@ class AYLO_PLUGIN_PHYSICS_API ContactCollector final : public JPH::ContactListen
     void ignorePair(JPH::BodyID first, JPH::BodyID second);
     /// @brief Undoes one ignorePair() of the same bodies.
     void heedPair(JPH::BodyID first, JPH::BodyID second);
+    /// @brief Puts an entity's body, now and when it is built again, in a group whose bodies never touch each other.
+    /// @param entity Entity::getBits() of the entity, which its bodies hold as user data.
+    /// @param group Any number but 0, which takes the entity out of its group.
+    /// @return Whether the entity's group changed.
+    bool setGroup(std::uint64_t entity, std::uint64_t group);
+    /// @brief Takes out of their group the entities @p isGone tells.
+    template <typename Predicate>
+    void forgetGroups(Predicate isGone) {
+        std::erase_if(_groups, [&isGone](const auto& entry) { return isGone(entry.first); });
+    }
 
   private:
+    /// @return Whether two entities are in the same group.
+    [[nodiscard]] bool sameGroup(std::uint64_t first, std::uint64_t second) const;
+
     /// @brief A pair of bodies in contact, remembered while it lasts.
     struct Pair {
         std::uint64_t first = 0;     ///< Entity::getBits() of the first body: the sensor, for a trigger.
@@ -98,6 +111,7 @@ class AYLO_PLUGIN_PHYSICS_API ContactCollector final : public JPH::ContactListen
     std::unordered_map<std::uint64_t, Pair> _pairs;   ///< The pairs in contact, by their two body ids packed.
     std::vector<std::uint64_t> _endings;              ///< Pairs whose last contact the step removed, for settle().
     std::unordered_multiset<std::uint64_t> _ignored;  ///< The pairs that never touch, once per ignorePair().
+    std::unordered_map<std::uint64_t, std::uint64_t> _groups;  ///< The group of each entity that has one.
 };
 
 }  // namespace aylo::plugins::physics::detail

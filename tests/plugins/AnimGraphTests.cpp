@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 
 #include <cstddef>
+#include <glm/ext/vector_float3.hpp>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -24,6 +25,7 @@ using aylo::plugins::animation::AnimGraph;
 using aylo::plugins::animation::Comparison;
 using aylo::plugins::animation::LayerMode;
 using aylo::plugins::animation::ParameterType;
+using aylo::plugins::animation::RagdollJoint;
 using aylo::plugins::animation::readAnimGraph;
 using aylo::plugins::animation::exceptions::AnimGraphException;
 
@@ -107,9 +109,9 @@ when = { parameter="go" }
 }
 
 TEST(AnimGraph, NamesTheFileTheLineAndTheColumnOfAMistake) {
-    EXPECT_EQ(
-        errorOf("[state name=\"idle\"]\n[stat name=\"x\"]\n"),
-        "hero.animgraph:2:2: unknown section 'stat', expected animgraph, parameter, state, layer, transition or clip");
+    EXPECT_EQ(errorOf("[state name=\"idle\"]\n[stat name=\"x\"]\n"),
+              "hero.animgraph:2:2: unknown section 'stat', expected animgraph, parameter, state, layer, transition, "
+              "clip or ragdoll");
     EXPECT_EQ(errorOf("[state name=\"idle\" clip=Idle]\n"), "hero.animgraph:1:25: 'clip' must be a string, in quotes");
     EXPECT_EQ(errorOf("[state name=\"idle\" colour=\"red\"]\n"),
               "hero.animgraph:1:20: unknown 'colour' of a state, expected 'name', 'clip', 'animations', 'speed', "
@@ -313,4 +315,46 @@ TEST(AnimGraph, RefusesMarkersThatCouldNotBePassed) {
               std::string::npos);
     EXPECT_NE(errorOf(base + "event = { name=\"s\" }").find("expected 'marker' or 'interval'"), std::string::npos);
     EXPECT_NE(errorOf(base + "[clip name=\"Walk\"]").find("already has a [clip] section"), std::string::npos);
+}
+
+TEST(AnimGraph, ReadsTheBodiesOfARagdoll) {
+    const AnimGraph graph = readAnimGraph(R"([state name="idle"]
+[ragdoll]
+body = { bone="hips", tip="spine", radius=0.12, mass=12 }
+body = { bone="head" }
+body = { bone="calf_l", joint="hinge", min=0, max=130 }
+)",
+                                          "hero.animgraph");
+
+    ASSERT_EQ(graph.ragdoll.size(), 3U);
+    EXPECT_EQ(graph.ragdoll.at(0).bone, "hips");
+    EXPECT_EQ(graph.ragdoll.at(0).tip, "spine");
+    EXPECT_EQ(graph.ragdoll.at(0).radius, 0.12F);
+    EXPECT_EQ(graph.ragdoll.at(0).mass, 12.0F);
+    EXPECT_EQ(graph.ragdoll.at(1).joint, RagdollJoint::kCone);
+    EXPECT_EQ(graph.ragdoll.at(1).swing, 45.0F);
+    EXPECT_EQ(graph.ragdoll.at(1).twist, 20.0F);
+    EXPECT_EQ(graph.ragdoll.at(2).joint, RagdollJoint::kHinge);
+    EXPECT_EQ(graph.ragdoll.at(2).axis, glm::vec3(1.0F, 0.0F, 0.0F));
+    EXPECT_EQ(graph.ragdoll.at(2).max, 130.0F);
+}
+
+TEST(AnimGraph, RefusesARagdollThatCouldNotFall) {
+    const auto ragdoll = [](std::string_view bodies) {
+        return errorOf("[state name=\"idle\"]\n[ragdoll]\n" + std::string{bodies});
+    };
+    EXPECT_EQ(ragdoll(""), "hero.animgraph:2:2: a ragdoll needs a body, as body = { bone=\"hips\" }");
+    EXPECT_NE(ragdoll("bone = { bone=\"hips\" }").find("unknown entry 'bone' of a ragdoll"), std::string::npos);
+    EXPECT_NE(ragdoll("body = { mass=2 }").find("a body needs a bone"), std::string::npos);
+    EXPECT_NE(ragdoll("body = { bone=\"a\" }\nbody = { bone=\"a\" }").find("already has a body"), std::string::npos);
+    EXPECT_NE(ragdoll("body = { bone=\"a\", radius=0 }").find("'radius' is above 0"), std::string::npos);
+    EXPECT_NE(ragdoll("body = { bone=\"a\", joint=\"ball\" }").find("'joint' is"), std::string::npos);
+    EXPECT_NE(ragdoll("body = { bone=\"a\", swing=200 }").find("from 0 to 180"), std::string::npos);
+    EXPECT_NE(ragdoll("body = { bone=\"a\", max=20 }").find("whose joint is \"hinge\""), std::string::npos);
+    EXPECT_NE(ragdoll("body = { bone=\"a\", joint=\"hinge\", swing=20 }").find("whose joint is \"cone\""),
+              std::string::npos);
+    EXPECT_NE(ragdoll("body = { bone=\"a\", joint=\"hinge\", max=20 }").find("needs 'min' and 'max'"),
+              std::string::npos);
+    EXPECT_NE(ragdoll("body = { bone=\"a\" }\n[ragdoll]\nbody = { bone=\"b\" }").find("one [ragdoll] section"),
+              std::string::npos);
 }

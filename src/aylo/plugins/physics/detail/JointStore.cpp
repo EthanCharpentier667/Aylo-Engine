@@ -30,6 +30,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <glm/ext/scalar_constants.hpp>
+#include <glm/ext/vector_float4.hpp>
 #include <limits>
 
 #include "plugins/physics/Joint.hpp"
@@ -54,6 +55,13 @@ JPH::Vec3 finite(JPH::Vec3Arg value, JPH::Vec3Arg fallback) noexcept {
 /// @return The unit vector along @p axis, or @p fallback when it has no length.
 JPH::Vec3 unitOr(JPH::Vec3Arg axis, JPH::Vec3Arg fallback) noexcept {
     return finite(axis, JPH::Vec3::sZero()).NormalizedOr(fallback);
+}
+
+/// @return The unit quaternion of a rest rotation; the identity for one without a length.
+JPH::Quat restOf(const glm::vec4& rotation) noexcept {
+    const JPH::Quat rest{rotation.x, rotation.y, rotation.z, rotation.w};
+    const float length = rest.LengthSq();
+    return std::isfinite(length) && length > 0.0F ? rest.Normalized() : JPH::Quat::sIdentity();
 }
 
 /// @return The limits in order, and in the range their type of joint takes.
@@ -276,7 +284,9 @@ JointSpec makeJointSpec3D(const Joint3D& joint) {
                   .connected = joint.connected.getBits(),
                   .anchor = finite(toJolt(joint.anchor), JPH::Vec3::sZero()),
                   .otherAnchor = finite(toJolt(joint.connectedAnchor), JPH::Vec3::sZero()),
-                  .axis = unitOr(toJolt(joint.axis), JPH::Vec3::sAxisY())},
+                  .axis = unitOr(toJolt(joint.axis), JPH::Vec3::sAxisY()),
+                  .useRest = joint.useRest,
+                  .rest = joint.useRest ? restOf(joint.rest) : JPH::Quat::sIdentity()},
         .limits = makeLimits(joint.type, joint.useLimits, joint.lower, joint.upper, joint.swing),
         .drive = makeDrive(joint.motor, joint.motorSpeed, joint.motorForce, joint.friction),
         .collide = joint.collide,
@@ -372,11 +382,13 @@ std::size_t JointStore::count() const noexcept {
 
 void JointStore::build(JPH::PhysicsSystem& system, ContactCollector& contacts, Entry& entry, JPH::BodyID body,
                        JPH::BodyID other) {
+    const JointSpec::Frame& frame = entry.spec.frame;
     if (!entry.zero) {
-        entry.zero = zeroOf(system, body, other);
+        entry.zero = frame.useRest
+                         ? Zero{.position = frame.otherAnchor - (frame.rest * frame.anchor), .rotation = frame.rest}
+                         : zeroOf(system, body, other);
     }
     const Zero zero = entry.zero.value_or(Zero{});
-    const JointSpec::Frame& frame = entry.spec.frame;
     JPH::BodyInterface& bodies = system.GetBodyInterface();
     const JPH::Vec3 normal = frame.axis.GetNormalizedPerpendicular();
     const JPH::Vec3 anchorOnOther = zero.position + (zero.rotation * frame.anchor);

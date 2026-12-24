@@ -167,6 +167,7 @@ end
 | `aylo.Particle`, see [Particles](particles.md) | Particle emitters and effects | client |
 | `aylo.Mesh`, see [2D and 3D](3d.md#models-aylomeshrenderer) | 3D models from glTF, FBX and OBJ files, drawn in their animated pose; brings `aylo.Animation` | client |
 | `aylo.Animation`, see [Animation](animation.md) | Skeletons and clips of glTF and FBX models, `aylo.Animator`, which plays them, and `.animgraph` state machines | both |
+| `aylo.Ragdoll`, see [Animation](animation.md#fall-down-ragdolls) | `aylo.Ragdoll`, which lets the physics move a character's bones; brings `aylo.Animation` and `aylo.Physics` | both |
 | `aylo.audio`, see [Audio](audio.md) | Sounds, music and the listener | client |
 | `aylo.Physics`, see [Physics](physics.md) | 2D and 3D physics | both |
 | `aylo.PhysicsDebug` | Draws the colliders and velocities | client |

@@ -213,6 +213,12 @@ class AYLO_PLUGIN_PHYSICS_API PhysicsWorld {
     /// @brief Ends the joint pass: removes the joints it did not set.
     void endJointPass();
 
+    /// @brief Puts an entity in a group whose bodies never touch each other: the parts of a ragdoll.
+    /// @details It lasts while the entity has a body, whatever rebuilds it, and may be given before it has one; the
+    /// body pass forgets the entities without a body. Queries see the bodies as before.
+    /// @param group What the group is named after; null takes the entity out of its group.
+    void setCollisionGroup(ecs::Entity entity, ecs::Entity group);
+
     /// @brief Moves a kinematic body to the entity's Transform2D during the next step.
     /// @details Gives the body the velocity that reaches the Transform2D in deltaSeconds, so it pushes the dynamic
     /// bodies on its way instead of passing through them; called every tick, it stops when the Transform2D stops. Its
