@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <glm/ext/vector_float3.hpp>
 #include <optional>
 #include <string>
@@ -14,7 +15,9 @@
 #include <vector>
 
 #include "aylo/ecs/entity/Entity.hpp"
+#include "core/asset/AssetId.hpp"
 #include "editor/Export.hpp"
+#include "plugins/animation/AnimGraph.hpp"
 
 namespace aylo::ecs {
 class World;
@@ -79,5 +82,35 @@ AYLO_EDITOR_API void setPace(ecs::World& world, const AnimationPreview& preview,
 
 /// @return The length of the clip played, in seconds; 0 with none.
 [[nodiscard]] AYLO_EDITOR_API float lengthOf(ecs::World& world, const AnimationPreview& preview);
+
+/// @brief Where a layer of a graph the preview runs is, for the Animator panel to light it.
+struct GraphCursor {
+    std::optional<std::size_t> state;      ///< The state it plays, its index; none: none the graph has yet.
+    float part = -1.0F;                    ///< How far into it, 0 to 1; below 0: not known (its clip not read).
+    std::optional<std::size_t> fromState;  ///< The state it fades out of; none: no fade under way.
+};
+
+/// @brief Makes the preview's animator run the graph @p graph from its first state, with its parameters' defaults:
+/// the Animator panel's preview. A clip played after it (playClip()) makes the graph wait again.
+AYLO_EDITOR_API void runGraph(ecs::World& world, const AnimationPreview& preview, core::asset::AssetId graph);
+
+/// @brief Stops the graph the preview's animator runs: it holds the rest pose, its graph none.
+AYLO_EDITOR_API void stopGraph(ecs::World& world, const AnimationPreview& preview);
+
+/// @return Whether the preview's animator runs the graph @p graph (and no clip of its own).
+[[nodiscard]] AYLO_EDITOR_API bool runsGraph(const ecs::World& world, const AnimationPreview& preview,
+                                             core::asset::AssetId graph);
+
+/// @brief Sets the parameter @p parameter of the graph the preview runs to @p value (a trigger: 1 fires it).
+AYLO_EDITOR_API void setGraphParameter(ecs::World& world, const AnimationPreview& preview,
+                                       const plugins::animation::GraphParameter& parameter, float value);
+
+/// @return The value of @p parameter in the preview's animator: what was set, or its default.
+[[nodiscard]] AYLO_EDITOR_API float graphParameter(const ecs::World& world, const AnimationPreview& preview,
+                                                   const plugins::animation::GraphParameter& parameter);
+
+/// @return Where the layer @p layer of @p graph, which the preview runs, is.
+[[nodiscard]] AYLO_EDITOR_API GraphCursor cursorOf(ecs::World& world, const AnimationPreview& preview,
+                                                   const plugins::animation::AnimGraph& graph, std::size_t layer);
 
 }  // namespace aylo::editor::anim

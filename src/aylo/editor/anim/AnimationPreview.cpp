@@ -7,6 +7,8 @@
 
 #include "AnimationPreview.hpp"
 
+#include <algorithm>
+#include <cstddef>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -25,8 +27,10 @@
 #include "aylo/ecs/world/World.hpp"
 #include "aylo/model/Clip.hpp"
 #include "core/asset/AssetId.hpp"
+#include "plugins/animation/AnimGraph.hpp"
 #include "plugins/animation/AnimationAssets.hpp"
 #include "plugins/animation/Animator.hpp"
+#include "plugins/animation/StateMachine.hpp"
 #include "plugins/capsule/Capsule.hpp"
 #include "plugins/capsule/CapsuleSpawn.hpp"
 #include "plugins/capsule/Capsules.hpp"
@@ -84,6 +88,25 @@ animation::Animator* animatorOf(ecs::World& world, const AnimationPreview& previ
     }
     auto animator = world.getComponents().getMut<animation::Animator>(preview.animated);
     return animator ? &*animator : nullptr;
+}
+
+/// @return The length in seconds of the clip of the graph state @p state, from @p animator's files; 0: not read.
+float clipLength(ecs::World& world, const animation::Animator& animator, const animation::GraphState& state) {
+    auto assets = world.getResources().getMut<animation::AnimationAssets>();
+    if (!assets || state.clip.empty()) {
+        return 0.0F;
+    }
+    const core::asset::AssetId file = state.animations != core::asset::AssetId{} ? state.animations : animator.skeleton;
+    const animation::AnimationAssets::Entry* entry = assets->read(file);
+    if (entry == nullptr || entry->animations == nullptr) {
+        return 0.0F;
+    }
+    for (const model::Clip& clip : entry->animations->clips) {
+        if (clip.name == state.clip) {
+            return clip.duration;
+        }
+    }
+    return 0.0F;
 }
 }  // namespace
 
@@ -241,6 +264,91 @@ float lengthOf(ecs::World& world, const AnimationPreview& preview) {
         }
     }
     return 0.0F;
+}
+
+void runGraph(ecs::World& world, const AnimationPreview& preview, core::asset::AssetId graph) {
+    animation::Animator* animator = animatorOf(world, preview);
+    if (animator == nullptr) {
+        return;
+    }
+    animator->graph = graph;
+    animator->state = core::asset::AssetId{};  // enters the first state at the next frame
+    animator->direct = false;
+    animator->playing = true;
+    animator->speed = 1.0F;
+    animator->parameterNames.clear();
+    animator->parameterValues.clear();
+    animator->layerStates.clear();
+    animator->layerTimes.clear();
+    animator->layerFromStates.clear();
+    animator->layerFromTimes.clear();
+    animator->layerFades.clear();
+    animator->layerFadeDurations.clear();
+}
+
+void stopGraph(ecs::World& world, const AnimationPreview& preview) {
+    animation::Animator* animator = animatorOf(world, preview);
+    if (animator == nullptr) {
+        return;
+    }
+    animator->graph = core::asset::AssetId{};
+    animator->state = core::asset::AssetId{};
+    animator->animations = core::asset::AssetId{};
+    animator->clip = core::asset::AssetId{};
+    animator->fadeDuration = 0.0F;
+    animator->direct = true;
+}
+
+bool runsGraph(const ecs::World& world, const AnimationPreview& preview, core::asset::AssetId graph) {
+    const auto* animator =
+        world.isAlive(preview.animated) ? world.getComponents().get<animation::Animator>(preview.animated) : nullptr;
+    return animator != nullptr && animator->graph == graph && !animator->direct;
+}
+
+void setGraphParameter(ecs::World& world, const AnimationPreview& preview, const animation::GraphParameter& parameter,
+                       float value) {
+    if (animation::Animator* animator = animatorOf(world, preview)) {
+        animation::setParameter(*animator, parameter.id, value);
+    }
+}
+
+float graphParameter(const ecs::World& world, const AnimationPreview& preview,
+                     const animation::GraphParameter& parameter) {
+    const auto* animator =
+        world.isAlive(preview.animated) ? world.getComponents().get<animation::Animator>(preview.animated) : nullptr;
+    return animator != nullptr ? animation::parameterValue(*animator, parameter) : parameter.defaultValue;
+}
+
+GraphCursor cursorOf(ecs::World& world, const AnimationPreview& preview, const animation::AnimGraph& graph,
+                     std::size_t layer) {
+    const animation::Animator* animator = animatorOf(world, preview);
+    if (animator == nullptr) {
+        return {};
+    }
+    const animation::LayerCursor at = layer == 0 ? animation::LayerCursor{.state = animator->state,
+                                                                          .time = animator->time,
+                                                                          .fromState = animator->fromState,
+                                                                          .fromTime = animator->fromTime,
+                                                                          .fade = animator->fade,
+                                                                          .fadeDuration = animator->fadeDuration}
+                                                 : animation::layerCursor(*animator, layer);
+    GraphCursor cursor{.state = graph.findState(at.state)};
+    if (at.fadeDuration > 0.0F && at.fade < at.fadeDuration) {
+        cursor.fromState = graph.findState(at.fromState);
+    }
+    if (!cursor.state) {
+        return cursor;
+    }
+    const animation::GraphState& state = graph.states.at(*cursor.state);
+    if (state.isBlend()) {
+        cursor.part = std::clamp(at.time, 0.0F, 1.0F);
+        return cursor;
+    }
+    const float length = clipLength(world, *animator, state);
+    if (length > 0.0F) {
+        cursor.part = std::clamp(at.time / length, 0.0F, 1.0F);
+    }
+    return cursor;
 }
 
 }  // namespace aylo::editor::anim
