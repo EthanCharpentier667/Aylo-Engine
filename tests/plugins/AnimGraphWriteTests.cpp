@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 
 #include <glm/ext/vector_float2.hpp>
+#include <glm/ext/vector_float3.hpp>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -19,6 +20,7 @@ using aylo::plugins::animation::AnimGraph;
 using aylo::plugins::animation::Comparison;
 using aylo::plugins::animation::LayerMode;
 using aylo::plugins::animation::MarkerSide;
+using aylo::plugins::animation::RagdollJoint;
 using aylo::plugins::animation::readAnimGraph;
 using aylo::plugins::animation::writeAnimGraph;
 
@@ -59,6 +61,11 @@ marker = { name="footstep", at=0.25, side="client" }
 interval = { name="hit", from=0.3, to=0.55, side="server" }
 [clip name="Run" animations="run.fbx"]
 marker = { name="step", at=0 }
+[ragdoll]
+body = { bone="Hips", tip="Spine", radius=0.12, mass=12 }
+body = { bone="Head", swing=30, twist=40 }
+body = { bone="Knee", joint="hinge", axisZ=-1, min=-5, max=130 }
+body = { bone="Foot", joint="fixed" }
 )";
 }  // namespace
 
@@ -101,6 +108,17 @@ TEST(AnimGraphWrite, WritesAGraphThatReadsBackTheSame) {
     EXPECT_EQ(again.clips.at(0).markers.at(1).to, std::optional{0.55F});
     EXPECT_EQ(again.clips.at(0).markers.at(1).side, MarkerSide::kServer);
     EXPECT_EQ(again.clips.at(1).animationsPath, "run.fbx");
+    ASSERT_EQ(again.ragdoll.size(), 4U);
+    EXPECT_EQ(again.ragdoll.at(0).tip, "Spine");
+    EXPECT_EQ(again.ragdoll.at(0).radius, 0.12F);
+    EXPECT_EQ(again.ragdoll.at(0).mass, 12.0F);
+    EXPECT_EQ(again.ragdoll.at(1).swing, 30.0F);
+    EXPECT_EQ(again.ragdoll.at(1).twist, 40.0F);
+    EXPECT_EQ(again.ragdoll.at(2).joint, RagdollJoint::kHinge);
+    EXPECT_EQ(again.ragdoll.at(2).axis, glm::vec3(0.0F, 0.0F, -1.0F));
+    EXPECT_EQ(again.ragdoll.at(2).min, -5.0F);
+    EXPECT_EQ(again.ragdoll.at(2).max, 130.0F);
+    EXPECT_EQ(again.ragdoll.at(3).joint, RagdollJoint::kFixed);
 }
 
 TEST(AnimGraphWrite, LeavesTheDefaultsOut) {
