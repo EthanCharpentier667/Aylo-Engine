@@ -55,7 +55,7 @@ engine.ecs.system("game.FeedHero", {
 	side = "server",
 	query = { read = { "game.Hero", "aylo.Velocity3D" }, write = { "aylo.Animator" } },
 	run = function(ctx)
-		for entity, hero, velocity in ctx:query() do
+		for entity, hero, velocity in ctx.query do
 			engine.animation.set(entity, "speed", vector.magnitude(velocity.linear))
 			if hero.justAttacked then engine.animation.trigger(entity, "attack") end
 		end
@@ -199,6 +199,41 @@ workflow, a character in one FBX and each animation in another (`Pose.AClipOfAno
   xmake f -m release --Tests=y && xmake build plugins-tests
   xmake run plugins-tests --gtest_also_run_disabled_tests --gtest_filter='*PoseBenchmark*'
   ```
+
+## The animator (ANIM-06)
+
+`plugins/animation/Animator.hpp`:
+
+- **`aylo.Animator`** holds only plain reflected values, as `aylo.SpriteAnimator` does:
+  - `skeleton`: the model file whose skeleton moves;
+  - `animations` and `clip`: the clip's file (none: the skeleton's) and `clipId()` of its name (`AssetId::fromPath`,
+    the id a script's string becomes);
+  - `time`, `speed`, `loop`, `playing`;
+  - the crossfade: `fromAnimations`, `fromClip`, `fromTime`, `fade`, `fadeDuration`.
+
+  Each process advances it, so the server and the clients compute the same pose from the same values. It is not
+  replicated yet (ANIM-10): a game adds it on each side, or in a capsule.
+- **`aylo.AnimatorPose`** has no reflected field and is not replicated. The PostUpdate system `aylo.Animation.Animate`
+  (both sides) adds it once the skeleton's file is loaded, then rewrites it every frame:
+  - the local pose, the model-space matrices and the joint matrices;
+  - the current clip and the clip faded out, bound to the skeleton by bone name. Only these two stay bound.
+- **`animate()`** is the per-entity step, with no ECS, which the tests call directly:
+  - It advances the time. A looping clip wraps its time. A clip that does not loop stops at an end and reports it:
+    the system sends **`aylo.AnimatorFinished`**. That name differs from the sprite's `aylo.AnimationFinished`, since
+    an event name is unique.
+  - It samples the clip over the rest pose and blends from the clip faded out by `fade / fadeDuration`, then forgets
+    that clip at the end of the fade.
+  - A clip that is missing, or a bone the skeleton lacks, is a warning, once per animator and clip.
+- **The direct API is Luau**: `engine.animation.play`, `crossfade`, `stop` and `resume` (`AnimationForms.luau`) write
+  the component given, a view from a `write` query or a spawn table. They need no engine call.
+  - `play` on the clip already playing changes nothing but its options, so a script may call it every frame.
+  - A crossfade always starts from the clip playing: one under way is cut short.
+  - `resume` only plays on. Giving control back to the graph comes with ANIM-07.
+- **Drawing.** `aylo.Mesh` now requires `aylo.Animation`. It reads the entity's `AnimatorPose` and gives its joint
+  matrices with the draw. This works because the mesh's joint indices and the skeleton's bones come in the same order:
+  both are read from the same file by the same `model` reader.
+- **Capsules.** `AssetLoaders` now calls every loader of an extension, so a `.glb` named in a capsule (an `Animator`'s
+  `skeleton`) is asked for both as a mesh and as animations.
 
 ## Not in this plan
 

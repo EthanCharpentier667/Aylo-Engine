@@ -46,3 +46,13 @@ TEST(AssetLoaders, SeveralPluginsFillTheSameResource) {
     EXPECT_TRUE(loaders->load("materials/a.material"));
     EXPECT_EQ(loads, 2);
 }
+
+TEST(AssetLoaders, EveryLoaderOfAnExtensionLoadsThePath) {
+    aylo::plugins::AssetLoaders loaders;
+    std::vector<std::string> calls;
+    loaders.add(".glb", [&calls](const std::filesystem::path& /*path*/) { calls.emplace_back("mesh"); });
+    loaders.add(".glb", [&calls](const std::filesystem::path& /*path*/) { calls.emplace_back("animations"); });
+
+    EXPECT_TRUE(loaders.load("models/hero.glb"));
+    EXPECT_EQ(calls, (std::vector<std::string>{"mesh", "animations"}));
+}

@@ -29,6 +29,8 @@ class AYLO_PLUGIN_ANIMATION_API AnimationPlugin : public ecs::Plugin {
   public:
     static constexpr std::string_view kName = "aylo.Animation";             ///< The plugin's name.
     static constexpr std::string_view kReadSystem = "aylo.Animation.Read";  ///< Reads the queued files.
+    /// Advances the Animators and computes their poses (PostUpdate, both sides).
+    static constexpr std::string_view kAnimateSystem = "aylo.Animation.Animate";
 
     AnimationPlugin() = default;
     ~AnimationPlugin() override = default;

@@ -1,0 +1,108 @@
+/*
+** EPITECH PROJECT, 2026
+** aylo
+** File description:
+** Animator
+*/
+
+#pragma once
+
+#include <glm/ext/matrix_float4x4.hpp>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "aylo/ecs/component/ComponentTraits.hpp"
+#include "aylo/ecs/entity/Entity.hpp"
+#include "aylo/ecs/event/EventTraits.hpp"
+#include "core/asset/AssetId.hpp"
+#include "plugins/AssetIdReflection.hpp"  // IWYU pragma: keep
+#include "plugins/animation/Export.hpp"
+#include "plugins/animation/Pose.hpp"
+
+namespace aylo::model {
+struct Animations;
+}  // namespace aylo::model
+
+namespace aylo::plugins::animation {
+
+class AnimationAssets;
+
+/// @brief Plays a clip on the skeleton of its entity's model, with a crossfade from the clip it played before: the
+/// component ("aylo.Animator") the AnimationPlugin turns into an AnimatorPose each frame, on both sides.
+///
+/// @details Only plain values, all reflected, as SpriteAnimator: a server can replicate which clip plays, and each
+/// process advances the time on its own, so the server and the clients compute the same pose. The skeleton is the
+/// model's file: the entity's MeshRenderer draws that pose with the same file's skin. A clip comes from `animations`
+/// (another file of the same rig, as a Mixamo animation), or from the skeleton's file when it is none. A clip that does
+/// not loop stops on its last key: `playing` turns false and an AnimatorFinished event is sent.
+/// @code
+/// commands.spawn()
+///     .add(aylo::plugins::animation::Animator{.skeleton = assets->load("models/hero.glb"),
+///                                             .clip = aylo::plugins::animation::clipId("Idle")});
+/// @endcode
+struct Animator {
+    core::asset::AssetId skeleton;        ///< The model file whose skeleton moves (AnimationAssets::load()).
+    core::asset::AssetId animations;      ///< The file of the clip; none: the skeleton's.
+    core::asset::AssetId clip;            ///< clipId() of the clip's name; none: the rest pose.
+    float time = 0.0F;                    ///< Seconds into the clip; a looping clip keeps it within its duration.
+    float speed = 1.0F;                   ///< Multiplies the time: 2 plays twice as fast, 0 freezes, below 0 backward.
+    bool loop = true;                     ///< Whether the clip starts again at its end.
+    bool playing = true;                  ///< False: the time stands still, the pose stays.
+    core::asset::AssetId fromAnimations;  ///< The file of the clip faded out; none: the skeleton's.
+    core::asset::AssetId fromClip;        ///< clipId() of the clip faded out; none: the rest pose.
+    float fromTime = 0.0F;                ///< Seconds into the clip faded out.
+    float fade = 0.0F;                    ///< Seconds since the crossfade started.
+    float fadeDuration = 0.0F;            ///< How long the crossfade lasts; 0: none under way.
+};
+AYLO_ECS_COMPONENT(Animator, "aylo.Animator", skeleton, animations, clip, time, speed, loop, playing, fromAnimations,
+                   fromClip, fromTime, fade, fadeDuration);
+
+/// @brief A clip bound to the skeleton of an animator, kept between frames.
+struct BoundAnimatorClip {
+    core::asset::AssetId animations;                ///< Its file.
+    core::asset::AssetId clip;                      ///< clipId() of its name.
+    std::shared_ptr<const model::Animations> file;  ///< Keeps the clip alive.
+    BoundClip bound;                                ///< Its tracks, bound to the skeleton.
+};
+
+/// @brief The pose of an Animator, computed by the AnimationPlugin on both sides ("aylo.AnimatorPose"): added to the
+/// entity the first frame its skeleton is loaded, and read by the mesh plugin to draw the model in it.
+///
+/// @details Nothing in it is reflected or replicated: each process computes it from the Animator.
+struct AnimatorPose {
+    std::shared_ptr<const model::Animations> skeleton;  ///< The skeleton's file.
+    Pose local;                                         ///< Each bone relative to its parent.
+    std::vector<glm::mat4> model;                       ///< Each bone in the model's space.
+    std::vector<glm::mat4> joints;                      ///< Each bone's joint matrix, for the renderer.
+    std::vector<BoundAnimatorClip> clips;               ///< The clips bound so far, the current and the faded out.
+    Pose from;                                          ///< Scratch: the pose of the clip faded out.
+};
+AYLO_ECS_COMPONENT(AnimatorPose, "aylo.AnimatorPose");
+
+/// @brief A clip that does not loop reached its end: sent once, by the AnimationPlugin, in the PostUpdate that saw it.
+/// Not "aylo.AnimationFinished", which is the sprite animator's.
+struct AnimatorFinished {
+    ecs::Entity entity;         ///< The entity whose Animator played it.
+    core::asset::AssetId clip;  ///< clipId() of its name.
+};
+AYLO_ECS_EVENT(AnimatorFinished, "aylo.AnimatorFinished", entity, clip);
+
+/// @return The id of the clip named @p name, as a script writes it (`clip = "Walk"`).
+[[nodiscard]] AYLO_PLUGIN_ANIMATION_API core::asset::AssetId clipId(std::string_view name);
+
+/// @brief What animate() did.
+struct AnimateResult {
+    bool finished = false;              ///< A clip that does not loop reached its end in this call.
+    std::vector<std::string> warnings;  ///< Clips not found or bones missing, each said once per animator.
+};
+
+/// @brief Advances @p animator by @p delta seconds and computes its pose into @p pose.
+/// @details Nothing changes until the skeleton's file is loaded. A clip whose file is not loaded yet, or that its file
+/// does not have, leaves the bones at rest. A crossfade blends from the clip faded out to the current one over
+/// `fadeDuration` seconds of the frame's time, then forgets the clip faded out.
+AYLO_PLUGIN_ANIMATION_API AnimateResult animate(Animator& animator, AnimatorPose& pose, AnimationAssets& assets,
+                                                float delta);
+
+}  // namespace aylo::plugins::animation

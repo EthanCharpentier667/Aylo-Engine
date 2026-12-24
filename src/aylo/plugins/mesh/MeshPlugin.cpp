@@ -41,6 +41,8 @@
 #include "core/vfs/FileSource.hpp"
 #include "plugins/AssetDirectory.hpp"
 #include "plugins/AssetLoaders.hpp"
+#include "plugins/animation/AnimationPlugin.hpp"
+#include "plugins/animation/Animator.hpp"
 #include "plugins/graphics/BackendRegistry.hpp"
 #include "plugins/graphics/GraphicsPlugin.hpp"
 #include "plugins/graphics/GraphicsResources.hpp"  // IWYU pragma: keep
@@ -286,15 +288,17 @@ struct ModelContext {
 };
 
 /// @brief Draws @p model at @p world: each part with its material (MeshRenderer::materials, or else
-/// MeshRenderer::material) and @p instance's values (or else its first material's defaults), then the next passes.
+/// MeshRenderer::material) and @p instance's values (or else its first material's defaults), in the pose of @p joints
+/// (none: as uploaded), then the next passes.
 void drawModel(contract::renderer::IRenderer& renderer, contract::renderer::StaticMeshId mesh, const glm::mat4& world,
-               const MeshRenderer& model, const shader::MaterialInstance* instance, PassScratch& scratch,
-               const ModelContext& context) {
+               const MeshRenderer& model, const shader::MaterialInstance* instance, std::span<const glm::mat4> joints,
+               PassScratch& scratch, const ModelContext& context) {
     contract::renderer::StaticMeshDraw draw{.mesh = mesh,
                                             .world = world,
                                             .color = model.color,
                                             .castShadows = model.castShadows,
                                             .receiveShadows = model.receiveShadows};
+    draw.joints = joints;
     const shader::ShaderHandles::Material* first =
         materialOf(model.material, *context.meshes, *context.handles, *context.shaders);
     if (first != nullptr) {
@@ -323,14 +327,15 @@ void drawModel(contract::renderer::IRenderer& renderer, contract::renderer::Stat
 }
 
 /// @brief Render: creates the meshes whose textures are ready, then draws each MeshRenderer whose mesh is loaded, at
-/// its GlobalTransform3D (drawModel()). One system, placed among the GraphicsPlugin's own, so no other plugin's use of
-/// the backend needs an order with it.
-void drawMeshes(ecs::NonSendMut<graphics::Backend> backend, ecs::ResMut<MeshAssets> meshes,
-                ecs::Res<graphics::TextureAssets> textures, ecs::Res<shader::ShaderHandles> handles,
-                ecs::Res<shader::ShaderAssets> shaders, ecs::Res<shader::MaterialAssets> materials,
-                ecs::Query<const transform::GlobalTransform3D, const MeshRenderer,
-                           ecs::Optional<const shader::MaterialInstance>, ecs::Enabled>
-                    renderers) {
+/// its GlobalTransform3D, in the pose of its AnimatorPose if it has one (drawModel()). One system, placed among the
+/// GraphicsPlugin's own, so no other plugin's use of the backend needs an order with it.
+void drawMeshes(
+    ecs::NonSendMut<graphics::Backend> backend, ecs::ResMut<MeshAssets> meshes,
+    ecs::Res<graphics::TextureAssets> textures, ecs::Res<shader::ShaderHandles> handles,
+    ecs::Res<shader::ShaderAssets> shaders, ecs::Res<shader::MaterialAssets> materials,
+    ecs::Query<const transform::GlobalTransform3D, const MeshRenderer, ecs::Optional<const shader::MaterialInstance>,
+               ecs::Optional<const animation::AnimatorPose>, ecs::Enabled>
+        renderers) {
     contract::renderer::IRenderer* renderer = rendererOf(*backend);
     if (renderer == nullptr) {
         return;
@@ -342,9 +347,11 @@ void drawMeshes(ecs::NonSendMut<graphics::Backend> backend, ecs::ResMut<MeshAsse
     PassScratch scratch;
     const ModelContext context{
         .meshes = &*meshes, .materials = &*materials, .handles = &*handles, .shaders = &*shaders};
-    for (auto [entity, global, model, instance] : renderers) {
+    for (auto [entity, global, model, instance, pose] : renderers) {
         if (const std::optional<contract::renderer::StaticMeshId> mesh = meshes->getMesh(model.mesh)) {
-            drawModel(*renderer, *mesh, transform::toMatrix(global), model, instance, scratch, context);
+            const std::span<const glm::mat4> joints =
+                pose != nullptr ? std::span<const glm::mat4>{pose->joints} : std::span<const glm::mat4>{};
+            drawModel(*renderer, *mesh, transform::toMatrix(global), model, instance, joints, scratch, context);
         }
     }
 }
@@ -354,8 +361,9 @@ void drawMeshes(ecs::NonSendMut<graphics::Backend> backend, ecs::ResMut<MeshAsse
 std::string_view MeshPlugin::getName() const noexcept { return kName; }
 
 std::span<const std::string_view> MeshPlugin::getDependencies() const noexcept {
-    static constexpr std::array<std::string_view, 3> kDependencies{
-        graphics::GraphicsPlugin::kName, shader::ShaderPlugin::kName, transform::TransformPlugin::kName};
+    static constexpr std::array<std::string_view, 4> kDependencies{
+        graphics::GraphicsPlugin::kName, shader::ShaderPlugin::kName, transform::TransformPlugin::kName,
+        animation::AnimationPlugin::kName};
     return kDependencies;
 }
 

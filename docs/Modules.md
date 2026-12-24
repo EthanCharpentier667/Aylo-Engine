@@ -179,7 +179,10 @@ architecture rules, and this file keeps the detail, which changes with every fea
       use or by the PreUpdate system `aylo.Animation.Read`), the engine calls `aylo.animation.load` and
       `aylo.animation.clips` (`AnimationCalls.hpp`) and their forms `engine.assets.animations` and
       `engine.animation.clips` (`AnimationForms.luau`), and the pose (`Pose.hpp`: sampling a clip bound by bone name,
-      blending, additive poses, model space and joint matrices, no ECS). Design and plan in `docs/animation/design.md`.
+      blending, additive poses, model space and joint matrices, no ECS). `Animator.hpp`: the `Animator` component, the
+      `AnimatorPose` it computes (PostUpdate system `aylo.Animation.Animate`, both sides; drawn by the mesh plugin), the
+      `AnimatorFinished` event and `animate()`; the forms `engine.animation.play`, `crossfade`, `stop` and `resume`
+      only write the component. Design and plan in `docs/animation/design.md`.
     - `plugins/audio/` (`aylo::plugins::audio`) — `AudioPlugin`: `AudioRegistry` (starts the device the settings name,
       `"null"` always registered, as `NullAudioDevice`), `AudioConfig`, `AudioVolumes`, the `AudioAssets` resource (sounds by `AssetId`, opened
       and decoded by the device), the `AudioSource` and `AudioListener` components and the `PlaySound` / `PlayMusic` /

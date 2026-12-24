@@ -20,6 +20,7 @@
 #include "aylo/ecs/time/TimePlugin.hpp"
 #include "aylo/scripting/ScriptHost.hpp"
 #include "plugins/AssetDirectory.hpp"
+#include "plugins/animation/AnimationPlugin.hpp"
 #include "plugins/mesh/MeshPlugin.hpp"
 
 namespace {
@@ -38,6 +39,7 @@ struct ClientScripts {
         app.addPlugin(aylo::ecs::TimePlugin::manual(std::chrono::milliseconds{100}));
         aylo::test::plugins::addDrawingPlugins(app, aylo::test::plugins::makeFakeRegistry(state),
                                                aylo::test::plugins::makeFakeSettings());
+        app.addPlugin(aylo::plugins::animation::AnimationPlugin{});
         app.addPlugin(aylo::plugins::mesh::MeshPlugin{});
         auto created = aylo::scripting::ScriptHost::create(app, {.isClient = true});
         EXPECT_TRUE(created) << (created ? "" : std::string{created.error().message()});

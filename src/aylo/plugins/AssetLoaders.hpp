@@ -35,17 +35,20 @@ struct AssetLoaders {
     /// @brief Makes `load` the loader of the files ending in `extension` (".obj"), whatever its case.
     void add(std::string_view extension, Load load) { loaders.emplace_back(lowercase(extension), std::move(load)); }
 
-    /// @brief Loads `path` with the loader of its extension.
+    /// @brief Loads `path` with every loader of its extension, in the order they were added: a model file is a mesh
+    /// for one plugin and a skeleton with its clips for another.
     /// @return Whether a loader took it; false: no plugin loads that kind of file here.
-    /// @throws What the loader throws when the file cannot be loaded.
+    /// @throws What a loader throws when the file cannot be loaded; the loaders after it are not called.
     [[nodiscard]] bool load(const std::filesystem::path& path) const {
         const std::string extension = lowercase(path.extension().string());
-        const auto found = std::ranges::find(loaders, extension, &std::pair<std::string, Load>::first);
-        if (found == loaders.end()) {
-            return false;
+        bool loaded = false;
+        for (const auto& [loaderExtension, loader] : loaders) {
+            if (loaderExtension == extension) {
+                loader(path);
+                loaded = true;
+            }
         }
-        found->second(path);
-        return true;
+        return loaded;
     }
 
     /// @return `text` with its ASCII letters in lowercase.
