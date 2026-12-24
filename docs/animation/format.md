@@ -64,6 +64,7 @@ Optional. If written, it comes first, once.
 |---|---|---|---|
 | `format` | number | `1` | The version of the format; this engine reads 1 |
 | `fade` | number, 0 or more | `0.2` | Seconds of crossfade of a transition that gives none, and of going back to the state's clip after `resume` |
+| `root` | string | none | The bone whose motion moves the entity in a `rootMotion` state; none: the lowest bone the clip moves |
 
 ### `[parameter]`
 
@@ -89,6 +90,7 @@ has an `x` parameter).
 | `loop` | `true`/`false` | `true` | Whether the clip (a blend's cycle) loops |
 | `x` | string | none | A `float` or `int` parameter: the state blends its `motion` lines along it (a 1D blend tree) |
 | `y` | string | none | With `x`, a second parameter: the motions are points on a plane (a 2D blend space) |
+| `rootMotion` | `true`/`false` | `false` | The root bone's move along the ground and turn about the up axis move the entity, not the model. Base layer only |
 
 A blend state has one entry per clip, at least one:
 
@@ -222,6 +224,15 @@ marker exactly where the frame starts was passed by the frame before, except at 
 Backward, an interval is entered at its end. In a blend state, the markers of the heaviest clip, in parts of the cycle.
 The clip faded out passes none. The plugin sends each on the sides its marker names and its App runs
 (`AnimationSides`, from the run mode), so a `both` marker is sent once even in a standalone App.
+
+### Root motion
+
+In a state with `rootMotion=true`, after the base layer's pose and its crossfade are blended, the root (the graph's
+`root`, or the lowest bone the state's heaviest clip moves) is measured in model space: its move along the ground and its
+turn about `Y` since the last frame, plus the clip's end and start when a loop wrapped. They go to the entity's
+`RootMotion`, in the entity's axes, and the root is pinned where the clip starts, its heading taken out; its height
+stays. A `root` the skeleton lacks is reported once and moves nothing. A script driving the animator (`direct`) gives no
+root motion.
 
 ## Blending
 

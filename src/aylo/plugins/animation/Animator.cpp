@@ -18,7 +18,11 @@
 #include <glm/ext/quaternion_common.hpp>
 #include <glm/ext/quaternion_float.hpp>
 #include <glm/ext/quaternion_geometric.hpp>
+#include <glm/ext/quaternion_trigonometric.hpp>
+#include <glm/ext/scalar_constants.hpp>
 #include <glm/ext/vector_float2.hpp>
+#include <glm/ext/vector_float3.hpp>
+#include <glm/matrix.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -416,6 +420,122 @@ glm::quat rotationOf(const glm::mat4& model) {
     return glm::quat{parts.rotation.w, parts.rotation.x, parts.rotation.y, parts.rotation.z};
 }
 
+/// @return The heading of @p rotation: the angle around y of where it turns the forward axis (z).
+float yawOf(const glm::quat& rotation) {
+    const glm::vec3 forward = rotation * glm::vec3{0.0F, 0.0F, 1.0F};
+    return std::atan2(forward.x, forward.z);
+}
+
+/// @return @p angle brought into [-pi, pi].
+float wrappedAngle(float angle) { return std::remainder(angle, 2.0F * glm::pi<float>()); }
+
+/// @return The index of the root bone of @p graph in @p bones: its `root`, or the first bone the clip of @p playing
+/// moves (parents come first: the highest one); none if it names a bone the skeleton lacks (then a warning, once).
+std::optional<std::size_t> rootOf(const AnimGraph& graph, const model::Skeleton& bones, const Playing& playing,
+                                  AnimatorPose& pose, AnimateResult& result) {
+    if (graph.root.empty()) {
+        const BoundClip& clip = *std::ranges::max_element(playing.motions, {}, &Motion::weight)->clip;
+        const auto moved = std::ranges::min_element(clip.bones, [](std::int32_t left, std::int32_t right) {
+            return static_cast<std::uint32_t>(left) < static_cast<std::uint32_t>(right);  // -1, no bone, last
+        });
+        if (moved == clip.bones.end() || *moved < 0) {
+            return std::nullopt;
+        }
+        return static_cast<std::size_t>(*moved);
+    }
+    const auto found = std::ranges::find(bones.bones, graph.root, &model::Bone::name);
+    if (found != bones.bones.end()) {
+        return static_cast<std::size_t>(found - bones.bones.begin());
+    }
+    if (!std::ranges::contains(pose.rootWarned, graph.root)) {
+        pose.rootWarned.push_back(graph.root);
+        result.warnings.push_back(
+            std::format("The root '{}' of '{}' is not a bone of the skeleton: no root motion", graph.root, graph.path));
+    }
+    return std::nullopt;
+}
+
+/// @return The model-space matrix of the parent of @p bone in @p local; the identity for a bone with none.
+glm::mat4 parentMatrix(const model::Skeleton& bones, const Pose& local, std::size_t bone) {
+    glm::mat4 matrix{1.0F};
+    for (std::int32_t parent = bones.bones.at(bone).parent; parent != model::kNoParent;
+         parent = bones.bones.at(static_cast<std::size_t>(parent)).parent) {
+        matrix = matrixOf(local.at(static_cast<std::size_t>(parent))) * matrix;
+    }
+    return matrix;
+}
+
+/// @brief A bone's place in the model's space: where it is, and its rotation.
+struct Placed {
+    glm::vec3 position{0.0F};
+    glm::quat rotation{1.0F, 0.0F, 0.0F, 0.0F};
+};
+
+/// @return Where @p local, a bone under @p parent (its model-space matrix), is in the model's space.
+Placed placed(const glm::mat4& parent, const BoneTransform& local) {
+    return Placed{.position = glm::vec3{parent * glm::vec4{local.translation, 1.0F}},
+                  .rotation = glm::normalize(rotationOf(parent) * local.rotation)};
+}
+
+/// @brief Takes the motion of the root bone out of @p pose's local pose, into @p result: the move along the ground
+/// and the turn since the frame before, in the model's space, while @p animator is in a state of @p graph with root
+/// motion.
+/// @details The root is pinned where the state's clip starts, along the ground and in heading. @p before is the time
+/// before this frame's advance. A loop that wrapped adds the move to the clip's end and from its start.
+void extractRootMotion(const Animator& animator, AnimatorPose& pose, const AnimGraph* graph, const Playing& current,
+                       float before, AnimateResult& result) {
+    const std::optional<std::size_t> state = graph != nullptr ? graph->findState(animator.state) : std::nullopt;
+    if (!state || animator.direct || !graph->states.at(*state).rootMotion || current.motions.empty()) {
+        pose.rootKnown = false;
+        return;
+    }
+    const model::Skeleton& bones = pose.skeleton->skeleton;
+    const std::optional<std::size_t> root = rootOf(*graph, bones, current, pose, result);
+    if (!root) {
+        pose.rootKnown = false;
+        return;
+    }
+    result.movesRoot = true;
+    const glm::mat4 parent = parentMatrix(bones, pose.local, *root);
+    const auto rootAt = [&](float time) {
+        sample(bones, current, time, false, pose.reference, pose.motion);
+        return placed(parent, pose.reference.at(*root));
+    };
+    const Placed start = rootAt(0.0F);
+    const Placed now = placed(parent, pose.local.at(*root));
+    const bool entered = !pose.rootKnown || pose.rootState != animator.state;
+    const Placed last =
+        entered ? start : Placed{.position = pose.rootLast.translation, .rotation = pose.rootLast.rotation};
+    const bool forward = animator.speed >= 0.0F;
+    const bool wrapped = !entered && animator.loop && (forward ? animator.time < before : animator.time > before);
+    glm::vec3 moved = now.position - last.position;
+    float turned = yawOf(now.rotation) - yawOf(last.rotation);
+    if (wrapped) {
+        const Placed end = rootAt(current.length());
+        const Placed& from = forward ? start : end;
+        const Placed& to = forward ? end : start;
+        moved = (to.position - last.position) + (now.position - from.position);
+        turned = (yawOf(to.rotation) - yawOf(last.rotation)) + (yawOf(now.rotation) - yawOf(from.rotation));
+    }
+    moved.y = 0.0F;
+    // The clip's axes, turned by the heading taken out of the pose so far, are the entity's.
+    const glm::vec3 up{0.0F, 1.0F, 0.0F};
+    const float heading = wrappedAngle(yawOf(last.rotation) - yawOf(start.rotation));
+    result.rootMotion.translation = glm::angleAxis(-heading, up) * moved;
+    result.rootMotion.yaw = wrappedAngle(turned);
+    pose.rootLast = BoneTransform{.translation = now.position, .rotation = now.rotation};
+    pose.rootKnown = true;
+    pose.rootState = animator.state;
+    // Pinned: where the clip starts along the ground, its heading taken out, back in the parent's space.
+    const float away = wrappedAngle(yawOf(now.rotation) - yawOf(start.rotation));
+    const Placed pinned{.position = {start.position.x, now.position.y, start.position.z},
+                        .rotation = glm::normalize(glm::angleAxis(-away, up) * now.rotation)};
+    const glm::mat4 toParent = glm::inverse(parent);
+    BoneTransform& local = pose.local.at(*root);
+    local.translation = glm::vec3{toParent * glm::vec4{pinned.position, 1.0F}};
+    local.rotation = glm::normalize(glm::inverse(rotationOf(parent)) * pinned.rotation);
+}
+
 /// @brief Turns the bones of @p overrides in @p pose's local pose so that, in the model's space, they point the way
 /// each override says, blended by its weight. Parents come first in a skeleton, so a bone's parent is already turned
 /// when the bone is: each override is set against the model-space pose recomputed after the ones before.
@@ -479,6 +599,7 @@ AnimateResult animate(Animator& animator, AnimatorPose& pose, AnimationAssets& a
     if (animator.playing) {
         passMarkers(graph, current, animator.time, delta * animator.speed * current.rate(), animator.loop, result);
     }
+    const float before = animator.time;
     result.finished = advance(animator, current, delta);
     pose.lengths.assign(graph != nullptr ? graph->layers.size() : 1, 0.0F);
     pose.lengths.front() = current.length();
@@ -501,6 +622,7 @@ AnimateResult animate(Animator& animator, AnimatorPose& pose, AnimationAssets& a
             blendPoses(pose.from, pose.local, animator.fade / animator.fadeDuration, pose.local);
         }
     }
+    extractRootMotion(animator, pose, graph, current, before, result);
     if (graph != nullptr) {
         for (std::size_t layer = 1; layer < graph->layers.size(); ++layer) {
             applyLayer(animator, pose, assets, delta, *graph, layer, used, result);

@@ -80,6 +80,7 @@ struct GraphState {
     std::vector<GraphMotion> motions;  ///< A blend's clips, in the file's order.
     Triangulation triangulation;       ///< A 2D blend's triangles and edges, indices into motions.
     std::size_t layer = 0;             ///< The layer it belongs to, its index in AnimGraph::layers.
+    bool rootMotion = false;           ///< Whether its root bone's motion moves the entity (base layer only).
 
     /// @return Whether it blends several clips (it has an `x` parameter).
     [[nodiscard]] bool isBlend() const noexcept { return x.has_value(); }
@@ -145,6 +146,7 @@ struct GraphClip {
 struct AYLO_PLUGIN_ANIMATION_API AnimGraph {
     std::string path;                          ///< Its file, from the assets.
     float fade = 0.2F;                         ///< The crossfade into a state the graph goes back to (resume).
+    std::string root;                          ///< The bone whose motion is root motion; empty: the first root bone.
     std::vector<GraphParameter> parameters;    ///< In the file's order.
     std::vector<GraphState> states;            ///< In the file's order; never empty.
     std::vector<GraphTransition> transitions;  ///< In the file's order, which is their priority.

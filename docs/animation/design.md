@@ -69,8 +69,8 @@ engine.ecs.on("aylo.AnimationMarker", function(ctx, event)
 end)
 ```
 
-The graph's format is in [format.md](format.md) (ANIM-07); blend trees (ANIM-08), layers (ANIM-09) and markers
-(ANIM-11) extend it.
+The graph's format is in [format.md](format.md) (ANIM-07); blend trees (ANIM-08), layers (ANIM-09), markers
+(ANIM-11) and root motion (ANIM-12) extend it.
 
 ```text
 # assets/characters/hero.animgraph
@@ -364,6 +364,25 @@ workflow, a character in one FBX and each animation in another (`Pose.AClipOfAno
   `AnimationSides` set by the plugin from the App's run mode: a `both` marker is sent once in a standalone App, a
   `server` one only on the server, a `client` one only on clients.
 - **Not replicated**: each side passes the markers of its own animators; ANIM-10 keeps their states and times close.
+
+## Root motion (ANIM-12)
+
+- **In the file**: `rootMotion=true` on a state of the base layer (a state after a `[layer]` is refused), and an
+  optional `root="Hips"` in `[animgraph]` ([format.md](format.md#root-motion)).
+- **Taking it out** (`extractRootMotion()`, `Animator.cpp`): after the crossfade is blended and before the other
+  layers, while the animator is in such a state and no script drives it (`direct`). The root is the graph's `root`, or
+  the lowest bone the state's heaviest clip moves (a parentless armature node never moves). It works in model space,
+  through the root's parent matrix: the move along the ground (`x`, `z`) and the turn about `Y` since the last frame
+  (`AnimatorPose::rootLast`), plus the end of the clip and its start when a loop wrapped. The root is then pinned where
+  the clip starts along the ground, its heading taken out; its height stays in the pose.
+- **Where it goes**: the both-sides component `RootMotion {translation, yaw}`, in the entity's axes (the clip's axes
+  turned back by the heading taken out so far), written each frame by `aylo.Animation.Animate` and added the first
+  time. The PostUpdate system `aylo.Animation.ApplyRootMotion` (after Animate and the transform's Insert and
+  Interpolate, before ExposeBones and Propagate) moves the `Transform3D` by it, turned by its rotation and scaled by its
+  scale, unless `Animator::applyRootMotion` is `false`: a script then reads `aylo.RootMotion` and moves the entity
+  itself, through `engine.physics.moveAndSlide3D` to stop at walls.
+- **Not replicated**: each side extracts the same motion from the animator ANIM-10 keeps close; the server's transform
+  is what clients see of the entity, as for any other move.
 
 ## Not in this plan
 

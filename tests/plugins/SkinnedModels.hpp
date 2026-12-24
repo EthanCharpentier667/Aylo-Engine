@@ -24,6 +24,12 @@ inline constexpr auto kBendOnlyFbx = std::to_array<unsigned char>({
 #include "bend_only.fbx.h"
 });
 
+// The root motion test model, made by data/make_root_motion.py: the bar with "Walk" (the root 2 m forward, +z) and
+// "Turn" (the root 90 degrees to its left, around +y), each over one second.
+inline constexpr auto kRootWalkGlb = std::to_array<unsigned char>({
+#include "root_walk.glb.h"
+});
+
 /// @return The bytes of an embedded file, without bin2c's null terminator.
 template <std::size_t N>
 std::span<const std::byte> bytesOf(const std::array<unsigned char, N>& file) {
