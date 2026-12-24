@@ -31,6 +31,7 @@
 #include <utility>
 #include <vector>
 
+#include "GraphEditor.hpp"
 #include "Panels.hpp"
 #include "aylo/ecs/resource/Resources.hpp"
 #include "aylo/ecs/world/World.hpp"
@@ -59,51 +60,8 @@ constexpr std::array<const char*, 4> kTypeNames{"float", "int", "bool", "trigger
 constexpr std::array<ParameterType, 4> kTypes{ParameterType::kFloat, ParameterType::kInt, ParameterType::kBool,
                                               ParameterType::kTrigger};
 
-/// @brief What the parts of the panel need to change the graph shown.
-struct GraphEditor {
-    EditorState* state;
-    animation::AnimGraphAssets* graphs;
-    core::asset::AssetId id;
-    std::shared_ptr<const AnimGraph> current;  ///< Kept alive for the frame, whatever an edit replaces.
-};
-
-/// @brief Checks @p edited and, if the game can read it, puts it in place of the graph of @p editor as a step named
-/// @p label.
-/// @return Whether it was applied; else the panel shows why.
-bool applyGraph(const GraphEditor& editor, const AnimGraph& edited, std::string_view label) {
-    anim::GraphCheck check = anim::checked(edited);
-    if (!check.graph) {
-        editor.state->animatorMessage = std::move(check.error);
-        return false;
-    }
-    static_cast<void>(editor.graphs->replace(editor.id, std::move(*check.graph)));
-    editor.state->markGraphChanged(editor.id, label);
-    editor.state->animatorMessage.clear();
-    return true;
-}
-
-/// @brief Copies the graph of @p editor, lets @p change edit the copy, and applies it if @p change says it changed it.
-template <typename Change>
-bool editGraph(const GraphEditor& editor, std::string_view label, const Change& change) {
-    AnimGraph edited = *editor.current;
-    return change(edited) && applyGraph(editor, edited, label);
-}
-
 /// @return The index of @p type in kTypes.
 int typeIndex(ParameterType type) { return static_cast<int>(std::ranges::find(kTypes, type) - kTypes.begin()); }
-
-/// @brief A text field showing @p text, which the user types into until Enter.
-/// @return What was typed, on Enter; none otherwise.
-std::optional<std::string> textField(EditorState& state, const char* label, std::string_view text) {
-    if (ImGui::GetActiveID() != ImGui::GetID(label)) {
-        state.textField.fill('\0');
-        text.copy(state.textField.data(), std::min(text.size(), state.textField.size() - 1));
-    }
-    if (ImGui::InputText(label, state.textField.data(), state.textField.size(), ImGuiInputTextFlags_EnterReturnsTrue)) {
-        return std::string{state.textField.data()};
-    }
-    return std::nullopt;
-}
 
 /// @return The preview the Animation panel shows, while its model is there; null otherwise.
 const anim::AnimationPreview* previewOf(const EditorState& state) {
@@ -174,13 +132,7 @@ void drawHeader(const GraphEditor& editor, const std::string& path) {
     ImGui::TextUnformatted(std::format("{}{}", path, unsaved ? " *" : "").c_str());
     ImGui::SameLine();
     if (ImGui::Button("Save")) {
-        if (const auto error = writeGraph(state, *editor.current, path)) {
-            state.status = *error;
-        } else {
-            std::erase(state.unsavedGraphs, editor.id);
-            state.graphHistory.markSaved(editor.id);
-            state.status = std::format("Saved {}", path);
-        }
+        saveGraph(editor, path);
     }
     ImGui::SameLine();
     if (ImGui::Button("New...")) {
@@ -280,7 +232,7 @@ void drawParameters(const GraphEditor& editor) {
     for (std::size_t index = 0; index < editor.current->parameters.size(); ++index) {
         const animation::GraphParameter& parameter = editor.current->parameters.at(index);
         ImGui::PushID(static_cast<int>(index));
-        if (const auto name = textField(state, "##name", parameter.name)) {
+        if (const auto name = graphTextField(state, "##name", parameter.name)) {
             editGraph(editor, "Rename a parameter", [index, &name](AnimGraph& graph) {
                 graph.parameters.at(index).name = *name;
                 return true;
@@ -566,7 +518,7 @@ std::optional<std::optional<std::size_t>> axisCombo(const AnimGraph& graph, cons
 std::optional<std::string> clipField(EditorState& state, const char* label, const std::string& clip) {
     const anim::AnimationPreview* preview = previewOf(state);
     if (preview == nullptr || preview->clips.empty()) {
-        return textField(state, label, clip);
+        return graphTextField(state, label, clip);
     }
     std::optional<std::string> chosen;
     if (ImGui::BeginCombo(label, clip.empty() ? "(rest pose)" : clip.c_str())) {
@@ -652,7 +604,7 @@ void drawStateInspector(const GraphEditor& editor, std::size_t index) {
     EditorState& state = *editor.state;
     const animation::GraphState& read = editor.current->states.at(index);
     ImGui::SeparatorText("State");
-    if (const auto name = textField(state, "name", read.name)) {
+    if (const auto name = graphTextField(state, "name", read.name)) {
         editGraph(editor, "Rename a state", [&](AnimGraph& graph) {
             graph.states.at(index).name = *name;
             return true;
@@ -685,7 +637,7 @@ void drawStateInspector(const GraphEditor& editor, std::size_t index) {
                 return true;
             });
         }
-        if (const auto file = textField(state, "animations", read.animationsPath)) {
+        if (const auto file = graphTextField(state, "animations", read.animationsPath)) {
             editGraph(editor, "Change a state's file", [&](AnimGraph& graph) {
                 graph.states.at(index).animationsPath = *file;
                 return true;
@@ -855,7 +807,7 @@ void drawMask(const GraphEditor& editor, std::size_t index) {
     };
     list(layer.subtrees, true);
     list(layer.bones, false);
-    if (const auto bone = textField(*editor.state, "add bone", "")) {
+    if (const auto bone = graphTextField(*editor.state, "add bone", "")) {
         const bool subtree = !ImGui::GetIO().KeyShift;
         editGraph(editor, "Change a mask", [&](AnimGraph& graph) {
             (subtree ? graph.layers.at(index).subtrees : graph.layers.at(index).bones).push_back(*bone);
@@ -878,7 +830,7 @@ void drawLayerInspector(const GraphEditor& editor) {
             return true;
         });
     }
-    if (const auto root = textField(state, "root bone", graph.root)) {
+    if (const auto root = graphTextField(state, "root bone", graph.root)) {
         editGraph(editor, "Change the root bone", [&](AnimGraph& edited) {
             edited.root = *root;
             return true;
@@ -890,7 +842,7 @@ void drawLayerInspector(const GraphEditor& editor) {
     }
     const animation::GraphLayer& layer = graph.layers.at(index);
     ImGui::SeparatorText("Layer");
-    if (const auto name = textField(state, "layer name", layer.name)) {
+    if (const auto name = graphTextField(state, "layer name", layer.name)) {
         editGraph(editor, "Rename a layer", [&](AnimGraph& edited) {
             edited.layers.at(index).name = *name;
             return true;
@@ -962,6 +914,55 @@ void drawGraph(const GraphEditor& editor, const std::string& path) {
     ImGui::EndChild();
 }
 }  // namespace
+
+/// @brief A text field showing @p text, which the user types into until Enter.
+/// @return What was typed, on Enter; none otherwise.
+std::optional<std::string> graphTextField(EditorState& state, const char* label, std::string_view text) {
+    if (ImGui::GetActiveID() != ImGui::GetID(label)) {
+        state.textField.fill('\0');
+        text.copy(state.textField.data(), std::min(text.size(), state.textField.size() - 1));
+    }
+    if (ImGui::InputText(label, state.textField.data(), state.textField.size(), ImGuiInputTextFlags_EnterReturnsTrue)) {
+        return std::string{state.textField.data()};
+    }
+    return std::nullopt;
+}
+
+void saveGraph(const GraphEditor& editor, const std::string& path) {
+    EditorState& state = *editor.state;
+    if (const auto error = writeGraph(state, *editor.current, path)) {
+        state.status = *error;
+        return;
+    }
+    std::erase(state.unsavedGraphs, editor.id);
+    state.graphHistory.markSaved(editor.id);
+    state.status = std::format("Saved {}", path);
+}
+
+bool applyGraph(const GraphEditor& editor, const AnimGraph& edited, std::string_view label) {
+    anim::GraphCheck check = anim::checked(edited);
+    if (!check.graph) {
+        editor.state->animatorMessage = std::move(check.error);
+        return false;
+    }
+    static_cast<void>(editor.graphs->replace(editor.id, std::move(*check.graph)));
+    editor.state->markGraphChanged(editor.id, label);
+    editor.state->animatorMessage.clear();
+    return true;
+}
+
+std::optional<GraphEditor> graphEditorOf(EditorState& state) {
+    auto graphs = state.world->getResources().getMut<animation::AnimGraphAssets>();
+    const animation::AnimGraphAssets::Entry* entry =
+        graphs && state.selectedGraph ? graphs->read(*state.selectedGraph) : nullptr;
+    if (entry == nullptr || entry->graph == nullptr) {
+        return std::nullopt;
+    }
+    return GraphEditor{.state = &state,
+                       .graphs = &*graphs,
+                       .id = core::asset::AssetId::fromPath(entry->path),
+                       .current = entry->graph};
+}
 
 void drawAnimatorPanel(EditorState& state) {
     if (!state.showAnimator) {
