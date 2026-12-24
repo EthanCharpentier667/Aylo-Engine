@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "FakeBackend.hpp"
+#include "SkinnedModels.hpp"
 #include "TestImages.hpp"
 #include "TestModels.hpp"
 #include "aylo/contract/renderer/shaders/CompiledShader.hpp"
@@ -148,6 +149,29 @@ TEST(MeshPlugin, CreatesAnObjModelWithTheTextureOfItsMtl) {
     EXPECT_EQ(fixture.state().createdStaticMeshes.at(0).indices.size(), 6U);
     EXPECT_NE(fixture.state().createdStaticMeshes.at(0).parts.at(0).texture, aylo::contract::renderer::TextureId{});
     EXPECT_FALSE(fixture.state().staticMeshDraws.empty());
+}
+
+TEST(MeshPlugin, CreatesASkinnedModelWithItsJointsAndWeights) {
+    for (const std::string_view path : {"models/bar.glb", "models/bar.fbx"}) {
+        SCOPED_TRACE(path);
+        const AssetsFolder assets;
+        assets.write("models/bar.glb", aylo::test::plugins::bytesOf(aylo::test::plugins::kSkinnedBarGlb));
+        assets.write("models/bar.fbx", aylo::test::plugins::bytesOf(aylo::test::plugins::kSkinnedBarFbx));
+        MeshApp fixture{assets};
+        const aylo::core::asset::AssetId id = fixture.meshes().load(std::string{path});
+        fixture.app().getWorld().spawn(aylo::plugins::transform::Transform3D{}, MeshRenderer{.mesh = id});
+
+        fixture.runFrames(4);
+
+        EXPECT_EQ(fixture.meshes().get(id)->state, MeshState::kLoaded) << fixture.meshes().get(id)->error;
+        ASSERT_EQ(fixture.state().createdStaticMeshes.size(), 1U);
+        const aylo::contract::renderer::StaticMeshDesc& created = fixture.state().createdStaticMeshes.at(0);
+        EXPECT_EQ(created.joints.size(), created.vertices.size());
+        EXPECT_EQ(created.weights.size(), created.vertices.size());
+        // No animator yet: the model is drawn in its bind pose, without joint matrices.
+        ASSERT_FALSE(fixture.state().staticMeshJoints.empty());
+        EXPECT_TRUE(fixture.state().staticMeshJoints.back().empty());
+    }
 }
 
 TEST(MeshPlugin, AFileThatCannotBeReadFailsWithItsReason) {

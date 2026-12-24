@@ -9,6 +9,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <glm/ext/matrix_float4x4.hpp>
 #include <glm/ext/vector_float2.hpp>
 #include <glm/ext/vector_uint2.hpp>
 #include <memory>
@@ -79,6 +80,7 @@ struct FakeBackendState {
     std::vector<aylo::contract::renderer::StaticMeshDraw> staticMeshDraws;      ///< Every drawStaticMesh() call.
     std::vector<std::vector<aylo::contract::renderer::MaterialId>>
         staticMeshPartMaterials;                            ///< The partMaterials of each of staticMeshDraws, copied.
+    std::vector<std::vector<glm::mat4>> staticMeshJoints;   ///< The joints of each of staticMeshDraws, copied.
     std::vector<aylo::contract::renderer::Sprite> sprites;  ///< Every draw(Sprite) call.
     std::vector<aylo::contract::renderer::Shape> shapes;    ///< Every draw(Shape) call.
     std::vector<aylo::contract::renderer::Text> texts;      ///< Every draw(Text) call.
@@ -204,6 +206,8 @@ class FakeRenderer : public aylo::contract::renderer::IRenderer {
         _state->staticMeshPartMaterials.emplace_back(draw.partMaterials.begin(), draw.partMaterials.end());
         _state->staticMeshDraws.push_back(draw);
         _state->staticMeshDraws.back().partMaterials = {};  // only valid during the call: see staticMeshPartMaterials
+        _state->staticMeshJoints.emplace_back(draw.joints.begin(), draw.joints.end());
+        _state->staticMeshDraws.back().joints = {};  // the same: see staticMeshJoints
     }
     void draw(const aylo::contract::renderer::Sprite& sprite) override {
         _state->sprites.push_back(sprite);

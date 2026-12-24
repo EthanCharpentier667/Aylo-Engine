@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <glm/ext/matrix_float4x4.hpp>
 #include <glm/ext/vector_float2.hpp>
 #include <glm/ext/vector_uint2.hpp>
 #include <memory>
@@ -568,9 +569,13 @@ class AYLO_RENDER_VULKAN_API VulkanRenderer final : public contract::renderer::I
         contract::renderer::StaticMeshDraw draw;  ///< As given, its partMaterials span cleared.
         std::uint32_t firstPart{0};               ///< Its part materials in _staticMeshPartMaterials.
         std::uint32_t partCount{0};               ///< How many.
+        std::uint32_t firstJoint{0};              ///< Its joint matrices in _staticMeshJoints.
+        std::uint32_t jointCount{0};              ///< How many; 0 for a rigid draw.
     };
     std::vector<StaticMeshRequest> _staticMeshDraws;  ///< The frame's meshes; cleared by beginFrame().
     std::vector<contract::renderer::MaterialId> _staticMeshPartMaterials;  ///< Their part materials, one after another.
+    std::vector<glm::mat4>
+        _staticMeshJoints;  ///< Their joint matrices, one draw after another; cleared by beginFrame().
     std::vector<contract::renderer::Light3D> _lights3D;  ///< From setLights3D(); cleared by beginFrame().
     contract::renderer::Environment3D _environment3D;    ///< From setLights3D(); reset by beginFrame().
     std::vector<std::byte> _packedLights;                ///< _lights3D as the shaders read them, reused.

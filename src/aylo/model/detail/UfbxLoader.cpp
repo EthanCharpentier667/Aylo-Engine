@@ -358,8 +358,8 @@ class ModelBuilder {
         vertices.resize(count);
         influences.resize(skinned ? count : 0);
         for (const Influences& made : influences) {
-            _model.boneIndices.push_back(made.bones);
-            _model.boneWeights.push_back(made.weights);
+            _model.mesh.joints.push_back(made.bones);
+            _model.mesh.weights.push_back(made.weights);
         }
 
         const auto base = static_cast<std::uint32_t>(_model.mesh.vertices.size());

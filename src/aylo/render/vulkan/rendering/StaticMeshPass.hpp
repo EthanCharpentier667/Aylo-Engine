@@ -49,6 +49,8 @@ struct GpuStaticMesh {
     std::optional<memory::Buffer> tangents;                 ///< Its tangents; none: the pass's defaults.
     std::optional<memory::Buffer> colors;                   ///< Its vertex colours; none: the pass's defaults.
     std::optional<memory::Buffer> uv2;                      ///< Its second texture coordinates; none: defaults.
+    std::optional<memory::Buffer> joints;                   ///< Its skin's joints per vertex; none: a rigid mesh.
+    std::optional<memory::Buffer> weights;                  ///< Their weights, with `joints`.
     /// Each part's set 1 (its textures), made the first time the part is drawn.
     mutable std::vector<std::unique_ptr<MeshPartTextures>> partTextures;
 };
@@ -71,6 +73,8 @@ inline constexpr std::uint32_t kShadowAtlasBinding = 3;
 inline constexpr std::uint32_t kSkySpecularBinding = 4;
 /// @brief Binding of set 3 holding the sky's irradiance.
 inline constexpr std::uint32_t kSkyDiffuseBinding = 5;
+/// @brief The binding of the storage buffer of the frame's joint matrices in kMeshDrawSet.
+inline constexpr std::uint32_t kJointsBinding = 6;
 /// @brief Most shadow maps a frame has: the atlas cut in tiles of 512 texels.
 inline constexpr std::uint32_t kMaxShadowTiles = 64;
 
@@ -96,6 +100,8 @@ class AYLO_RENDER_VULKAN_API StaticMeshPass {
         contract::renderer::ShaderInstanceValues instanceValues{};  ///< Its material's instance values.
         bool castShadows{true};                                     ///< Whether it is drawn into the shadow maps.
         bool receiveShadows{true};                                  ///< Whether shadows fall on it.
+        std::uint32_t firstJoint{0};  ///< Its joint matrices in upload()'s joints; with jointCount 0, a rigid draw.
+        std::uint32_t jointCount{0};  ///< How many; 0 when the mesh has no skin or the draw gave none.
     };
 
     /// @brief What the parts' textures are found and allocated with.
@@ -140,10 +146,11 @@ class AYLO_RENDER_VULKAN_API StaticMeshPass {
     [[nodiscard]] static GpuStaticMesh upload(const memory::Allocator& allocator,
                                               const contract::renderer::StaticMeshDesc& desc);
 
-    /// @brief Writes @p draws into frame @p frameIndex's buffer of mesh draws, grown if needed, and keeps them for
+    /// @brief Writes @p draws into frame @p frameIndex's buffer of mesh draws, and @p joints, the joint matrices of
+    /// the skinned ones (Draw::firstJoint), into its buffer of joints, both grown if needed, and keeps the draws for
     /// record(). Once per frame, after that frame's fence was waited for.
     /// @throws vk::SystemError If a bigger buffer cannot be created.
-    void upload(std::size_t frameIndex, std::span<const Draw> draws);
+    void upload(std::size_t frameIndex, std::span<const Draw> draws, std::span<const glm::mat4> joints = {});
 
     /// @brief Writes the packed lights @p bytes (packLights()) into frame @p frameIndex's buffer of lights, grown if
     /// needed. Once per frame, after that frame's fence was waited for.
@@ -189,13 +196,14 @@ class AYLO_RENDER_VULKAN_API StaticMeshPass {
         vk::raii::DescriptorSet set{nullptr};        ///< kMeshDrawSet, pointing at buffer.
         vk::raii::DescriptorSet shadowSet{nullptr};  ///< The same, the atlas replaced: for the shadow pass.
         std::optional<memory::Buffer> shadowTiles;   ///< Its ShadowTile, kMaxShadowTiles of them.
+        std::optional<memory::Buffer> joints;        ///< Its joint matrices; one identity until a frame has more.
         std::vector<Draw> draws;                     ///< The draws of its last upload().
         std::vector<MeshDrawKey> keys;               ///< Where each draw is and whether it is blended, to order them.
     };
 
-    /// @brief Default vertex data, for meshes without their own: one buffer of the tangents, then the colours, then the
-    /// second UVs of `capacity` vertices. Grown by replacing it; the old ones stay until the pass goes, as frames in
-    /// flight may still read them.
+    /// @brief Default vertex data, for meshes without their own: one buffer of the tangents, then the colours, the
+    /// second UVs, the joints (0) and the weights ((1, 0, 0, 0)) of `capacity` vertices. Grown by replacing it; the old
+    /// ones stay until the pass goes, as frames in flight may still read them.
     struct Defaults {
         std::optional<memory::Buffer> buffer;  ///< The current one.
         std::uint32_t capacity{0};             ///< Vertices it covers.
@@ -216,6 +224,9 @@ class AYLO_RENDER_VULKAN_API StaticMeshPass {
     /// @return What draws @p draw (of part @p part) into a shadow map; nullptr if it casts none.
     const pipeline::GraphicsPipeline* shadowPipelineOf(const Draw& draw,
                                                        const contract::renderer::StaticMeshPart& part);
+
+    /// @brief Writes @p joints into @p frame's buffer of joint matrices, grown if needed; nothing when it is empty.
+    void uploadJoints(Frame& frame, std::span<const glm::mat4> joints);
 
     /// @brief Points binding @p binding of both of @p frame's sets at @p buffer.
     void writeBuffer(Frame& frame, std::uint32_t binding, const memory::Buffer& buffer) const;

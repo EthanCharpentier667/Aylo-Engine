@@ -118,6 +118,21 @@ data (one buffer of tangents along X, white and zero UVs, grown for the largest 
 pass goes since frames in flight may read them), so a model pays only for what it has. Tangents come from the file, or
 MikkTSpace (`model/detail/Tangents`, private to the `model` library) for the vertices without one, and only for a model with a normal map.
 
+**Skinned meshes (ANIM-04).** The skin follows the same pattern:
+
+- `StaticMeshDesc` gains per-vertex `joints` (`u16vec4`) and `weights`, given together or not at all, in vertex
+  buffers 4 and 5. A rigid mesh binds the defaults: joint 0 with weight (1, 0, 0, 0).
+- `StaticMeshDraw::joints` gives a draw its joint matrices, each the joint's pose in the model's space times its
+  inverse bind matrix. The span is read only during the call.
+- The renderer copies the matrices of the frame's draws one after another into a storage buffer per frame in flight,
+  at set 3, binding 6. That buffer starts as one identity matrix and doubles as it grows.
+- Each draw records its range in `StaticMeshDrawData::skin`. A rigid mesh, a draw without joints, or a range past the
+  frame's is drawn as uploaded (`skinRangeOf()`).
+- `mesh.vert.glsl` skins the vertex before `vertex()`, so the built-in pipelines, the `#pragma mesh` materials and the
+  shadow pipelines all skin alike.
+- The `model` library writes a model's joints and weights into its `StaticMeshDesc`, and the mesh plugin uploads them
+  as they are. The animator (ANIM-06) gives the joint matrices.
+
 Set 1 of the static mesh layout holds a part's five textures (`MeshPartTextures`, per part and frame in flight,
 rewritten when a texture changes or goes, as a material's set 2); a game mesh shader still reads only the first, as
 `TEXTURE`. The push constants (`StaticMeshConstants`, 80 bytes) carry the factors, the maps the part has and its alpha

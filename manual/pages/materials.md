@@ -154,8 +154,8 @@ What a 3D shader reads and writes:
 
 | Name | Type | In `vertex()` | In `fragment()` |
 |---|---|---|---|
-| `VERTEX` | `vec3` | the vertex, in the model's space (the entity's transform places it after) | - |
-| `NORMAL` | `vec3` | the vertex's normal, in the model's space | the surface's normal, in the world, unit |
+| `VERTEX` | `vec3` | the vertex, in the model's space (the entity's transform places it after); on an animated model, where its bones put it | - |
+| `NORMAL` | `vec3` | the vertex's normal, in the model's space (turned with its bones on an animated model) | the surface's normal, in the world, unit |
 | `UV` | `vec2` | where the texture will be read | where the texture is read |
 | `COLOR` | `vec4` | the draw's colour times the part's base colour, straight alpha | the pixel's colour, **premultiplied** (texture times colour) |
 | `TEXTURE` | `sampler2D` | the part's base colour texture (white without one) | the same |

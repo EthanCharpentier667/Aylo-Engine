@@ -92,8 +92,8 @@ struct SkinnedBar {
     [[nodiscard]] glm::vec3 skinned(std::size_t vertex, const std::vector<glm::mat4>& joints) const {
         glm::vec4 moved{0.0F};
         for (glm::length_t slot = 0; slot < 4; ++slot) {
-            moved += model.boneWeights.at(vertex)[slot] * (joints.at(model.boneIndices.at(vertex)[slot]) *
-                                                           glm::vec4{model.mesh.vertices.at(vertex).position, 1.0F});
+            moved += model.mesh.weights.at(vertex)[slot] * (joints.at(model.mesh.joints.at(vertex)[slot]) *
+                                                            glm::vec4{model.mesh.vertices.at(vertex).position, 1.0F});
         }
         return glm::vec3{moved};
     }

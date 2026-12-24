@@ -66,6 +66,12 @@ compiled for `kMesh` only: the parts of a static mesh (`MeshRenderer::material`)
 matrix, the draw's colour, the model's bounds and the draw's instance values), indexed by the push constants
 `AyloMeshPart` (the part's base colour and the draw's index). Both stages fill `MODEL_MATRIX`, `INV_MODEL_MATRIX`,
 `NORMAL_MATRIX`, `AABB_MIN` and `AABB_MAX` from it (`ayloLoadMeshDraw()`), and read the instance values from it.
+
+A skinned mesh is skinned in the vertex template, before `vertex()`, so a 3D shader needs nothing for it. Each
+vertex has its four joints and weights at locations 6 and 7. `AyloMeshDraw::skin` gives the draw's first joint matrix
+and how many (`y` is 0 for a rigid draw). The matrices are in set 3, binding 6 (std430, `ayloJoint[]`). `VERTEX`,
+`NORMAL` and `TANGENT` start as the weighted sum of the vertex's joint matrices applied to the vertex: the vertex where
+the pose puts it, in the model's space. A vertex of no weight, or a joint past the draw's, stays as uploaded.
 The 3D camera of the frame is in `AyloFrame` (`view`, `projection`, their inverses, `cameraPosition`, whose `w` is 1 for
 a perspective and 0 for an orthographic projection; identity and the 2D view-projection in 2D frames): a mesh reads it as
 `VIEW_MATRIX`, `PROJECTION_MATRIX`, `INV_VIEW_MATRIX`, `INV_PROJECTION_MATRIX` and `CAMERA_POSITION`. The mesh
@@ -360,6 +366,7 @@ A backend feeds these resources:
 | The sky's light (meshes)             | Set 3, bindings 4 (reflection, a mip a roughness) and 5 (irradiance), equirectangular; read while `count.z` (the mips) is not 0, times `ambient.w` |
 | The shadow maps (meshes)            | Set 3, binding 2 (std430, `AyloShadowTile`s), the atlas at binding 3 |
 | A static mesh's draws               | Set 3, binding 0 (std430, `AyloMeshDraw`), indexed by the push constants `AyloMeshPart` (base colour, draw index) |
+| The joint matrices (meshes)          | Set 3, binding 6 (std430, `mat4 ayloJoint[]`), a draw's from `AyloMeshDraw::skin.x`, `skin.y` of them |
 
 Instance values only exist for a shader that declares some: the assembler then defines `AYLO_INSTANCE_VALUES`.
 A script gives an entity its own with the call `aylo.shader.setInstanceValue` (`entity`, `material`, `name`, a value):
