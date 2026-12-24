@@ -111,6 +111,12 @@ plugin("mesh", {"plugin-graphics", "plugin-shader", "plugin-transform", "model"}
     add_files("mesh/MeshForms.luau")
     add_headerfiles("mesh/**.hpp")
 
+-- Skeletons, clips and, later, the animators: both sides, no renderer (docs/animation/design.md).
+plugin("animation", {"model"})
+    add_files("animation/**.cpp")
+    add_files("animation/AnimationForms.luau")
+    add_headerfiles("animation/**.hpp")
+
 plugin("audio", {"contract-audiodevice", "plugin-transform"})
     add_files("audio/**.cpp")
     add_files("audio/AudioForms.luau")

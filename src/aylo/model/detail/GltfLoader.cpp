@@ -22,10 +22,15 @@
 #include <format>
 #include <glm/ext/matrix_float3x3.hpp>
 #include <glm/ext/matrix_float4x4.hpp>
+#include <glm/ext/quaternion_float.hpp>
+#include <glm/ext/quaternion_geometric.hpp>
 #include <glm/ext/vector_float2.hpp>
 #include <glm/ext/vector_float3.hpp>
 #include <glm/ext/vector_float4.hpp>
+#include <glm/ext/vector_uint4_sized.hpp>
 #include <glm/geometric.hpp>
+#include <glm/gtc/matrix_access.hpp>
+#include <glm/gtc/quaternion.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <glm/matrix.hpp>
 #include <memory>
@@ -37,10 +42,13 @@
 #include <utility>
 #include <vector>
 
+#include "SkeletonLayout.hpp"
 #include "Tangents.hpp"
 #include "aylo/contract/renderer/drawing/StaticMesh.hpp"
 #include "aylo/contract/renderer/drawing/Texture.hpp"
+#include "aylo/model/Clip.hpp"
 #include "aylo/model/Model.hpp"
+#include "aylo/model/Skeleton.hpp"
 #include "core/asset/exceptions/AssetExceptions.hpp"
 #include "core/vfs/FileSource.hpp"
 
@@ -108,31 +116,212 @@ std::string_view describe(cgltf_result result) {
     }
 }
 
+/// @brief The nodes of a file's scene, a parent before its children, as the skeleton's layout sees them.
+struct SceneNodes {
+    std::vector<const cgltf_node*> order;                      ///< The nodes, a parent first.
+    std::vector<SourceNode> source;                            ///< The same nodes, for layOutSkeleton().
+    std::unordered_map<const cgltf_node*, std::size_t> index;  ///< Each node's place in `order`.
+};
+
+/// @return @p matrix as a translation, a rotation and a scale (a mirroring one has a negative X scale).
+void decompose(const glm::mat4& matrix, glm::vec3& translation, glm::quat& rotation, glm::vec3& scale) {
+    translation = glm::vec3{glm::column(matrix, 3)};
+    const glm::mat3 axes{matrix};
+    const glm::vec3 x = glm::column(axes, 0);
+    const glm::vec3 y = glm::column(axes, 1);
+    const glm::vec3 z = glm::column(axes, 2);
+    scale = glm::vec3{glm::length(x), glm::length(y), glm::length(z)};
+    if (glm::determinant(axes) < 0.0F) {
+        scale.x = -scale.x;
+    }
+    const auto unit = [](const glm::vec3& axis, float length) { return length != 0.0F ? axis / length : axis; };
+    rotation = glm::normalize(glm::quat_cast(glm::mat3{unit(x, scale.x), unit(y, scale.y), unit(z, scale.z)}));
+}
+
+/// @return Whether @p node is a joint of a skin or the target of an animation of @p data.
+bool moves(const cgltf_data& data, const cgltf_node* node) {
+    for (const cgltf_skin& skin : std::span{data.skins, data.skins_count}) {
+        if (std::ranges::contains(std::span{skin.joints, skin.joints_count}, node)) {
+            return true;
+        }
+    }
+    for (const cgltf_animation& animation : std::span{data.animations, data.animations_count}) {
+        for (const cgltf_animation_channel& channel : std::span{animation.channels, animation.channels_count}) {
+            if (channel.target_node == node && channel.target_path != cgltf_animation_path_type_weights) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+/// @return The nodes of @p scene (every node without a parent when there is none), a parent before its children.
+SceneNodes collectNodes(const cgltf_data& data, const cgltf_scene* scene) {
+    SceneNodes nodes;
+    std::vector<std::pair<const cgltf_node*, std::int32_t>> pending;  // node, parent's index
+    if (scene != nullptr) {
+        for (const cgltf_node* root : std::span{scene->nodes, scene->nodes_count}) {
+            pending.emplace_back(root, kNoParent);
+        }
+    } else {
+        for (const cgltf_node& node : std::span{data.nodes, data.nodes_count}) {
+            if (node.parent == nullptr) {
+                pending.emplace_back(&node, kNoParent);
+            }
+        }
+    }
+    // Breadth first, so a parent always comes before its children; a node met twice (a broken file) is kept once.
+    for (std::size_t next = 0; next < pending.size(); ++next) {
+        const auto [node, parent] = pending.at(next);
+        if (nodes.index.contains(node)) {
+            continue;
+        }
+        std::array<cgltf_float, 16> local{};
+        std::array<cgltf_float, 16> world{};
+        cgltf_node_transform_local(node, local.data());
+        cgltf_node_transform_world(node, world.data());
+        SourceNode made{.name = node->name != nullptr ? node->name : std::format("node{}", nodes.order.size()),
+                        .parent = parent,
+                        .world = glm::make_mat4(world.data()),
+                        .moves = moves(data, node),
+                        .mesh = node->mesh != nullptr};
+        decompose(glm::make_mat4(local.data()), made.translation, made.rotation, made.scale);
+        nodes.index.emplace(node, nodes.order.size());
+        nodes.order.push_back(node);
+        nodes.source.push_back(std::move(made));
+        const auto self = static_cast<std::int32_t>(nodes.order.size() - 1);
+        for (const cgltf_node* child : std::span{node->children, node->children_count}) {
+            pending.emplace_back(child, self);
+        }
+    }
+    return nodes;
+}
+
+/// @return The skeleton of @p nodes, the joints of each skin taking the skin's inverse bind matrices, turned to apply
+/// to the vertices as Model keeps them (placed by the world matrix of the first node drawn with that skin).
+SkeletonLayout layOutGltfSkeleton(const SceneNodes& nodes, std::string_view path) {
+    SkeletonLayout layout = layOutSkeleton(nodes.source, path);
+    std::vector<bool> bound(layout.skeleton.bones.size(), false);
+    for (std::size_t user = 0; user < nodes.order.size(); ++user) {
+        const cgltf_skin* skin = nodes.order.at(user)->skin;
+        if (skin == nullptr || nodes.order.at(user)->mesh == nullptr) {
+            continue;
+        }
+        const glm::mat4 unplace = glm::inverse(nodes.source.at(user).world);
+        for (cgltf_size joint = 0; joint < skin->joints_count; ++joint) {
+            const auto found = nodes.index.find(skin->joints[joint]);  // NOLINT(*-pointer-arithmetic)
+            const std::optional<std::uint32_t> bone =
+                found == nodes.index.end() ? std::nullopt : layout.boneOf(found->second);
+            if (!bone || bound.at(*bone)) {
+                continue;
+            }
+            glm::mat4 inverseBind{1.0F};
+            if (skin->inverse_bind_matrices != nullptr && joint < skin->inverse_bind_matrices->count) {
+                cgltf_accessor_read_float(skin->inverse_bind_matrices, joint, glm::value_ptr(inverseBind), 16);
+            }
+            layout.skeleton.bones.at(*bone).inverseBind = inverseBind * unplace;
+            bound.at(*bone) = true;
+        }
+    }
+    return layout;
+}
+
+/// @return How @p sampler goes from a key to the next.
+Interpolation interpolationOf(const cgltf_animation_sampler& sampler) {
+    if (sampler.interpolation == cgltf_interpolation_type_step) {
+        return Interpolation::kStep;
+    }
+    if (sampler.interpolation == cgltf_interpolation_type_cubic_spline) {
+        return Interpolation::kCubicSpline;
+    }
+    return Interpolation::kLinear;
+}
+
+/// @return What @p path animates, and the number of floats of each of its values; nothing for morph weights.
+std::optional<std::pair<TrackTarget, std::size_t>> targetOf(cgltf_animation_path_type path) {
+    switch (path) {
+        case cgltf_animation_path_type_translation:
+            return std::pair{TrackTarget::kTranslation, std::size_t{3}};
+        case cgltf_animation_path_type_rotation:
+            return std::pair{TrackTarget::kRotation, std::size_t{4}};
+        case cgltf_animation_path_type_scale:
+            return std::pair{TrackTarget::kScale, std::size_t{3}};
+        default:
+            return std::nullopt;
+    }
+}
+
+/// @return The track of @p channel, moving @p bone; nothing when the channel cannot be one (morph weights, missing or
+/// short data, keys going back in time).
+std::optional<Track> readTrack(const cgltf_animation_channel& channel, std::uint32_t bone) {
+    const cgltf_animation_sampler* sampler = channel.sampler;
+    const auto target = targetOf(channel.target_path);
+    if (!target || sampler == nullptr || sampler->input == nullptr || sampler->output == nullptr) {
+        return std::nullopt;
+    }
+    Track track{.bone = bone, .target = target->first, .interpolation = interpolationOf(*sampler)};
+    const cgltf_size keys = sampler->input->count;
+    const cgltf_size perKey = track.interpolation == Interpolation::kCubicSpline ? 3 : 1;
+    if (keys == 0 || sampler->output->count < keys * perKey) {
+        return std::nullopt;
+    }
+    track.times.resize(keys);
+    for (cgltf_size key = 0; key < keys; ++key) {
+        cgltf_accessor_read_float(sampler->input, key, &track.times.at(key), 1);
+    }
+    if (!std::ranges::is_sorted(track.times)) {
+        return std::nullopt;
+    }
+    track.values.resize(keys * perKey, glm::vec4{0.0F});
+    for (cgltf_size value = 0; value < keys * perKey; ++value) {
+        cgltf_accessor_read_float(sampler->output, value, glm::value_ptr(track.values.at(value)), target->second);
+    }
+    return track;
+}
+
+/// @return The clips of @p data, their tracks naming the bones of @p layout.
+std::vector<Clip> readClips(const cgltf_data& data, const SceneNodes& nodes, const SkeletonLayout& layout) {
+    std::vector<Clip> clips;
+    for (const cgltf_animation& animation : std::span{data.animations, data.animations_count}) {
+        Clip clip{.name = animation.name != nullptr ? animation.name : std::format("animation{}", clips.size())};
+        for (const cgltf_animation_channel& channel : std::span{animation.channels, animation.channels_count}) {
+            const auto found = nodes.index.find(channel.target_node);
+            const std::optional<std::uint32_t> bone =
+                found == nodes.index.end() ? std::nullopt : layout.boneOf(found->second);
+            std::optional<Track> track = bone ? readTrack(channel, *bone) : std::nullopt;
+            if (track) {
+                clip.duration = std::max(clip.duration, track->times.back());
+                clip.tracks.push_back(std::move(*track));
+            }
+        }
+        clips.push_back(std::move(clip));
+    }
+    return clips;
+}
+
 /// @brief Builds a Model from a parsed file.
 class ModelBuilder {
   public:
-    ModelBuilder(std::string_view path, const cgltf_options& options) : _path{path}, _options{&options} {}
+    ModelBuilder(std::string_view path, const cgltf_options& options, const SceneNodes& nodes)
+        : _path{path}, _options{&options}, _nodes{&nodes}, _layout{layOutGltfSkeleton(nodes, path)} {}
 
-    /// @brief Adds every triangle primitive of @p mesh, placed by @p world.
-    void addMesh(const cgltf_mesh& mesh, const glm::mat4& world) {
+    /// @brief Adds every triangle primitive of @p mesh, placed by @p world, its vertices following @p node's bones.
+    void addMesh(const cgltf_mesh& mesh, const glm::mat4& world, const cgltf_node* node) {
         const glm::mat3 normals = glm::transpose(glm::inverse(glm::mat3{world}));
         for (const cgltf_primitive& primitive : std::span{mesh.primitives, mesh.primitives_count}) {
             if (primitive.type == cgltf_primitive_type_triangles) {
-                addPrimitive(primitive, world, normals);
+                addPrimitive(primitive, world, normals, node);
             }
         }
     }
 
-    /// @brief Adds @p node's mesh and its children's, from the root down.
-    // NOLINTNEXTLINE(misc-no-recursion): the depth is the depth of the file's node tree.
-    void addNode(const cgltf_node& node) {
-        if (node.mesh != nullptr) {
-            std::array<cgltf_float, 16> matrix{};
-            cgltf_node_transform_world(&node, matrix.data());
-            addMesh(*node.mesh, glm::make_mat4(matrix.data()));
-        }
-        for (const cgltf_node* child : std::span{node.children, node.children_count}) {
-            addNode(*child);
+    /// @brief Adds the mesh of every node of the scene, placed by its rest world matrix.
+    void addNodes() {
+        for (std::size_t index = 0; index < _nodes->order.size(); ++index) {
+            const cgltf_node* node = _nodes->order.at(index);
+            if (node->mesh != nullptr) {
+                addMesh(*node->mesh, _nodes->source.at(index).world, node);
+            }
         }
     }
 
@@ -148,6 +337,12 @@ class ModelBuilder {
         }
         if (!_anyUv2) {
             _model.mesh.uv2.clear();
+        }
+        if (!_layout.skeleton.bones.empty()) {
+            _model.skeleton = std::move(_layout.skeleton);
+        } else {
+            _model.boneIndices.clear();
+            _model.boneWeights.clear();
         }
         // Tangents are only for normal maps: a model with neither keeps none, and does not pay for them.
         const bool normalMaps = std::ranges::any_of(_model.mesh.parts,
@@ -174,6 +369,8 @@ class ModelBuilder {
         const cgltf_accessor* tangents = nullptr;   ///< TANGENT.
         const cgltf_accessor* colors = nullptr;     ///< COLOR_0.
         const cgltf_accessor* uv2 = nullptr;        ///< TEXCOORD_1.
+        const cgltf_accessor* joints = nullptr;     ///< JOINTS_0.
+        const cgltf_accessor* weights = nullptr;    ///< WEIGHTS_0.
     };
 
     /// @return The attributes of @p primitive the model uses.
@@ -192,13 +389,59 @@ class ModelBuilder {
                 found.tangents = attribute.data;
             } else if (attribute.type == cgltf_attribute_type_color && attribute.index == 0) {
                 found.colors = attribute.data;
+            } else if (attribute.type == cgltf_attribute_type_joints && attribute.index == 0) {
+                found.joints = attribute.data;
+            } else if (attribute.type == cgltf_attribute_type_weights && attribute.index == 0) {
+                found.weights = attribute.data;
             }
         }
         return found;
     }
 
+    /// @brief Appends the bones of vertex @p index of @p attributes: its skin's joints, or else @p node's bone, or
+    /// else the static bone. Nothing for a model without a skeleton.
+    void addInfluences(const Attributes& attributes, cgltf_size index, const cgltf_node* node) {
+        if (_layout.skeleton.bones.empty()) {
+            return;
+        }
+        std::optional<Influences> influences;
+        const cgltf_skin* skin = node != nullptr ? node->skin : nullptr;
+        if (skin != nullptr && attributes.joints != nullptr && attributes.weights != nullptr &&
+            index < attributes.joints->count && index < attributes.weights->count) {
+            std::array<cgltf_uint, 4> joints{};
+            std::array<cgltf_float, 4> weights{};
+            cgltf_accessor_read_uint(attributes.joints, index, joints.data(), 4);
+            cgltf_accessor_read_float(attributes.weights, index, weights.data(), 4);
+            std::vector<std::pair<std::uint32_t, float>> found;
+            for (std::size_t slot = 0; slot < joints.size(); ++slot) {
+                if (joints.at(slot) < skin->joints_count) {
+                    // NOLINTNEXTLINE(*-pointer-arithmetic): an index checked against the count
+                    if (const auto bone = boneOfNode(skin->joints[joints.at(slot)])) {
+                        found.emplace_back(*bone, weights.at(slot));
+                    }
+                }
+            }
+            influences = strongestInfluences(std::move(found));
+        }
+        if (!influences) {
+            const std::optional<std::uint32_t> own = node != nullptr ? boneOfNode(node) : std::nullopt;
+            const std::uint32_t bone = own ? *own : _layout.staticBoneOf();
+            influences = Influences{.bones = glm::u16vec4{static_cast<std::uint16_t>(bone), 0, 0, 0},
+                                    .weights = glm::vec4{1.0F, 0.0F, 0.0F, 0.0F}};
+        }
+        _model.boneIndices.push_back(influences->bones);
+        _model.boneWeights.push_back(influences->weights);
+    }
+
+    /// @return The bone of @p node, if it is in the skeleton.
+    [[nodiscard]] std::optional<std::uint32_t> boneOfNode(const cgltf_node* node) const {
+        const auto found = _nodes->index.find(node);
+        return found == _nodes->index.end() ? std::nullopt : _layout.boneOf(found->second);
+    }
+
     /// @brief Appends the vertices of @p attributes, placed by @p world (their normals by @p normals).
-    void addVertices(const Attributes& attributes, const glm::mat4& world, const glm::mat3& normals) {
+    void addVertices(const Attributes& attributes, const glm::mat4& world, const glm::mat3& normals,
+                     const cgltf_node* node) {
         for (cgltf_size index = 0; index < attributes.positions->count; ++index) {
             contract::renderer::StaticMeshVertex vertex;
             glm::vec3 position{0.0F};
@@ -215,6 +458,7 @@ class ModelBuilder {
             }
             _model.mesh.vertices.push_back(vertex);
             addVertexData(attributes, index, world);
+            addInfluences(attributes, index, node);
         }
     }
 
@@ -322,13 +566,14 @@ class ModelBuilder {
     }
 
     /// @brief Adds a triangle primitive: its vertices, its indices (a count not a multiple of 3 cut), and its part.
-    void addPrimitive(const cgltf_primitive& primitive, const glm::mat4& world, const glm::mat3& normals) {
+    void addPrimitive(const cgltf_primitive& primitive, const glm::mat4& world, const glm::mat3& normals,
+                      const cgltf_node* node) {
         const Attributes attributes = attributesOf(primitive);
         if (attributes.positions == nullptr || attributes.positions->count == 0) {
             return;
         }
         const auto base = static_cast<std::uint32_t>(_model.mesh.vertices.size());
-        addVertices(attributes, world, normals);
+        addVertices(attributes, world, normals, node);
         const auto offset = static_cast<std::uint32_t>(_model.mesh.indices.size());
         addIndices(primitive, base, attributes.positions->count);
         const auto count = static_cast<std::uint32_t>(_model.mesh.indices.size()) - offset;
@@ -399,55 +644,90 @@ class ModelBuilder {
     bool _anyColor{false};                                        ///< Whether some vertex has a colour.
     bool _anyUv2{false};                                          ///< Whether some vertex has a second UV.
     std::unordered_map<const cgltf_image*, std::size_t> _images;  ///< Images already added, by their index.
+    const SceneNodes* _nodes;                                     ///< The scene's nodes, a parent first.
+    SkeletonLayout _layout;                                       ///< The skeleton, and the bone of each node.
 };
 
 }  // namespace
 
-Model loadGltf(std::string_view path, const core::vfs::FileSource& source) {
-    // The bytes stay alive while cgltf reads them: a .glb's binary chunk points into them.
-    std::string bytes;
-    try {
-        bytes = source.read(path);
-    } catch (const core::asset::exceptions::AssetLoadException& error) {
-        throw core::asset::exceptions::AssetLoadException{std::format("Mesh '{}': {}", path, error.what())};
-    }
-    ReadContext context{.source = &source};
-    cgltf_options options{};
-    options.file.read = &readFile;
-    options.file.release = &releaseFile;
-    options.file.user_data = &context;
+namespace {
 
-    cgltf_data* parsed = nullptr;
-    if (const cgltf_result result = cgltf_parse(&options, bytes.data(), bytes.size(), &parsed);
-        result != cgltf_result_success) {
-        throw core::asset::exceptions::AssetLoadException{std::format("Mesh '{}': {}", path, describe(result))};
-    }
-    const std::unique_ptr<cgltf_data, GltfDeleter> data{parsed};
-    const std::string pathText{path};
-    if (const cgltf_result result = cgltf_load_buffers(&options, data.get(), pathText.c_str());
-        result != cgltf_result_success) {
-        throw core::asset::exceptions::AssetLoadException{std::format(
-            "Mesh '{}': {}{}", path, describe(result), context.error.empty() ? "" : " (" + context.error + ")")};
-    }
-    if (const cgltf_result result = cgltf_validate(data.get()); result != cgltf_result_success) {
-        throw core::asset::exceptions::AssetLoadException{std::format("Mesh '{}': {}", path, describe(result))};
-    }
+/// @brief A parsed file, its buffers loaded and the file checked, with what cgltf points into.
+struct ParsedGltf {
+    std::string bytes;                              ///< The file: a .glb's binary chunk points into it.
+    ReadContext context;                            ///< What the file callbacks read through.
+    cgltf_options options{};                        ///< The options it was read with, to decode data URIs.
+    std::unique_ptr<cgltf_data, GltfDeleter> data;  ///< The parsed file.
 
-    ModelBuilder builder{path, options};
-    const cgltf_scene* scene = data->scene;
-    if (scene == nullptr && data->scenes_count > 0) {
-        scene = data->scenes;
-    }
-    if (scene != nullptr) {
-        for (const cgltf_node* node : std::span{scene->nodes, scene->nodes_count}) {
-            builder.addNode(*node);
+    /// @return The scene to read: the default one, or the first.
+    [[nodiscard]] const cgltf_scene* scene() const {
+        if (data->scene != nullptr) {
+            return data->scene;
         }
+        return data->scenes_count > 0 ? data->scenes : nullptr;
+    }
+};
+
+/// @return The file at @p path, parsed, its buffers loaded and checked.
+/// @throws core::asset::exceptions::AssetLoadException If it cannot be, naming what was asked for (@p kind: "Mesh",
+/// "Animations"), the file and why.
+std::unique_ptr<ParsedGltf> parseGltf(std::string_view path, const core::vfs::FileSource& source,
+                                      std::string_view kind) {
+    auto parsed = std::make_unique<ParsedGltf>();
+    try {
+        parsed->bytes = source.read(path);
+    } catch (const core::asset::exceptions::AssetLoadException& error) {
+        throw core::asset::exceptions::AssetLoadException{std::format("{} '{}': {}", kind, path, error.what())};
+    }
+    parsed->context.source = &source;
+    parsed->options.file.read = &readFile;
+    parsed->options.file.release = &releaseFile;
+    parsed->options.file.user_data = &parsed->context;
+
+    cgltf_data* data = nullptr;
+    if (const cgltf_result result = cgltf_parse(&parsed->options, parsed->bytes.data(), parsed->bytes.size(), &data);
+        result != cgltf_result_success) {
+        throw core::asset::exceptions::AssetLoadException{std::format("{} '{}': {}", kind, path, describe(result))};
+    }
+    parsed->data.reset(data);
+    const std::string pathText{path};
+    if (const cgltf_result result = cgltf_load_buffers(&parsed->options, parsed->data.get(), pathText.c_str());
+        result != cgltf_result_success) {
+        const std::string& error = parsed->context.error;
+        throw core::asset::exceptions::AssetLoadException{
+            std::format("{} '{}': {}{}", kind, path, describe(result), error.empty() ? "" : " (" + error + ")")};
+    }
+    if (const cgltf_result result = cgltf_validate(parsed->data.get()); result != cgltf_result_success) {
+        throw core::asset::exceptions::AssetLoadException{std::format("{} '{}': {}", kind, path, describe(result))};
+    }
+    return parsed;
+}
+
+}  // namespace
+
+Model loadGltf(std::string_view path, const core::vfs::FileSource& source) {
+    const std::unique_ptr<ParsedGltf> parsed = parseGltf(path, source, "Mesh");
+    const cgltf_scene* scene = parsed->scene();
+    const SceneNodes nodes = collectNodes(*parsed->data, scene);
+    ModelBuilder builder{path, parsed->options, nodes};
+    if (scene != nullptr) {
+        builder.addNodes();
     } else {
-        for (const cgltf_mesh& mesh : std::span{data->meshes, data->meshes_count}) {
-            builder.addMesh(mesh, glm::mat4{1.0F});
+        for (const cgltf_mesh& mesh : std::span{parsed->data->meshes, parsed->data->meshes_count}) {
+            builder.addMesh(mesh, glm::mat4{1.0F}, nullptr);
         }
     }
     return builder.take();
+}
+
+Animations loadGltfAnimations(std::string_view path, const core::vfs::FileSource& source) {
+    const std::unique_ptr<ParsedGltf> parsed = parseGltf(path, source, "Animations");
+    const SceneNodes nodes = collectNodes(*parsed->data, parsed->scene());
+    SkeletonLayout layout = layOutGltfSkeleton(nodes, path);
+    Animations animations;
+    animations.clips = readClips(*parsed->data, nodes, layout);
+    animations.skeleton = std::move(layout.skeleton);
+    return animations;
 }
 
 }  // namespace aylo::model::detail

@@ -55,6 +55,7 @@ nav:
       - Standard screen effects: screen-effects.md
   - Gameplay and multiplayer:
       - Physics: physics.md
+      - Animation: animation.md
       - Audio: audio.md
       - Networking: networking.md
   - Data and web:

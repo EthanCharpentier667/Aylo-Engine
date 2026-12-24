@@ -14,8 +14,11 @@ target("engine-tests")
     add_deps("backend-libraries", "aylo-runtime", {inherit = false})
     set_default(false)
     set_group("tests")
-    add_deps("engine-test-plugin", "plugin-libraries", "engine", "replication", "plugin-capsule", "plugin-graphics", "plugin-audio", "plugin-http", "plugin-json", "plugin-input", "plugin-mesh", "plugin-particle", "plugin-persistence", "plugin-physics", "plugin-physics-debug", "plugin-shader", "plugin-shape", "plugin-sprite", "plugin-text", "plugin-tilemap", "plugin-transform", "plugin-ui")
+    add_deps("engine-test-plugin", "plugin-libraries", "engine", "replication", "plugin-capsule", "plugin-graphics", "plugin-animation", "plugin-audio", "plugin-http", "plugin-json", "plugin-input", "plugin-mesh", "plugin-particle", "plugin-persistence", "plugin-physics", "plugin-physics-debug", "plugin-shader", "plugin-shape", "plugin-sprite", "plugin-text", "plugin-tilemap", "plugin-transform", "plugin-ui")
     add_files("*.cpp", "../main.cpp")
+    -- The skinned test models of the plugins' tests (SkinnedModels.hpp), embedded as byte arrays.
+    add_rules("utils.bin2c", {extensions = {".glb", ".fbx"}})
+    add_files("../plugins/data/*.glb", "../plugins/data/*.fbx")
     -- FakeBackend.hpp (header-only): the fake platform and renderer, for a client App that runs frames.
     add_includedirs("../plugins")
     -- ScriptProbe.hpp (header-only): the `probe` global that tests read what a script recorded through.

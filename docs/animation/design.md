@@ -92,7 +92,7 @@ layer upper mask=spine_01 mode=override
 
 | Where | What |
 |---|---|
-| `src/aylo/plugins/model/` (new, `plugin-model`, no ECS system, both sides) | The model readers moved from `aylo.Mesh` (A4): geometry, materials, and now skins and clips. Owns cgltf, ufbx, mikktspace. |
+| `src/aylo/model/` (new, the `model` library, no ECS, both sides) | The model readers moved from `aylo.Mesh` (A4): geometry, materials, and now skeletons, skins and clips (`Skeleton.hpp`, `Clip.hpp`, `loadAnimations`). Owns cgltf, ufbx, mikktspace. |
 | `src/aylo/plugins/animation/` (new, `aylo.Animation`, both sides) | Skeleton and clip assets, the pose (sampling, blending, local to model space), `aylo.Animator`, the `.animgraph` reader and state machine, layers and masks, events, root motion, exposed bones, IK, the engine calls `engine.animation.*` and the setup form `engine.assets.animgraph`. No renderer. |
 | `src/aylo/plugins/mesh/` | Skinned models: the joint matrices of an animated entity's pose go with its draw. |
 | `src/aylo/contract/renderer/` | `StaticMeshVertex` gains joints and weights (or a skinned vertex stream), the draw gains its joint matrices. |

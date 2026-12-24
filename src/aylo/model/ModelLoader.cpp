@@ -15,7 +15,8 @@
 #include <string>
 #include <string_view>
 
-#include "Model.hpp"
+#include "aylo/model/Clip.hpp"
+#include "aylo/model/Model.hpp"
 #include "aylo/model/detail/GltfLoader.hpp"
 #include "aylo/model/detail/UfbxLoader.hpp"
 #include "core/asset/exceptions/AssetExceptions.hpp"
@@ -56,6 +57,19 @@ Model loadModel(std::string_view path, const core::vfs::FileSource& source) {
     }
     throw core::asset::exceptions::AssetLoadException{
         std::format("Mesh '{}': its format is not read; a model is a .gltf, .glb, .fbx or .obj file", path)};
+}
+
+Animations loadAnimations(std::string_view path, const core::vfs::FileSource& source) {
+    switch (formatOf(path)) {
+        case Format::kGltf:
+            return detail::loadGltfAnimations(path, source);
+        case Format::kUfbx:
+            return detail::loadUfbxAnimations(path, source);
+        case Format::kUnknown:
+            break;
+    }
+    throw core::asset::exceptions::AssetLoadException{
+        std::format("Animations '{}': its format is not read; animations are in a .gltf, .glb or .fbx file", path)};
 }
 
 }  // namespace aylo::model
