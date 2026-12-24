@@ -83,4 +83,7 @@ AYLO_EDITOR_API bool toneButton(const std::string& label, Tone tone);
 /// @brief A pill with @p text in @p tone, as tall as a button so it sits in a toolbar.
 AYLO_EDITOR_API void chip(const std::string& text, Tone tone);
 
+/// @return The color of @p tone with @p alpha, packed as Dear ImGui draws it (for an ImDrawList).
+[[nodiscard]] AYLO_EDITOR_API std::uint32_t toneColor(Tone tone, float alpha = 1.0F);
+
 }  // namespace aylo::editor::gui
