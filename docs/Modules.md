@@ -185,7 +185,9 @@ architecture rules, and this file keeps the detail, which changes with every fea
       only write the component. The animation graph: `AnimGraph.hpp` (the `.animgraph` reader, `docs/animation/format.md`),
       `AnimGraphAssets` (resource, `aylo.animation.loadGraph`, `engine.assets.animgraph`, PreUpdate system
       `aylo.Animation.ReadGraphs`), `AnimGraphReloadable` (hot reload), `StateMachine.hpp` (`stepGraph()`, run by
-      `animate()`) and `BlendSpace.hpp` (the weights of blend trees and triangulated blend spaces); the forms `engine.animation.set`, `trigger` and `get` write the animator's parameters. Design and plan
+      `animate()`) `BlendSpace.hpp` (the weights of blend trees and triangulated blend spaces) and `Bone.hpp` (the `Bone` component of
+      the exposed bones' entities, spawned and placed by the PostUpdate system `aylo.Animation.ExposeBones`, found by
+      `aylo.animation.bone`); the forms `engine.animation.set`, `trigger` and `get` write the animator's parameters. Design and plan
       in `docs/animation/design.md`.
     - `plugins/audio/` (`aylo::plugins::audio`) — `AudioPlugin`: `AudioRegistry` (starts the device the settings name,
       `"null"` always registered, as `NullAudioDevice`), `AudioConfig`, `AudioVolumes`, the `AudioAssets` resource (sounds by `AssetId`, opened

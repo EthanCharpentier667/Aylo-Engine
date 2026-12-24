@@ -9,6 +9,7 @@
 
 #include <glm/ext/matrix_float4x4.hpp>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -19,6 +20,7 @@
 #include "aylo/ecs/event/EventTraits.hpp"
 #include "core/asset/AssetId.hpp"
 #include "plugins/AssetIdReflection.hpp"  // IWYU pragma: keep
+#include "plugins/animation/Bone.hpp"
 #include "plugins/animation/Export.hpp"
 #include "plugins/animation/Pose.hpp"
 
@@ -64,10 +66,13 @@ struct Animator {
     std::vector<core::asset::AssetId> parameterNames;  ///< The parameters scripts set, the ids of their names.
     std::vector<float> parameterValues;  ///< Their values, in the same order; a bool or trigger is 0 or 1.
     core::asset::AssetId fromState;      ///< The graph's state faded out: a blend state is faded out as a blend.
+    /// The bones that get an entity of their own (aylo.Bone), boneId() of their names: what a game attaches to or
+    /// turns.
+    std::vector<core::asset::AssetId> exposedBones;
 };
 AYLO_ECS_COMPONENT(Animator, "aylo.Animator", skeleton, animations, clip, time, speed, loop, playing, fromAnimations,
                    fromClip, fromTime, fade, fadeDuration, graph, state, direct, parameterNames, parameterValues,
-                   fromState);
+                   fromState, exposedBones);
 
 /// @brief A clip bound to the skeleton of an animator, kept between frames.
 struct BoundAnimatorClip {
@@ -75,6 +80,13 @@ struct BoundAnimatorClip {
     core::asset::AssetId clip;                      ///< clipId() of its name.
     std::shared_ptr<const model::Animations> file;  ///< Keeps the clip alive.
     BoundClip bound;                                ///< Its tracks, bound to the skeleton.
+};
+
+/// @brief A bone of an Animator's `exposedBones` and its entity.
+struct ExposedBone {
+    core::asset::AssetId name;  ///< boneId() of its name.
+    ecs::Entity entity;         ///< Its entity, child of the animated one.
+    bool alive = false;         ///< Whether the entity was seen alive yet (its spawn is applied after the system).
 };
 
 /// @brief The pose of an Animator, computed by the AnimationPlugin on both sides ("aylo.AnimatorPose"): added to the
@@ -90,8 +102,11 @@ struct AnimatorPose {
     /// the ones already bound, and the pose still copies and moves without throwing, as a component must. A copy of
     /// the pose shares them: a bound clip never changes.
     std::vector<std::shared_ptr<const BoundAnimatorClip>> clips;
-    Pose from;    ///< Scratch: the pose of the clip faded out.
-    Pose motion;  ///< Scratch: the pose of one clip of a blend.
+    Pose from;                                  ///< Scratch: the pose of the clip faded out.
+    Pose motion;                                ///< Scratch: the pose of one clip of a blend.
+    std::vector<core::asset::AssetId> boneIds;  ///< boneId() of each bone's name, in the skeleton's order.
+    std::vector<ExposedBone> exposed;           ///< The bones of `exposedBones` that have their entity.
+    std::vector<core::asset::AssetId> missing;  ///< The names of `exposedBones` the skeleton lacks, reported once.
 };
 AYLO_ECS_COMPONENT(AnimatorPose, "aylo.AnimatorPose");
 // Checked here too: libc++ and libstdc++ differ on which containers move without throwing.
@@ -121,7 +136,10 @@ struct AnimateResult {
 /// crossfade blends from the clip faded out to the current one over
 /// `fadeDuration` seconds of the frame's time, then forgets the clip faded out.
 /// With @p graph, and unless the animator is `direct`, the graph's state machine picks the clip first (stepGraph()).
+/// @p overrides turn bones toward the rotations scripts gave them (aylo.Bone), after the clips and before the model
+/// space and the joints are computed; a bone the skeleton lacks is skipped.
 AYLO_PLUGIN_ANIMATION_API AnimateResult animate(Animator& animator, AnimatorPose& pose, AnimationAssets& assets,
-                                                float delta, const AnimGraph* graph = nullptr);
+                                                float delta, const AnimGraph* graph = nullptr,
+                                                std::span<const BoneOverride> overrides = {});
 
 }  // namespace aylo::plugins::animation

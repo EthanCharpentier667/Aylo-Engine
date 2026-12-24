@@ -14,10 +14,14 @@
 
 #include "aylo/ecs/app/App.hpp"
 #include "aylo/ecs/app/PluginRegistry.hpp"
+#include "aylo/ecs/query/Query.hpp"
 #include "aylo/ecs/system/ResourceParam.hpp"
 #include "aylo/model/Clip.hpp"
+#include "core/asset/AssetId.hpp"
 #include "plugins/animation/AnimGraphAssets.hpp"
 #include "plugins/animation/AnimationAssets.hpp"
+#include "plugins/animation/Animator.hpp"
+#include "plugins/animation/Bone.hpp"
 
 namespace aylo::plugins::animation {
 namespace {
@@ -27,6 +31,22 @@ AnimationsResult loadAnimations(ecs::ResMut<AnimationAssets> assets, const LoadA
 
 GraphResult loadGraph(ecs::ResMut<AnimGraphAssets> graphs, const LoadGraphArguments& arguments) {
     return GraphResult{.graph = graphs->load(std::filesystem::path{arguments.path.view()})};
+}
+
+BoneResult findBone(ecs::Query<const AnimatorPose> poses, ecs::Query<const Bone> bones,
+                    const BoneArguments& arguments) {
+    const auto pose = poses.get(arguments.entity);
+    if (!pose) {
+        return {};
+    }
+    const core::asset::AssetId name = boneId(arguments.name.view());
+    const auto& [entity, animatorPose] = *pose;
+    for (const ExposedBone& exposed : animatorPose.exposed) {
+        if (exposed.name == name && bones.contains(exposed.entity)) {
+            return BoneResult{.bone = exposed.entity, .found = true};
+        }
+    }
+    return {};
 }
 
 ClipsResult listClips(ecs::ResMut<AnimationAssets> assets, const ClipsArguments& arguments) {
@@ -58,6 +78,7 @@ void addAnimationCalls(ecs::App& app) {
     app.addCall(std::string{kLoadAnimationsCall}, &loadAnimations);
     app.addCall(std::string{kClipsCall}, &listClips);
     app.addCall(std::string{kLoadGraphCall}, &loadGraph);
+    app.addCall(std::string{kBoneCall}, &findBone);
     addAnimationForms(app.getPluginRegistry());
 }
 

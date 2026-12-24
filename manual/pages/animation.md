@@ -10,6 +10,8 @@ in `project.luau`:
 engine.settings.plugins = { "aylo.Mesh", "aylo.Animation" }
 ```
 
+It requires `aylo.Transform`, which comes with it.
+
 !!! note "What is there today"
     You can play a clip on a model, crossfade to another, slow it down, stop it, hear when it ends, and let a state
     machine of an `.animgraph` file pick and blend the clips from values your scripts set. Layers and the bones a
@@ -283,6 +285,92 @@ is reported, and the animators keep the last graph that worked.
 
 The whole format (every section, key and default) is in the [Reference](#the-animgraph-file).
 
+## Attach things to bones
+
+A sword in a hand, a hat on a head, a light on a shoulder: list the bones you need in the animator's `exposedBones`,
+and each gets an entity of its own, a child of the model, that follows its bone every frame. Attach your entities to
+that bone entity as to any parent.
+
+```luau
+-- scripts/main.luau (both sides)
+local heroModel = engine.assets.animations("characters/hero.glb")
+local swordMesh = engine.assets.mesh("props/sword.glb")
+
+engine.ecs.system("game.SpawnHero", {
+	phase = "Startup",
+	side = "client",
+	run = function(ctx)
+		local hero = ctx.commands:spawn({
+			["aylo.Transform3D"] = {},
+			["aylo.MeshRenderer"] = { mesh = engine.assets.mesh("characters/hero.glb") },
+			["aylo.Animator"] = { skeleton = heroModel, exposedBones = { engine.assetId("hand_r") } },
+			["game.Hero"] = {},
+		})
+		ctx.commands:spawn({
+			["aylo.Transform3D"] = { position = vector.create(0, 0.1, 0) }, -- in the hand's axes
+			["aylo.MeshRenderer"] = { mesh = swordMesh },
+			["game.Sword"] = { owner = hero },
+		})
+	end,
+})
+
+-- The bone's entity exists from the frame after the model is read: attach the sword once it does.
+engine.ecs.system("game.HoldSword", {
+	phase = "Update",
+	side = "client",
+	calls = { "aylo.animation.bone" },
+	query = { read = { "game.Sword" }, without = { "aylo.Parent" } },
+	run = function(ctx)
+		for sword, held in ctx.query do
+			local hand = engine.animation.bone(ctx, held.owner, "hand_r")
+			if hand then
+				ctx.commands:setParent(sword, hand)
+			end
+		end
+	end,
+})
+```
+
+`engine.animation.bone(ctx, entity, name)` gives the entity of the exposed bone `name` of `entity`'s animator, or
+`nil` while it has none yet. To move the sword to the other hand, expose both bones and call `setParent` with the
+other one: the sword keeps its own `aylo.Transform3D`, now in the other hand's axes.
+
+Each bone entity has:
+
+- an `aylo.Transform3D` the plugin writes every frame: the bone's pose in the model's axes, so its
+  `aylo.GlobalTransform3D` is the bone in the world, ready to read (where the tip of a blade is when it hits);
+- an `aylo.Name`, the bone's name, which the editor's hierarchy shows under the model while the game plays;
+- an `aylo.Bone` (below).
+
+Write the bone's names as the model file names them: Mixamo's are `mixamorig:RightHand`, Blender's what you called
+them. Taking a bone out of `exposedBones` despawns its entity, **with what you attached to it**.
+
+### Turn a bone from a script
+
+To make a head look at something, or aim an arm, give the bone a rotation after the animation: write its
+`aylo.Bone`'s `rotation` (where the bone points, in the model's axes) and `weight` (`0`: the animation alone, `1`:
+your rotation alone, in between a mix). The model is drawn with it, and the bones below follow.
+
+```luau
+engine.ecs.system("game.LookAhead", {
+	phase = "Update",
+	side = "client",
+	query = { write = { "aylo.Bone" } },
+	run = function(ctx)
+		for _, bone in ctx.query do
+			if bone.name == engine.assetId("head") then
+				bone.rotation = engine.math.quat.fromEuler(0, math.rad(30), 0) -- turned 30 degrees to the left
+				bone.weight = 1
+			end
+		end
+	end,
+})
+```
+
+The rotation is in the model's axes, not the world's: for a target in the world, turn its direction by the inverse of
+the model's rotation first. The rest of the bone's axes depend on the rig (which way a head bone looks at rest); try
+a rotation on your model and keep the one that fits.
+
 ## List the clips of a model
 
 ```luau
@@ -349,6 +437,7 @@ bones) fits in both.
 | `direct` | boolean | `false` | `true`: `play`, `crossfade` or `stop` drive the animator and the graph waits until `resume` |
 | `parameterNames`, `parameterValues` | list of assets, list of numbers | empty | The graph's parameters a script set, as `engine.assetId(name)` and its value |
 | `fromState` | asset | none | The graph's state being faded out, during a crossfade: a blend state fades out as a blend |
+| `exposedBones` | list of assets | empty | The bones that get an entity, as `engine.assetId("hand_r")`; in a capsule, `exposedBones = ["hand_r"]`. See [Attach things to bones](#attach-things-to-bones) |
 
 Both sides. You rarely write the `from`, `fade`, `state`, `direct` and `parameter` fields: `engine.animation.crossfade`,
 `set`, `trigger` and the graph do.
@@ -368,6 +457,18 @@ Both sides. You rarely write the `from`, `fade`, `state`, `direct` and `paramete
 `animator` is an `aylo.Animator` from a query that writes it, or the table you give to `spawn`. These functions only
 write its fields: they need no `calls`.
 
+### aylo.Bone
+
+On the entity of each exposed bone, child of the animated entity. Both sides, made by each side: it is not sent over
+the network.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `animator` | entity | | The animated entity, the bone entity's parent |
+| `name` | asset | | The bone's name, as `engine.assetId("hand_r")` |
+| `rotation` | quaternion `{ x, y, z, w }` | the identity | Where a script turns the bone, in the model's axes |
+| `weight` | number | `0` | How much of `rotation` replaces the animation: `0` none, `1` all |
+
 ### aylo.AnimatorFinished
 
 | Field | Type | Meaning |
@@ -385,12 +486,14 @@ its own event, `aylo.AnimationFinished`.
 | `engine.assets.animations(path)` | animations id | a `.gltf`, `.glb` or `.fbx` file under `assets/`; the same id as `engine.assetId(path)`. Both sides |
 | `engine.animation.clips(ctx, animations)` | `{ string }` | the names of the clips of the file, in its order; an empty list for a file with none. `ctx` is a system's, or a Behaviour's `self` |
 | `engine.assets.animgraph(path)` | graph id | a `.animgraph` file under `assets/`; the same id as `engine.assetId(path)`. Both sides |
+| `engine.animation.bone(ctx, entity, name)` | entity or `nil` | the entity of the exposed bone `name` of `entity`'s animator; `nil` while it has none. Needs `calls = { "aylo.animation.bone" }` |
 
 | Call | Arguments | Result |
 |---|---|---|
 | `aylo.animation.load` | `path` | `animations`, the file's id; prefer the `engine.assets.animations` form |
 | `aylo.animation.loadGraph` | `path` | `graph`, the file's id; prefer the `engine.assets.animgraph` form |
 | `aylo.animation.clips` | `animations` | `names`, the clip names, and `error`, why the file could not be read (`""` when it was) |
+| `aylo.animation.bone` | `entity`, `name` | `bone`, the bone's entity, and `found`, whether it has one; prefer `engine.animation.bone` |
 
 ### The .animgraph file
 
@@ -461,6 +564,8 @@ A transition needs a `when` or an `exit`.
 | `engine.assets.animgraph: expected the file's path first` | The form got something that is not a non-empty string. |
 | `engine.animation.set: expected the parameter's name second` | The name is not a non-empty string. |
 | `engine.animation.set: expected the value third: a number or a boolean` | The value is missing, or a string. |
+| `engine.animation.bone: expected the animated entity second` | The second argument is not an entity. |
+| `engine.animation.bone: expected the bone's name third` | The name is not a non-empty string. |
 
 The plugin writes these on the error output, once per animator and clip, and leaves the bones at rest:
 
@@ -468,6 +573,8 @@ The plugin writes these on the error output, once per animator and clip, and lea
   `animations`).
 - `[Animation] The clip '<name>' of '<path>' moves bones the skeleton lacks: <bones>`: the clip was made for another
   rig, or its bones are named differently. The bones it knows still move.
+- `[Animation] An animator exposes a bone its skeleton does not have`: a name of `exposedBones` the model lacks; that
+  bone gets no entity, and `engine.animation.bone` gives `nil` for it.
 
 The plugin also writes `[Animation] Animations '<path>': ...` on the error output when it reads a file it cannot use,
 at the frame after you ask for it, even if no script lists its clips.

@@ -283,6 +283,29 @@ workflow, a character in one FBX and each animation in another (`Pose.AClipOfAno
 - **The pose** keeps its bound clips in a `std::deque` now, so a blend binds any number of clips without moving the
   ones already bound; `AnimatorPose::motion` is the scratch pose of one clip of a blend.
 
+## Exposed bones (ANIM-13)
+
+- **The list**: `Animator::exposedBones` holds `boneId()` of the names (`AssetId::fromPath`, as a capsule or
+  `engine.assetId` writes them). The plugin now requires `aylo.Transform`.
+- **The entities** (`Bone.hpp`, PostUpdate system `aylo.Animation.ExposeBones`, both sides, after
+  `aylo.Animation.Animate` and the transforms' insert and interpolation, before their propagation): each bone listed
+  gets an entity with `aylo.Bone {animator, name, rotation, weight}`, a `Transform3D` (the bone's model-space matrix
+  taken apart by `transformOf()`), an `ecs::Name` and the animated entity as `Parent`. The model's space is the
+  entity's space (the vertices and the skeleton are both in it), so the bone's world pose is propagated like any
+  child's, and what a game attaches to the bone entity follows it. Its first `Transform3D` is the bone's pose at the
+  spawn, so it is never drawn at the origin.
+- **Bookkeeping** in `AnimatorPose` (unreflected): `boneIds` (ids of the skeleton's names), `exposed` (name, entity,
+  seen alive) and `missing` (names reported once). A name dropped from the list despawns its entity (and what hangs
+  from it); an entity something else despawned is spawned again; a new skeleton keeps the entities.
+- **Turning a bone**: the Animate system gathers the `aylo.Bone` values with a weight and gives them to `animate()`,
+  which, after the clips and blends, sets each bone's local rotation so that its model-space rotation is slerped
+  toward `rotation` by `weight`, parents first (the model space is recomputed after each one). The rotation is in the
+  model's space because that is what a script can compute from the world (one inverse of the model's rotation); a
+  local rotation would need the parent bones' poses.
+- **From scripts**: `exposedBones` and `aylo.Bone` are plain fields; `engine.animation.bone(ctx, entity, name)` calls
+  `aylo.animation.bone`, which looks the name up in the entity's `AnimatorPose`.
+- **Not replicated**: each side makes its own bone entities from the same list.
+
 ## Not in this plan
 
 Retargeting between different skeletons, morph targets (blend shapes), animation compression, GPU or compute

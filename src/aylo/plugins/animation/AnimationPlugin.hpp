@@ -26,7 +26,9 @@ namespace aylo::plugins::animation {
 /// @details Its systems run on both sides: PreUpdate "aylo.Animation.Read" reads each queued model file
 /// (model::loadAnimations()) and "aylo.Animation.ReadGraphs" each queued `.animgraph`; a file that cannot be read fails
 /// with a message on the error output naming it. PostUpdate "aylo.Animation.Animate" steps the graph of each Animator
-/// that has one, advances it and computes its pose. Graph files are hot reloaded. It requires no other plugin.
+/// that has one, advances it and computes its pose; "aylo.Animation.ExposeBones" then gives each bone an Animator
+/// exposes an entity (aylo.Bone), child of the animated one, on its bone. Both run before the transforms are
+/// propagated. Graph files are hot reloaded. It requires aylo.Transform.
 class AYLO_PLUGIN_ANIMATION_API AnimationPlugin : public ecs::Plugin {
   public:
     static constexpr std::string_view kName = "aylo.Animation";             ///< The plugin's name.
@@ -35,6 +37,8 @@ class AYLO_PLUGIN_ANIMATION_API AnimationPlugin : public ecs::Plugin {
     static constexpr std::string_view kReadGraphsSystem = "aylo.Animation.ReadGraphs";
     /// Advances the Animators and computes their poses (PostUpdate, both sides).
     static constexpr std::string_view kAnimateSystem = "aylo.Animation.Animate";
+    /// Spawns, despawns and places the entities of the exposed bones (PostUpdate, both sides).
+    static constexpr std::string_view kExposeBonesSystem = "aylo.Animation.ExposeBones";
 
     AnimationPlugin() = default;
     ~AnimationPlugin() override = default;

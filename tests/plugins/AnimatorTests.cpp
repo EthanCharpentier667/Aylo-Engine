@@ -31,6 +31,7 @@
 #include "plugins/animation/Animator.hpp"
 #include "plugins/animation/Pose.hpp"
 #include "plugins/animation/StateMachine.hpp"
+#include "plugins/transform/TransformPlugin.hpp"
 
 namespace {
 using aylo::core::asset::AssetId;
@@ -255,6 +256,7 @@ TEST(AnimationPlugin, GivesAnAnimatorItsPoseAndStopsAClipAtItsEnd) {
     folder.write("models/bar.glb", aylo::test::plugins::bytesOf(aylo::test::plugins::kSkinnedBarGlb));
     aylo::ecs::App app{aylo::ecs::RunMode::kServer};
     app.insertResource(aylo::plugins::AssetDirectory{.path = folder.root()});
+    app.addPlugin(aylo::plugins::transform::TransformPlugin{});
     app.addPlugin(aylo::plugins::animation::AnimationPlugin{});
     const AssetId bar = app.getWorld().getResources().getMut<AnimationAssets>()->load("models/bar.glb");
     const auto entity = app.getWorld().spawn();
@@ -274,6 +276,7 @@ TEST(AnimationPlugin, LoadsTheModelsACapsuleNames) {
     aylo::test::plugins::AssetsFolder folder;
     aylo::ecs::App app{aylo::ecs::RunMode::kServer};
     app.insertResource(aylo::plugins::AssetDirectory{.path = folder.root()});
+    app.addPlugin(aylo::plugins::transform::TransformPlugin{});
     app.addPlugin(aylo::plugins::animation::AnimationPlugin{});
 
     const auto* loaders = app.getWorld().getResources().get<aylo::plugins::AssetLoaders>();

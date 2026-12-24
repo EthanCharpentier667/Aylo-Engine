@@ -10,12 +10,18 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <exception>
 #include <filesystem>
 #include <format>
+#include <glm/ext/matrix_float4x4.hpp>
+#include <glm/ext/quaternion_common.hpp>
+#include <glm/ext/quaternion_float.hpp>
+#include <glm/ext/quaternion_geometric.hpp>
 #include <glm/ext/vector_float2.hpp>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -27,8 +33,10 @@
 #include "plugins/animation/AnimGraph.hpp"
 #include "plugins/animation/AnimationAssets.hpp"
 #include "plugins/animation/BlendSpace.hpp"
+#include "plugins/animation/Bone.hpp"
 #include "plugins/animation/Pose.hpp"
 #include "plugins/animation/StateMachine.hpp"
+#include "plugins/transform/Transform.hpp"
 
 namespace aylo::plugins::animation {
 namespace {
@@ -264,19 +272,57 @@ Playing bindPlaying(AnimatorPose& pose, AnimationAssets& assets, const Animator&
     markUsed(pose, playing, used);
     return playing;
 }
+
+/// @return The rotation of the model-space matrix @p model, its scale taken out.
+glm::quat rotationOf(const glm::mat4& model) {
+    const transform::Transform3D parts = transformOf(model);
+    return glm::quat{parts.rotation.w, parts.rotation.x, parts.rotation.y, parts.rotation.z};
+}
+
+/// @brief Turns the bones of @p overrides in @p pose's local pose so that, in the model's space, they point the way
+/// each override says, blended by its weight. Parents come first in a skeleton, so a bone's parent is already turned
+/// when the bone is: each override is set against the model-space pose recomputed after the ones before.
+/// @return Whether a bone turned.
+bool applyOverrides(const model::Skeleton& bones, AnimatorPose& pose, std::span<const BoneOverride> overrides) {
+    std::vector<std::pair<std::size_t, const BoneOverride*>> found;
+    for (const BoneOverride& wanted : overrides) {
+        const auto index = std::ranges::find(pose.boneIds, wanted.name);
+        if (index != pose.boneIds.end() && wanted.weight > 0.0F) {
+            found.emplace_back(static_cast<std::size_t>(index - pose.boneIds.begin()), &wanted);
+        }
+    }
+    std::ranges::sort(found, {}, &std::pair<std::size_t, const BoneOverride*>::first);
+    for (const auto& [bone, wanted] : found) {
+        const std::int32_t parent = bones.bones.at(bone).parent;
+        const glm::quat parentRotation = parent == model::kNoParent
+                                             ? glm::quat{1.0F, 0.0F, 0.0F, 0.0F}
+                                             : rotationOf(pose.model.at(static_cast<std::size_t>(parent)));
+        const glm::quat target = glm::normalize(glm::inverse(parentRotation) * wanted->rotation);
+        BoneTransform& local = pose.local.at(bone);
+        local.rotation = glm::slerp(local.rotation, target, std::clamp(wanted->weight, 0.0F, 1.0F));
+        toModelSpace(bones, pose.local, pose.model);
+    }
+    return !found.empty();
+}
 }  // namespace
 
 AssetId clipId(std::string_view name) { return AssetId::fromPath(std::filesystem::path{name}); }
 
 AnimateResult animate(Animator& animator, AnimatorPose& pose, AnimationAssets& assets, float delta,
-                      const AnimGraph* graph) {
+                      const AnimGraph* graph, std::span<const BoneOverride> overrides) {
     AnimateResult result;
     const AnimationAssets::Entry* skeleton = assets.read(animator.skeleton);
     if (skeleton == nullptr || skeleton->state != AnimationState::kLoaded) {
         return result;
     }
     if (pose.skeleton != skeleton->animations) {
+        // A new skeleton: the bone entities stay, found again by name.
+        std::vector<ExposedBone> exposed = std::move(pose.exposed);
         pose = AnimatorPose{.skeleton = skeleton->animations};
+        pose.exposed = std::move(exposed);
+        for (const model::Bone& bone : pose.skeleton->skeleton.bones) {
+            pose.boneIds.push_back(boneId(bone.name));
+        }
     }
     const model::Skeleton& bones = pose.skeleton->skeleton;
     std::vector<const BoundAnimatorClip*> used;
@@ -319,6 +365,9 @@ AnimateResult animate(Animator& animator, AnimatorPose& pose, AnimationAssets& a
         return std::ranges::find(used, &bound) == used.end() && bound.bound.clip != nullptr;
     });
     toModelSpace(bones, pose.local, pose.model);
+    if (applyOverrides(bones, pose, overrides)) {
+        toModelSpace(bones, pose.local, pose.model);
+    }
     jointMatrices(bones, pose.model, pose.joints);
     return result;
 }

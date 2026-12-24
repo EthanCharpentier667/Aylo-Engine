@@ -22,6 +22,7 @@
 #include "aylo/scripting/ScriptHost.hpp"
 #include "plugins/AssetDirectory.hpp"
 #include "plugins/animation/AnimationPlugin.hpp"
+#include "plugins/transform/TransformPlugin.hpp"
 
 namespace {
 /// @brief A server App with the AnimationPlugin and no renderer, a script host on it, and an assets folder holding the
@@ -37,6 +38,7 @@ struct ServerScripts {
         assets.write("models/broken.glb", std::string_view{"not a model"});
         app.insertResource(aylo::plugins::AssetDirectory{.path = assets.root()});
         app.getPluginRegistry().addScriptForms("test.Probe", aylo::tests::kProbeForms);
+        app.addPlugin(aylo::plugins::transform::TransformPlugin{});
         app.addPlugin(aylo::plugins::animation::AnimationPlugin{});
         auto created = aylo::scripting::ScriptHost::create(app, {.isServer = true});
         EXPECT_TRUE(created) << (created ? "" : std::string{created.error().message()});
@@ -408,6 +410,100 @@ motion = { clip="Bend", x=5 }
     EXPECT_EQ(server.run(R"(
         assert(probe.ok, probe.why)
         assert(probe.last ~= nil and probe.frame >= 20)
+    )"),
+              "");
+}
+
+TEST(ScriptAnimation, AScriptAttachesASwordToABoneAndTurnsTheBone) {
+    ServerScripts server;
+    ASSERT_EQ(server.run(R"(
+        local bar = engine.assets.animations("models/bar.glb")
+        probe.frame = 0
+        engine.ecs.system("test.Spawn", {
+            phase = "Startup",
+            run = function(ctx)
+                probe.hero = ctx.commands:spawn({
+                    ["aylo.Transform3D"] = { position = vector.create(5, 0, 0) },
+                    ["aylo.Animator"] = { skeleton = bar, exposedBones = { engine.assetId("Tip") } },
+                })
+                probe.sword = ctx.commands:spawn({ ["aylo.Transform3D"] = {} })
+            end,
+        })
+        engine.ecs.system("test.Attach", {
+            phase = "Update",
+            calls = { "aylo.animation.bone" },
+            run = function(ctx)
+                probe.frame += 1
+                local tip = engine.animation.bone(ctx, probe.hero, "Tip")
+                if tip ~= nil and probe.tip == nil then
+                    probe.tip = tip
+                    ctx.commands:setParent(probe.sword, tip)
+                end
+                probe.none = engine.animation.bone(ctx, probe.hero, "Root")
+            end,
+        })
+        engine.ecs.system("test.Turn", {
+            phase = "Update",
+            after = { "test.Attach" },
+            query = { write = { "aylo.Bone" } },
+            run = function(ctx)
+                for _, bone in ctx.query do
+                    if bone.name == engine.assetId("Tip") and probe.frame >= 4 then
+                        bone.rotation = engine.math.quat.fromEuler(0, 0, math.rad(60))
+                        bone.weight = 1
+                    end
+                end
+            end,
+        })
+        engine.ecs.system("test.Look", {
+            phase = "PreUpdate",
+            query = { read = { "aylo.GlobalTransform3D", "aylo.Transform3D" } },
+            run = function(ctx)
+                for entity, global, transform in ctx.query do
+                    if entity == probe.sword then
+                        probe.swordAt = global.position
+                    elseif entity == probe.tip then
+                        probe.tipAt = global.position
+                        probe.tipTurn = transform.rotation
+                    end
+                end
+            end,
+        })
+    )"),
+              "");
+    for (int frame = 0; frame < 7; ++frame) {
+        server.app.runFrame();
+    }
+    EXPECT_EQ(server.run(R"(
+        assert(probe.tip ~= nil, "the bone has an entity")
+        assert(probe.none == nil, "a bone not exposed has none")
+        assert(vector.magnitude(probe.swordAt - probe.tipAt) < 1e-4, "the sword is on the bone")
+        assert(probe.tipAt.x > 4, "in the hero's axes")
+        local wanted = engine.math.quat.fromEuler(0, 0, math.rad(60))
+        local turn = probe.tipTurn
+        local dot = turn.x * wanted.x + turn.y * wanted.y + turn.z * wanted.z + turn.w * wanted.w
+        assert(math.abs(math.abs(dot) - 1) < 1e-4, "the bone turned as the script said")
+    )"),
+              "");
+}
+
+TEST(ScriptAnimation, TheBoneFormNamesItsMistakes) {
+    ServerScripts server;
+    ASSERT_EQ(server.run(R"(
+        engine.ecs.system("test.Wrong", {
+            phase = "Startup",
+            calls = { "aylo.animation.bone" },
+            run = function(ctx)
+                probe.noEntity = select(2, pcall(engine.animation.bone, ctx, "hero", "Tip"))
+                probe.noName = select(2, pcall(engine.animation.bone, ctx, ctx.commands:spawn({}), ""))
+            end,
+        })
+    )"),
+              "");
+    server.app.runFrame();
+    EXPECT_EQ(server.run(R"(
+        assert(string.find(probe.noEntity, "engine.animation.bone: expected the animated entity second", 1, true), probe.noEntity)
+        assert(string.find(probe.noName, "engine.animation.bone: expected the bone's name third", 1, true), probe.noName)
     )"),
               "");
 }

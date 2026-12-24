@@ -7,18 +7,28 @@
 
 #include "plugins/animation/AnimationPlugin.hpp"
 
+#include <algorithm>
+#include <array>
+#include <cstddef>
 #include <filesystem>
 #include <format>
+#include <glm/ext/quaternion_float.hpp>
+#include <glm/ext/vector_float4.hpp>
 #include <iostream>
 #include <memory>
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
+#include <vector>
 
 #include "aylo/core/reload/HotReloader.hpp"
 #include "aylo/ecs/app/App.hpp"
 #include "aylo/ecs/command/Commands.hpp"
+#include "aylo/ecs/entity/Entity.hpp"
+#include "aylo/ecs/entity/Name.hpp"
+#include "aylo/ecs/hierarchy/Parent.hpp"
 #include "aylo/ecs/query/Query.hpp"
 #include "aylo/ecs/query/QueryTerms.hpp"
 #include "aylo/ecs/resource/Resources.hpp"
@@ -27,6 +37,7 @@
 #include "aylo/ecs/system/ResourceParam.hpp"
 #include "aylo/ecs/system/Side.hpp"
 #include "aylo/ecs/time/Time.hpp"
+#include "aylo/ecs/type/String.hpp"
 #include "core/asset/AssetId.hpp"
 #include "plugins/AssetDirectory.hpp"
 #include "plugins/AssetLoaders.hpp"
@@ -37,6 +48,9 @@
 #include "plugins/animation/AnimationAssets.hpp"
 #include "plugins/animation/AnimationCalls.hpp"
 #include "plugins/animation/Animator.hpp"
+#include "plugins/animation/Bone.hpp"
+#include "plugins/transform/Transform.hpp"
+#include "plugins/transform/TransformPlugin.hpp"
 
 namespace aylo::plugins::animation {
 namespace {
@@ -61,14 +75,34 @@ const AnimGraph* graphOf(AnimGraphAssets& graphs, const Animator& animator) {
     return entry != nullptr ? entry->graph.get() : nullptr;
 }
 
+/// @return The rotations scripts gave exposed bones, by animated entity.
+std::unordered_map<ecs::Entity, std::vector<BoneOverride>> overridesOf(ecs::Query<const Bone>& bones) {
+    std::unordered_map<ecs::Entity, std::vector<BoneOverride>> overrides;
+    for (auto [entity, bone] : bones) {
+        if (bone.weight > 0.0F) {
+            const glm::vec4& rotation = bone.rotation;
+            overrides[bone.animator].push_back(
+                BoneOverride{.name = bone.name,
+                             .rotation = glm::quat{rotation.w, rotation.x, rotation.y, rotation.z},
+                             .weight = bone.weight});
+        }
+    }
+    return overrides;
+}
+
 /// @brief PostUpdate: advances each Animator and computes its pose, added to its entity the first time.
 void animateModels(ecs::ResMut<AnimationAssets> assets, ecs::ResMut<AnimGraphAssets> graphs, ecs::Res<ecs::Time> time,
                    ecs::Commands& commands, ecs::Query<Animator, ecs::Optional<AnimatorPose>> animators,
-                   ecs::EventWriter<AnimatorFinished> finished) {
+                   ecs::Query<const Bone> bones, ecs::EventWriter<AnimatorFinished> finished) {
+    const std::unordered_map<ecs::Entity, std::vector<BoneOverride>> overrides = overridesOf(bones);
     for (auto [entity, animator, pose] : animators) {
         AnimatorPose added;
         AnimatorPose& target = pose ? *pose : added;
-        const AnimateResult result = animate(*animator, target, *assets, time->delta, graphOf(*graphs, *animator));
+        const auto turned = overrides.find(entity);
+        const std::span<const BoneOverride> turns =
+            turned != overrides.end() ? std::span<const BoneOverride>{turned->second} : std::span<const BoneOverride>{};
+        const AnimateResult result =
+            animate(*animator, target, *assets, time->delta, graphOf(*graphs, *animator), turns);
         for (const std::string& warning : result.warnings) {
             std::cerr << std::format("[Animation] {}\n", warning);
         }
@@ -80,11 +114,73 @@ void animateModels(ecs::ResMut<AnimationAssets> assets, ecs::ResMut<AnimGraphAss
         }
     }
 }
+
+/// @brief Spawns the entity of each bone of @p animator's `exposedBones` that has none, child of @p entity and placed
+/// on its bone, and despawns those of the bones no longer listed.
+void syncExposedBones(ecs::Commands& commands, ecs::Entity entity, const Animator& animator, AnimatorPose& pose,
+                      const ecs::Query<const Bone, transform::Transform3D>& bones) {
+    std::erase_if(pose.exposed, [&](const ExposedBone& exposed) {
+        const bool listed = std::ranges::contains(animator.exposedBones, exposed.name);
+        const bool alive = bones.contains(exposed.entity);
+        if (!listed && (alive || !exposed.alive)) {
+            commands.despawn(exposed.entity);
+        }
+        // An entity a script despawned is given again below.
+        return !listed || (exposed.alive && !alive);
+    });
+    for (const core::asset::AssetId name : animator.exposedBones) {
+        if (std::ranges::contains(pose.exposed, name, &ExposedBone::name) ||
+            std::ranges::contains(pose.missing, name)) {
+            continue;
+        }
+        const auto index = std::ranges::find(pose.boneIds, name);
+        if (index == pose.boneIds.end()) {
+            pose.missing.push_back(name);
+            std::cerr << "[Animation] An animator exposes a bone its skeleton does not have\n";
+            continue;
+        }
+        const auto bone = static_cast<std::size_t>(index - pose.boneIds.begin());
+        const ecs::Entity child = commands.spawn()
+                                      .add(Bone{.animator = entity, .name = name})
+                                      .add(transformOf(pose.model.at(bone)))
+                                      .add(ecs::Name{.value = ecs::String{pose.skeleton->skeleton.bones.at(bone).name}})
+                                      .add(ecs::Parent{.entity = entity})
+                                      .getEntity();
+        pose.exposed.push_back(ExposedBone{.name = name, .entity = child, .alive = false});
+    }
+}
+
+/// @brief PostUpdate, after the poses: keeps the exposed bones' entities in step with `exposedBones`, and puts each on
+/// its bone, before the transforms are propagated.
+void exposeBones(ecs::Commands& commands, ecs::Query<const Animator, AnimatorPose> animators,
+                 ecs::Query<const Bone, transform::Transform3D> bones) {
+    for (auto [entity, animator, pose] : animators) {
+        if (pose->skeleton == nullptr || (animator.exposedBones.empty() && pose->exposed.empty())) {
+            continue;
+        }
+        syncExposedBones(commands, entity, animator, *pose, bones);
+        for (ExposedBone& exposed : pose->exposed) {
+            auto found = bones.get(exposed.entity);
+            if (!found) {
+                continue;  // spawned by this system: alive after it
+            }
+            exposed.alive = true;
+            auto& [boneEntity, bone, transform] = *found;
+            const auto index = std::ranges::find(pose->boneIds, exposed.name);
+            if (index != pose->boneIds.end()) {
+                *transform = transformOf(pose->model.at(static_cast<std::size_t>(index - pose->boneIds.begin())));
+            }
+        }
+    }
+}
 }  // namespace
 
 std::string_view AnimationPlugin::getName() const noexcept { return kName; }
 
-std::span<const std::string_view> AnimationPlugin::getDependencies() const noexcept { return {}; }
+std::span<const std::string_view> AnimationPlugin::getDependencies() const noexcept {
+    static constexpr std::array<std::string_view, 1> kDependencies{transform::TransformPlugin::kName};
+    return kDependencies;
+}
 
 void AnimationPlugin::build(ecs::App& app) {
     ecs::Resources& resources = app.getWorld().getResources();
@@ -102,11 +198,21 @@ void AnimationPlugin::build(ecs::App& app) {
     });
     static_cast<void>(app.getWorld().getComponents().registerType<Animator>());
     static_cast<void>(app.getWorld().getComponents().registerType<AnimatorPose>());
+    static_cast<void>(app.getWorld().getComponents().registerType<Bone>());
     static_cast<void>(app.getWorld().getEvents().registerType<AnimatorFinished>());
     addAnimationCalls(app);
     app.addSystem(ecs::Phase::kPreUpdate, std::string{kReadSystem}, &readAnimations);
     app.addSystem(ecs::Phase::kPreUpdate, std::string{kReadGraphsSystem}, &readGraphs);
-    app.addSystem(ecs::Phase::kPostUpdate, std::string{kAnimateSystem}, &animateModels).setSide(ecs::Side::kBoth);
+    app.addSystem(ecs::Phase::kPostUpdate, std::string{kAnimateSystem}, &animateModels)
+        .before(std::string{transform::TransformPlugin::kPropagateSystem})
+        .setSide(ecs::Side::kBoth);
+    // A bone's entity has no TransformInterpolation: it is placed after the transforms are recorded and blended.
+    app.addSystem(ecs::Phase::kPostUpdate, std::string{kExposeBonesSystem}, &exposeBones)
+        .after(std::string{kAnimateSystem})
+        .after(std::string{transform::TransformPlugin::kInsertSystem})
+        .after(std::string{transform::TransformPlugin::kInterpolateSystem})
+        .before(std::string{transform::TransformPlugin::kPropagateSystem})
+        .setSide(ecs::Side::kBoth);
     // Only files on disk are followed: a pack has none to watch.
     const std::filesystem::path directory = assetDirectoryOf(resources);
     core::reload::HotReloader* reloader = hotReloaderOf(resources);
