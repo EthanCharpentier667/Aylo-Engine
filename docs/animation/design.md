@@ -350,6 +350,21 @@ workflow, a character in one FBX and each animation in another (`Pose.AClipOfAno
 - **Tests**: `AnimatorSyncTests` (plugins) and `AnimationReplicationTests` (engine: a server and two clients over the
   loopback converge on every layer's state, after a trigger they never see).
 
+## Animation events (ANIM-11)
+
+- **In the file**: `[clip name animations]` sections with `marker = { name, at, side }` and `interval = { name, from,
+  to, side }` lines, in parts of the clip ([format.md](format.md#clip)); `AnimGraph::clips`, found by
+  `findClip(file, clip)` (a section with the file wins over one for any file).
+- **Passing them** (`Markers.hpp/.cpp`, plain math): `crossMarkers()` walks the frame's move in parts of the clip, around
+  the loop as many times as it goes (bounded), and lists each instant and each interval's begin and end in order.
+  `animate()` does it for the base layer and every other layer, before advancing their time, on the heaviest clip of a
+  blend, and returns them in `AnimateResult::markers`.
+- **The event**: `aylo.AnimationMarker {entity, clip, name, phase}`, `name` and `phase` as `ecs::String` so scripts
+  compare them with plain strings. The Animate system sends it where the marker's side runs, from the resource
+  `AnimationSides` set by the plugin from the App's run mode: a `both` marker is sent once in a standalone App, a
+  `server` one only on the server, a `client` one only on clients.
+- **Not replicated**: each side passes the markers of its own animators; ANIM-10 keeps their states and times close.
+
 ## Not in this plan
 
 Retargeting between different skeletons, morph targets (blend shapes), animation compression, GPU or compute

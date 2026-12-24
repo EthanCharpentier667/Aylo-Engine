@@ -135,6 +135,30 @@ mask = { bone="Head" }       # Head alone
 
 Each entry takes exactly one of `subtree` and `bone`, a non-empty bone name. A name the skeleton lacks masks nothing.
 
+### `[clip]`
+
+The markers of one clip, sent as `aylo.AnimationMarker` events (decision A11).
+
+| Key | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | string | required | The clip's name |
+| `animations` | string | none | Its file; none: the clip of that name in any file (a section naming the file wins) |
+
+Its entries, any number, in parts of the clip (0 its start, 1 its end):
+
+```text
+[clip name="Walk"]
+marker = { name="footstep", at=0.25, side="client" }
+interval = { name="hit", from=0.3, to=0.55, side="server" }
+```
+
+| Entry | Keys | Meaning |
+|---|---|---|
+| `marker` | `name`, `at`, `side` | An instant |
+| `interval` | `name`, `from`, `to` (above `from`), `side` | A window: `begin` when entered, `end` when left |
+
+`side` is `"server"`, `"client"` or `"both"` (the default). One `[clip]` section per clip and file.
+
 ### `[transition]`
 
 | Key | Value | Default | Meaning |
@@ -188,6 +212,16 @@ After the base layer's pose is computed, each other layer, in the file's order (
 Its state lives in the animator's `layerStates`, `layerTimes`, `layerFromStates`, `layerFromTimes`, `layerFades` and
 `layerFadeDurations`, one slot per layer above the base, in the file's order. A layer's state the file no longer has
 (a reload) enters its layer's first state.
+
+### Markers
+
+Each layer passes the markers of what it plays (`passMarkers()`, `Animator.cpp`; `crossMarkers()`, `Markers.cpp`):
+from its time before the frame, by the time the frame moves it (`delta * speed`, in parts of the clip), in order. A
+looping clip wraps, up to `kMaxLoops` times a frame, each marker each time; one that does not loop stops at its end. A
+marker exactly where the frame starts was passed by the frame before, except at time 0 (a clip that has just started).
+Backward, an interval is entered at its end. In a blend state, the markers of the heaviest clip, in parts of the cycle.
+The clip faded out passes none. The plugin sends each on the sides its marker names and its App runs
+(`AnimationSides`, from the run mode), so a `both` marker is sent once even in a standalone App.
 
 ## Blending
 
