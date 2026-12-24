@@ -27,7 +27,8 @@ void vertex() {
 	vec2 end = shape.zw;
 	vec2 at = 2.0 * (1.0 - t) * t * middle + t * t * end;
 	vec2 along = 2.0 * (1.0 - t) * middle + 2.0 * t * (end - middle);
-	along = length(along) > 0.0001 ? normalize(along) : vec2(1.0, 0.0);
+	// The first length of a stroke is pulled to where it starts: there, it goes straight to its end.
+	along = normalize(length(along) > 0.0001 ? along : end + vec2(0.00001, 0.0));
 	vec2 side = vec2(-along.y, along.x);
 	float metres = mix(run.x, run.y, t);
 	float width = mix(run.z, run.w, t);

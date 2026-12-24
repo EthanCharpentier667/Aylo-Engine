@@ -17,7 +17,8 @@ local materials = {
 
 local paintInTime = 0.06 -- seconds a length takes to paint itself in
 
--- The lengths that change: painting themselves in, or falling. By entity bits: { entity, material, age, fall }.
+-- The lengths that change: painting themselves in, or falling. By entity bits: { entity, material, age, fall }, and for
+-- one that paints itself in, the stroke it is of (`seed`) and how far along it starts (`from`).
 local changing = {}
 
 local function set(ctx, one, name: string, x: number, y: number, z: number, w: number)
@@ -38,7 +39,7 @@ engine.ecs.system("atelier.ShowStrokes", {
 				rotation = quat.lookRotation(-plane.normal, plane.up),
 			})
 			ctx.commands:add(entity, "aylo.MeshRenderer", { mesh = strip, material = material, castShadows = data.surface == surfaces.air })
-			local one = { entity = entity, material = material, age = 0, fall = 0 }
+			local one = { entity = entity, material = material, age = 0, fall = 0, seed = data.seed, from = data.run.x }
 			changing[entity.bits] = one
 			set(ctx, one, "shape", data.middle.x, data.middle.y, data.finish.x, data.finish.y)
 			set(ctx, one, "run", data.run.x, data.run.y, data.width.x, data.width.y)
@@ -57,6 +58,14 @@ engine.ecs.system("atelier.ChangeStrokes", {
 	after = { "atelier.ShowStrokes" },
 	run = function(ctx)
 		local dt = ctx.time.delta
+		-- Only the last length of a stroke still paints itself in: the ones before it are done, or a gap would show
+		-- between one that is not and the next.
+		local last = {}
+		for _, one in changing do
+			if one.seed then
+				last[one.seed] = math.max(last[one.seed] or 0, one.from)
+			end
+		end
 		local alive = {}
 		for entity, data in ctx.query do
 			local one, falls = changing[entity.bits], ctx:has(entity, "atelier.Falls")
@@ -70,7 +79,8 @@ engine.ecs.system("atelier.ChangeStrokes", {
 				if falls then
 					one.fall = math.min(1, one.fall + dt / rules.airFall)
 				end
-				local painted = math.min(1, one.age / paintInTime)
+				local passed = one.seed and one.from < last[one.seed]
+				local painted = if passed then 1 else math.min(1, one.age / paintInTime)
 				set(ctx, one, "life", painted, one.fall, 0, 0)
 				if painted >= 1 and not falls then
 					changing[entity.bits] = nil
