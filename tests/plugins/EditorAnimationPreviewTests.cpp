@@ -200,6 +200,8 @@ TEST_F(AnimationPreviewTest, AMarkerPlacedInTheEditorFiresInTheGame) {
     ASSERT_TRUE(preview) << error;
 
     anim::runGraph(world(), *preview, id);
+    // The first frame of an App lasts no time, so passes no marker: heard once, when the clip moves.
+    app.runFrame();
     app.runFrame();
 
     aylo::ecs::EventCursor cursor;

@@ -76,6 +76,9 @@ TEST(AnimMarkers, AClipJustStartedPassesAMarkerAtItsStartAndBackwardEntersAtTheE
     crossings.clear();
     crossMarkers(clip, 0.0F, 0.1F, false, false, crossings);
     EXPECT_TRUE(crossings.empty());
+    // A clip frozen at its start has not started: it passes the marker once, when it moves.
+    crossMarkers(clip, 0.0F, 0.0F, false, true, crossings);
+    EXPECT_TRUE(crossings.empty());
 
     EXPECT_EQ(cross(0.7F, -0.5F, false), (std::vector<std::string>{"hit:begin", "hit:end", "step:instant"}));
 }
