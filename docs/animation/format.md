@@ -91,6 +91,7 @@ has an `x` parameter).
 | `x` | string | none | A `float` or `int` parameter: the state blends its `motion` lines along it (a 1D blend tree) |
 | `y` | string | none | With `x`, a second parameter: the motions are points on a plane (a 2D blend space) |
 | `rootMotion` | `true`/`false` | `false` | The root bone's move along the ground and turn about the up axis move the entity, not the model. Base layer only |
+| `editorX`, `editorY` | number | none | Where the editor's Animator panel draws the state (`GraphState::place`); the game ignores them. One alone counts the other as 0 |
 
 A blend state has one entry per clip, at least one:
 
@@ -249,6 +250,14 @@ at about its own pace and the feet of a walk and a run land together: a change o
 cycle. A clip not loaded yet, or missing, gives its weight to the others. An `exit` in a blend state compares with
 that part. An
 animator whose `direct` is true (after `engine.animation.play`, `crossfade` or `stop`) is not stepped until `resume`.
+
+## Writing
+
+`writeAnimGraph()` writes a graph back as text that `readAnimGraph()` reads to the same graph: the editor's Animator
+panel saves with it. The sections come in a fixed order: `[animgraph]` (always written, with `format` and `fade`), the
+parameters, the base layer's states, each `[layer]` followed by its states, the transitions in their order (their
+priority), then the `[clip]` sections. A value equal to its default is left out, and a transition's `fade` is written
+only when it differs from the graph's. Comments, blank lines and the order of a file written by hand are not kept.
 
 ## Errors
 

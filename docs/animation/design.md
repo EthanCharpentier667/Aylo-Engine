@@ -245,7 +245,9 @@ workflow, a character in one FBX and each animation in another (`Pose.AClipOfAno
   at once (`aylo.animation.loadGraph`, the setup form `engine.assets.animgraph`, or a capsule naming a `.animgraph`
   through `AssetLoaders`); the file is read on first use or by the PreUpdate system `aylo.Animation.ReadGraphs`, which
   reports a failure once. `AnimGraphReloadable` reads a changed file again when hot reload is on and keeps the last
-  graph when the new one is broken.
+  graph when the new one is broken. `replace(id, graph)` puts an edited graph in place without touching the file (the
+  editor's Animator panel), and each entry counts its new graphs (`version`), so the editor's undo knows a graph read
+  again from its file from one it edited.
 - **The animator holds the graph's state**, so the server and the clients, and a reload, all start from plain values:
   `graph`, `state` (the id of its name), `direct`, and the parameters as two parallel lists, `parameterNames` (ids of
   the names) and `parameterValues` (floats). A list, not a map, because a component's reflected fields are lists at
