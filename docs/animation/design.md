@@ -265,6 +265,24 @@ workflow, a character in one FBX and each animation in another (`Pose.AClipOfAno
 - **Not yet**: the graph is not replicated (ANIM-10). Each side steps it from the same parameters, so a game feeds them
   on both sides, or on the server once ANIM-10 sends the animator.
 
+## Blend trees and blend spaces (ANIM-08)
+
+- **In the file**: a state with an `x` parameter (and a `y`) blends its `motion = { clip, x, y, animations }` lines
+  ([format.md](format.md#state)). The reader resolves the parameters after reading them all and triangulates a 2D
+  blend once (`GraphState::triangulation`), so a frame only finds a triangle.
+- **The weights** (`BlendSpace.hpp/.cpp`, plain math): `blendWeights1D()`, `triangulate()` (greedy, robust to the
+  usual layouts: eight directions on a circle and a centre, cocircular points, points on a line) and
+  `blendWeights2D()` (barycentric inside, the nearest edge outside).
+- **In step**: the animator's `time` in a blend state is a phase, 0 to 1; each clip samples at the phase of its own
+  length, and the phase runs at `speed / sum(weight * duration)`. This is what keeps the feet from sliding when the
+  weights move: no clip's cycle jumps.
+- **No new replicated value**: the weights come from the parameters and the graph on each side. A blend state leaves
+  `clip` none; a crossfade out of one keeps its state in the new field `fromState`, and fades out the blend, still
+  weighted by the current parameters. `engine.animation.play` sets `fromState` too, so a direct clip fades in from a
+  blend.
+- **The pose** keeps its bound clips in a `std::deque` now, so a blend binds any number of clips without moving the
+  ones already bound; `AnimatorPose::motion` is the scratch pose of one clip of a blend.
+
 ## Not in this plan
 
 Retargeting between different skeletons, morph targets (blend shapes), animation compression, GPU or compute

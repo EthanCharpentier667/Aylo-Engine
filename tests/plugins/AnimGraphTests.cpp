@@ -109,7 +109,7 @@ TEST(AnimGraph, NamesTheFileTheLineAndTheColumnOfAMistake) {
     EXPECT_EQ(errorOf("[state name=\"idle\" clip=Idle]\n"), "hero.animgraph:1:25: 'clip' must be a string, in quotes");
     EXPECT_EQ(errorOf("[state name=\"idle\" colour=\"red\"]\n"),
               "hero.animgraph:1:20: unknown 'colour' of a state, expected 'name', 'clip', 'animations', 'speed', "
-              "'loop'");
+              "'loop', 'x', 'y'");
     EXPECT_EQ(errorOf("[state name=\"idle\"]\n[transition from=\"idle\" to=\"run\" exit=1]\n"),
               "hero.animgraph:2:28: unknown state 'run'");
     EXPECT_EQ(errorOf("# nothing\n"), "hero.animgraph: an animation graph needs a [state]");
@@ -140,6 +140,71 @@ TEST(AnimGraph, RefusesWhatCouldNeverWork) {
     EXPECT_NE(errorOf(states + "[state name=\"a\"]").find("a state 'a' is already declared"), std::string::npos);
     EXPECT_NE(errorOf(states + "[animgraph format=1]").find("comes first"), std::string::npos);
     EXPECT_NE(errorOf("[animgraph format=2]\n" + states).find("this engine reads format 1"), std::string::npos);
-    EXPECT_NE(errorOf("[state name=\"a\"]\nwhen = { parameter=\"x\" }").find("takes no entries"), std::string::npos);
+    EXPECT_NE(errorOf("[state name=\"a\"]\nwhen = { parameter=\"x\" }").find("only a blend state"), std::string::npos);
+    EXPECT_NE(errorOf("[animgraph]\nwhen = { parameter=\"x\" }\n[state name=\"a\"]").find("takes no entries"),
+              std::string::npos);
     EXPECT_NE(errorOf("[state name=\"a \n").find("ends on its line"), std::string::npos);
+}
+
+TEST(AnimGraph, ReadsBlendStatesOnOneAndTwoAxes) {
+    const AnimGraph graph = readAnimGraph(R"([parameter name="speed" type=float]
+[parameter name="moveX" type=float]
+[parameter name="moveY" type=int]
+
+[state name="move" x="speed"]
+motion = { clip="Idle", x=0 }
+motion = { clip="Walk", x=1.5 }
+motion = { clip="Run", x=5, animations="models/run.glb" }
+
+[state name="strafe" x="moveX" y="moveY" loop=false]
+motion = { clip="Still", x=0, y=0 }
+motion = { clip="Right", x=1, y=0 }
+motion = { clip="Ahead", x=0, y=1 }
+)",
+                                          "blend.animgraph");
+
+    const auto& move = graph.states.at(0);
+    EXPECT_TRUE(move.isBlend());
+    EXPECT_EQ(move.x, std::optional<std::size_t>{0});
+    EXPECT_FALSE(move.y);
+    EXPECT_EQ(move.clipId, AssetId{});
+    ASSERT_EQ(move.motions.size(), 3U);
+    EXPECT_EQ(move.motions.at(1).clipId, aylo::plugins::animation::clipId("Walk"));
+    EXPECT_FLOAT_EQ(move.motions.at(2).x, 5.0F);
+    EXPECT_EQ(move.motions.at(2).animations, AssetId::fromPath("models/run.glb"));
+
+    const auto& strafe = graph.states.at(1);
+    EXPECT_EQ(strafe.y, std::optional<std::size_t>{2});
+    EXPECT_FALSE(strafe.loop);
+    EXPECT_EQ(strafe.triangulation.triangles.size(), 1U);
+}
+
+TEST(AnimGraph, RefusesABlendThatCouldNotPlay) {
+    const std::string parameters = "[parameter name=\"speed\" type=float]\n[parameter name=\"jump\" type=trigger]\n";
+    EXPECT_NE(errorOf(parameters + "[state name=\"m\" x=\"speed\"]").find("needs 'motion' lines"), std::string::npos);
+    EXPECT_NE(errorOf(parameters + "[state name=\"m\" x=\"speed\" clip=\"Walk\"]\nmotion = { clip=\"A\", x=0 }")
+                  .find("takes its clips from its 'motion' lines, not 'clip'"),
+              std::string::npos);
+    EXPECT_NE(errorOf(parameters + "[state name=\"m\" x=\"jump\"]\nmotion = { clip=\"A\", x=0 }")
+                  .find("a blend follows a float or int parameter, and 'jump' is not one"),
+              std::string::npos);
+    EXPECT_NE(errorOf(parameters + "[state name=\"m\" x=\"sped\"]\nmotion = { clip=\"A\", x=0 }")
+                  .find("unknown parameter 'sped'"),
+              std::string::npos);
+    EXPECT_NE(errorOf(parameters + "[state name=\"m\" y=\"speed\"]").find("needs an 'x' one too"), std::string::npos);
+    EXPECT_NE(errorOf(parameters + "[state name=\"m\" x=\"speed\"]\nmotion = { clip=\"A\" }").find("needs an x"),
+              std::string::npos);
+    EXPECT_NE(
+        errorOf(parameters + "[state name=\"m\" x=\"speed\"]\nmotion = { clip=\"A\", x=0, y=1 }").find("takes no y"),
+        std::string::npos);
+    EXPECT_NE(errorOf(parameters + "[state name=\"m\" x=\"speed\" y=\"speed\"]\nmotion = { clip=\"A\", x=0 }")
+                  .find("needs a y"),
+              std::string::npos);
+    EXPECT_NE(errorOf(parameters + "[state name=\"m\" x=\"speed\"]\nmotion = { clip=\"A\", x=1 }\n"
+                                   "motion = { clip=\"B\", x=1 }")
+                  .find("at the same place"),
+              std::string::npos);
+    EXPECT_NE(errorOf(parameters + "[state name=\"m\" x=\"speed\"]\nclip = { clip=\"A\", x=1 }")
+                  .find("unknown entry 'clip' of a state, expected 'motion'"),
+              std::string::npos);
 }

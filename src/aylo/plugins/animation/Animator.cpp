@@ -13,6 +13,8 @@
 #include <exception>
 #include <filesystem>
 #include <format>
+#include <glm/ext/vector_float2.hpp>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -24,15 +26,13 @@
 #include "core/asset/AssetId.hpp"
 #include "plugins/animation/AnimGraph.hpp"
 #include "plugins/animation/AnimationAssets.hpp"
+#include "plugins/animation/BlendSpace.hpp"
 #include "plugins/animation/Pose.hpp"
 #include "plugins/animation/StateMachine.hpp"
 
 namespace aylo::plugins::animation {
 namespace {
 using core::asset::AssetId;
-
-/// @brief How many clips an animator binds in one frame, at most.
-constexpr std::size_t kMostBoundClips = 4;
 
 /// @return The clip @p clip of the file @p file bound to @p pose's skeleton, kept in @p pose; null while the file is
 /// not loaded, or if it has no such clip (then a warning, once).
@@ -41,11 +41,12 @@ const BoundClip* boundClip(AnimatorPose& pose, AnimationAssets& assets, AssetId 
     if (clip == AssetId{}) {
         return nullptr;
     }
-    const auto kept = std::ranges::find_if(pose.clips, [file, clip](const BoundAnimatorClip& bound) {
-        return bound.animations == file && bound.clip == clip;
-    });
+    const auto kept =
+        std::ranges::find_if(pose.clips, [file, clip](const std::shared_ptr<const BoundAnimatorClip>& bound) {
+            return bound->animations == file && bound->clip == clip;
+        });
     if (kept != pose.clips.end()) {
-        return kept->bound.clip != nullptr ? &kept->bound : nullptr;
+        return (*kept)->bound.clip != nullptr ? &(*kept)->bound : nullptr;
     }
     const AnimationAssets::Entry* entry = assets.read(file);
     if (entry == nullptr || entry->state == AnimationState::kQueued) {
@@ -72,8 +73,8 @@ const BoundClip* boundClip(AnimatorPose& pose, AnimationAssets& assets, AssetId 
             }
         }
     }
-    pose.clips.push_back(std::move(bound));
-    const BoundClip& keptBound = pose.clips.back().bound;
+    pose.clips.push_back(std::make_shared<const BoundAnimatorClip>(std::move(bound)));
+    const BoundClip& keptBound = pose.clips.back()->bound;
     return keptBound.clip != nullptr ? &keptBound : nullptr;
 }
 
@@ -86,32 +87,88 @@ float wrapped(float time, float duration) {
     return wrappedTime < 0.0F ? wrappedTime + duration : wrappedTime;
 }
 
-/// @brief Writes into @p out the skeleton at rest, moved by @p clip at @p time (wrapped when @p loop).
-void sample(const model::Skeleton& skeleton, const BoundClip* clip, float time, bool loop, Pose& out) {
-    out = restPoseOf(skeleton);
-    if (clip != nullptr) {
-        const float duration = clip->getDuration();
-        sampleClip(*clip, loop ? wrapped(time, duration) : std::clamp(time, 0.0F, duration), out);
+/// @brief One clip of what an animator plays, and its share of the pose.
+struct Motion {
+    const BoundClip* clip{nullptr};  ///< Bound; never null.
+    float weight = 1.0F;             ///< Its share; the motions' sum to 1.
+};
+
+/// @brief What an animator plays: one clip, the clips of a blend state, or nothing (the rest pose).
+struct Playing {
+    std::vector<Motion> motions;  ///< Those bound; empty: the rest pose.
+    bool blend = false;           ///< Whether the time is the part of a cycle (0 to 1) rather than seconds.
+
+    /// @return How long the time runs: the clip's duration, or 1 for a blend's cycle; 0 with nothing to play.
+    [[nodiscard]] float length() const {
+        if (motions.empty()) {
+            return 0.0F;
+        }
+        return blend ? 1.0F : motions.front().clip->getDuration();
     }
+
+    /// @return How fast the time runs for a second: 1 for a clip; for a blend, one cycle over the weighted durations
+    /// of its clips, so each clip plays at its own pace and their cycles stay in step.
+    [[nodiscard]] float rate() const {
+        if (!blend) {
+            return 1.0F;
+        }
+        float cycle = 0.0F;
+        for (const Motion& motion : motions) {
+            cycle += motion.weight * motion.clip->getDuration();
+        }
+        return cycle > 0.0F ? 1.0F / cycle : 0.0F;
+    }
+};
+
+/// @return The blend state of @p graph @p animator plays as a blend: its state @p state when it plays no clip of its
+/// own (@p clip none); null otherwise.
+const GraphState* blendOf(const AnimGraph* graph, AssetId state, AssetId clip) {
+    if (graph == nullptr || clip != AssetId{}) {
+        return nullptr;
+    }
+    const std::optional<std::size_t> found = graph->findState(state);
+    return found && graph->states.at(*found).isBlend() ? &graph->states.at(*found) : nullptr;
 }
 
-/// @brief Moves the time of @p animator by @p delta, stopping a clip that does not loop at its ends.
+/// @return The weight of each motion of the blend state @p state at the values of @p animator's parameters.
+std::vector<float> weightsOf(const Animator& animator, const AnimGraph& graph, const GraphState& state) {
+    if (!state.x) {
+        return {};
+    }
+    const float x = parameterValue(animator, graph.parameters.at(*state.x));
+    if (!state.y) {
+        std::vector<float> positions;
+        positions.reserve(state.motions.size());
+        for (const GraphMotion& motion : state.motions) {
+            positions.push_back(motion.x);
+        }
+        return blendWeights1D(positions, x);
+    }
+    std::vector<glm::vec2> points;
+    points.reserve(state.motions.size());
+    for (const GraphMotion& motion : state.motions) {
+        points.emplace_back(motion.x, motion.y);
+    }
+    return blendWeights2D(points, state.triangulation, {x, parameterValue(animator, graph.parameters.at(*state.y))});
+}
+
+/// @brief Moves the time of @p animator by @p delta, stopping what does not loop at its ends.
 /// @return Whether it stopped at an end in this call.
-bool advance(Animator& animator, const BoundClip* clip, float delta) {
+bool advance(Animator& animator, const Playing& playing, float delta) {
     if (!animator.playing) {
         return false;
     }
-    animator.time += delta * animator.speed;
-    if (clip == nullptr) {
+    animator.time += delta * animator.speed * playing.rate();
+    if (playing.motions.empty()) {
         return false;
     }
-    const float duration = clip->getDuration();
+    const float length = playing.length();
     if (animator.loop) {
-        animator.time = wrapped(animator.time, duration);  // keeps the time small, so precise, however long it plays
+        animator.time = wrapped(animator.time, length);  // keeps the time small, so precise, however long it plays
         return false;
     }
-    if (animator.speed > 0.0F && animator.time >= duration) {
-        animator.time = duration;
+    if (animator.speed > 0.0F && animator.time >= length) {
+        animator.time = length;
     } else if (animator.speed < 0.0F && animator.time <= 0.0F) {
         animator.time = 0.0F;
     } else {
@@ -121,20 +178,92 @@ bool advance(Animator& animator, const BoundClip* clip, float delta) {
     return true;
 }
 
-/// @brief Asks @p assets for the file of the clip of @p state, so it is read: a graph names it by path.
-void askForFile(AnimationAssets& assets, const GraphState& state, AnimateResult& result) {
-    if (state.animationsPath.empty()) {
+/// @brief Writes into @p out the skeleton at rest, moved by @p playing at @p time (wrapped when @p loop); @p scratch
+/// holds each clip of a blend.
+void sample(const model::Skeleton& skeleton, const Playing& playing, float time, bool loop, Pose& out, Pose& scratch) {
+    out = restPoseOf(skeleton);
+    const float length = playing.length();
+    const float at = loop ? wrapped(time, length) : std::clamp(time, 0.0F, length);
+    float total = 0.0F;
+    for (const Motion& motion : playing.motions) {
+        const float clipTime = playing.blend ? at * motion.clip->getDuration() : at;
+        if (total == 0.0F) {
+            sampleClip(*motion.clip, clipTime, out);
+            total = motion.weight;
+            continue;
+        }
+        scratch = restPoseOf(skeleton);
+        sampleClip(*motion.clip, clipTime, scratch);
+        total += motion.weight;
+        blendPoses(out, scratch, motion.weight / total, out);  // a running weighted mean
+    }
+}
+
+/// @brief Asks @p assets for the file at @p path, so it is read: a graph names its clips' files by path.
+void askForPath(AnimationAssets& assets, const std::string& path, AnimateResult& result) {
+    if (path.empty()) {
         return;
     }
     try {
-        static_cast<void>(assets.load(state.animationsPath));
+        static_cast<void>(assets.load(path));
     } catch (const std::exception& error) {
         result.warnings.emplace_back(error.what());
     }
 }
 
+/// @brief Gives the motions of @p playing their share of a whole: a clip not loaded yet gives its share to the others.
+void normalize(Playing& playing) {
+    float sum = 0.0F;
+    for (const Motion& motion : playing.motions) {
+        sum += motion.weight;
+    }
+    for (Motion& motion : playing.motions) {
+        motion.weight /= sum;
+    }
+}
+
+/// @brief Adds to @p used the clips of @p pose that @p playing plays.
+void markUsed(const AnimatorPose& pose, const Playing& playing, std::vector<const BoundAnimatorClip*>& used) {
+    for (const std::shared_ptr<const BoundAnimatorClip>& owned : pose.clips) {
+        const BoundAnimatorClip& kept = *owned;
+        if (std::ranges::any_of(playing.motions,
+                                [&kept](const Motion& motion) { return &kept.bound == motion.clip; })) {
+            used.push_back(&kept);
+        }
+    }
+}
+
 /// @return The file a clip comes from: @p file, or the skeleton's when it is none.
 AssetId fileOf(AssetId file, AssetId skeleton) { return file != AssetId{} ? file : skeleton; }
+
+/// @brief Binds what an animator plays: the clip @p clip of the file @p file, or the motions of @p blend weighted
+/// at @p animator's parameters. Each clip it uses goes into @p used.
+Playing bindPlaying(AnimatorPose& pose, AnimationAssets& assets, const Animator& animator, AssetId file, AssetId clip,
+                    const AnimGraph* graph, const GraphState* blend, std::vector<const BoundAnimatorClip*>& used,
+                    AnimateResult& result) {
+    Playing playing{.motions = {}, .blend = blend != nullptr};
+    const auto bind = [&](AssetId motionFile, AssetId motionClip, float weight) {
+        const BoundClip* bound = boundClip(pose, assets, fileOf(motionFile, animator.skeleton), motionClip, result);
+        if (bound != nullptr) {
+            playing.motions.push_back(Motion{.clip = bound, .weight = weight});
+        }
+    };
+    if (blend == nullptr) {
+        bind(file, clip, 1.0F);
+    } else {
+        const std::vector<float> weights = weightsOf(animator, *graph, *blend);
+        for (std::size_t index = 0; index < blend->motions.size(); ++index) {
+            const GraphMotion& motion = blend->motions.at(index);
+            if (weights.at(index) > 0.0F) {
+                askForPath(assets, motion.animationsPath, result);
+                bind(motion.animations, motion.clipId, weights.at(index));
+            }
+        }
+        normalize(playing);
+    }
+    markUsed(pose, playing, used);
+    return playing;
+}
 }  // namespace
 
 AssetId clipId(std::string_view name) { return AssetId::fromPath(std::filesystem::path{name}); }
@@ -150,45 +279,44 @@ AnimateResult animate(Animator& animator, AnimatorPose& pose, AnimationAssets& a
         pose = AnimatorPose{.skeleton = skeleton->animations};
     }
     const model::Skeleton& bones = pose.skeleton->skeleton;
-    // At most the clip of the last frame, the new one and the one faded out are bound at once: no reallocation moves
-    // the clips the pointers below see.
-    pose.clips.reserve(kMostBoundClips);
-    const BoundClip* current =
-        boundClip(pose, assets, fileOf(animator.animations, animator.skeleton), animator.clip, result);
+    std::vector<const BoundAnimatorClip*> used;
+    std::vector<const BoundAnimatorClip*> unused;
+    const auto playingNow = [&](std::vector<const BoundAnimatorClip*>& into) {
+        return bindPlaying(pose, assets, animator, animator.animations, animator.clip, graph,
+                           blendOf(graph, animator.state, animator.clip), into, result);
+    };
+    Playing current = playingNow(unused);
     if (graph != nullptr && !animator.direct) {
-        const std::optional<float> duration = current != nullptr ? std::optional{current->getDuration()} : std::nullopt;
-        if (const std::optional<std::size_t> entered = stepGraph(animator, *graph, duration)) {
-            askForFile(assets, graph->states.at(*entered), result);
-            current = boundClip(pose, assets, fileOf(animator.animations, animator.skeleton), animator.clip, result);
+        const std::optional<float> length = current.motions.empty() ? std::nullopt : std::optional{current.length()};
+        if (const std::optional<std::size_t> entered = stepGraph(animator, *graph, length)) {
+            askForPath(assets, graph->states.at(*entered).animationsPath, result);
         }
     }
+    current = playingNow(used);
     result.finished = advance(animator, current, delta);
-    sample(bones, current, animator.time, animator.loop, pose.local);
+    sample(bones, current, animator.time, animator.loop, pose.local, pose.motion);
 
     if (animator.fadeDuration > 0.0F) {
-        const BoundClip* from =
-            boundClip(pose, assets, fileOf(animator.fromAnimations, animator.skeleton), animator.fromClip, result);
+        const Playing from = bindPlaying(pose, assets, animator, animator.fromAnimations, animator.fromClip, graph,
+                                         blendOf(graph, animator.fromState, animator.fromClip), used, result);
         animator.fade += delta;
-        animator.fromTime += animator.playing ? delta * animator.speed : 0.0F;
+        animator.fromTime += animator.playing ? delta * animator.speed * from.rate() : 0.0F;
         if (animator.fade >= animator.fadeDuration) {
             animator.fade = 0.0F;
             animator.fadeDuration = 0.0F;
             animator.fromClip = AssetId{};
             animator.fromAnimations = AssetId{};
+            animator.fromState = AssetId{};
             animator.fromTime = 0.0F;
         } else {
-            sample(bones, from, animator.fromTime, animator.loop, pose.from);
+            sample(bones, from, animator.fromTime, animator.loop, pose.from, pose.motion);
             blendPoses(pose.from, pose.local, animator.fade / animator.fadeDuration, pose.local);
         }
     }
-    // Only the current clip and the one faded out stay bound: a game that plays many clips does not keep them all.
-    std::erase_if(pose.clips, [&animator](const BoundAnimatorClip& bound) {
-        const bool current =
-            bound.animations == fileOf(animator.animations, animator.skeleton) && bound.clip == animator.clip;
-        const bool from = animator.fadeDuration > 0.0F &&
-                          bound.animations == fileOf(animator.fromAnimations, animator.skeleton) &&
-                          bound.clip == animator.fromClip;
-        return !current && !from;
+    // Only the clips playing and faded out stay bound: a game that plays many clips does not keep them all.
+    std::erase_if(pose.clips, [&used](const std::shared_ptr<const BoundAnimatorClip>& owned) {
+        const BoundAnimatorClip& bound = *owned;
+        return std::ranges::find(used, &bound) == used.end() && bound.bound.clip != nullptr;
     });
     toModelSpace(bones, pose.local, pose.model);
     jointMatrices(bones, pose.model, pose.joints);
