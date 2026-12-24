@@ -10,6 +10,12 @@ not contain a game: it runs one. A game is a folder of Luau scripts and assets (
 
 It is made for every kind of game, not one genre, in 2D and in 3D.
 
+![A wooden mannequin paints a red and blue A on the camera, then crosses it out](manual/pages/images/atelier-loop.webp)
+
+*The Atelier, the engine's 3D demo: a game folder of Luau scripts and assets, in
+[`examples/games/atelier/`](examples/games/atelier/)
+([walkthrough](https://ethancharpentier667.github.io/Aylo-Engine/atelier-walkthrough/)).*
+
 ## Features
 
 - **Entity Component System** on paged sparse sets, with change detection, events, hierarchy and scenes (capsules).
