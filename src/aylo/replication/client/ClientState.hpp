@@ -296,8 +296,18 @@ class AYLO_REPLICATION_API ClientState {
 
     /// @brief Records the values of the components of an entity, but those it already holds: the world sees a
     /// replicated component change only when its value does.
-    void writeValues(std::uint32_t networkId, const std::vector<snapshot::ComponentValue>& values,
+    /// @return Whether they all refer to entities the client knows: a reference to one it does not know is null.
+    bool writeValues(std::uint32_t networkId, const std::vector<snapshot::ComponentValue>& values,
                      const manifest::Manifest& manifest, ecs::Commands& commands);
+
+    /// @brief Gives up the parts of an older tick, if the snapshot is the first part received of a newer one.
+    /// @return Whether it is.
+    bool startParts(const snapshot::Snapshot& decoded);
+
+    /// @brief Records the values of every spawn and update of the snapshot. Those of a part that refer to an entity
+    /// not received yet are kept, to be written again once every part is in.
+    /// @return Whether the snapshot lists this client's player.
+    bool writeRecords(const snapshot::Snapshot& decoded, const manifest::Manifest& manifest, ecs::Commands& commands);
 
     /// @brief Records the removal of the components the snapshot lists.
     void removeComponents(const snapshot::Snapshot& decoded, const manifest::Manifest& manifest,
@@ -375,21 +385,24 @@ class AYLO_REPLICATION_API ClientState {
     std::uint32_t _applyingTick{0};        ///< While a snapshot is applied: its tick.
     std::uint32_t _heldSince{0};           ///< While a snapshot is applied: the last tick applied whole before it.
     Interpolator _interpolator;            ///< The values of the interpolated components.
-    std::uint32_t _lastProcessedInput{0};  ///< From the last snapshot applied.
+    std::uint32_t _lastProcessedInput{0};  ///< The last input the server's values of this client's player include.
     std::uint32_t _partTick{0};            ///< The tick of the parts being put together.
     std::uint8_t _partCount{0};            ///< How many parts that tick has.
     std::bitset<snapshot::kMaxParts> _partsSeen;    ///< The parts of that tick already applied.
     std::unordered_set<std::uint32_t> _partListed;  ///< The NetworkIds those parts listed.
-    std::uint32_t _nextInputSequence{1};            ///< The sequence of the next input sent.
-    std::optional<component::PlayerInput> _input;   ///< The game's input for the frame.
-    std::deque<input::InputSample> _recentInputs;   ///< The last three, oldest first.
-    bool _inputSampled{false};                      ///< An input was numbered since the last message.
-    Predictor _predictor;                           ///< Runs the predicted systems; empty: nothing is predicted.
-    std::deque<input::InputSample> _unconfirmed;    ///< Predicted inputs the server has not confirmed, oldest first.
-    std::uint32_t _confirmedButtons{0};             ///< The buttons of the last input confirmed.
-    bool _suspended{false};                         ///< Prediction stopped: the ring was full.
-    bool _reconcilePending{false};                  ///< A snapshot was applied since the last reconcile().
-    std::size_t _corrections{0};                    ///< See correctionCount().
+    /// @brief The values of those parts that refer to an entity no part has brought yet, by NetworkId: written again
+    /// once every part is in.
+    std::unordered_map<std::uint32_t, std::vector<snapshot::ComponentValue>> _partUnresolved;
+    std::uint32_t _nextInputSequence{1};           ///< The sequence of the next input sent.
+    std::optional<component::PlayerInput> _input;  ///< The game's input for the frame.
+    std::deque<input::InputSample> _recentInputs;  ///< The last three, oldest first.
+    bool _inputSampled{false};                     ///< An input was numbered since the last message.
+    Predictor _predictor;                          ///< Runs the predicted systems; empty: nothing is predicted.
+    std::deque<input::InputSample> _unconfirmed;   ///< Predicted inputs the server has not confirmed, oldest first.
+    std::uint32_t _confirmedButtons{0};            ///< The buttons of the last input confirmed.
+    bool _suspended{false};                        ///< Prediction stopped: the ring was full.
+    bool _reconcilePending{false};                 ///< A snapshot was applied since the last reconcile().
+    std::size_t _corrections{0};                   ///< See correctionCount().
     /// @brief The server's last value of each plain-data component of this client's player, by (NetworkId,
     /// ComponentId): what prediction restores before it replays, since a delta leaves out what did not change.
     std::unordered_map<std::uint64_t, std::vector<std::byte>> _authority;

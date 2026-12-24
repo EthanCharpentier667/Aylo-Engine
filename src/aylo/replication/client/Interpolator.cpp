@@ -105,8 +105,12 @@ void Interpolator::noteSnapshot(const std::uint32_t tick) noexcept { _newest = s
 void Interpolator::record(const std::uint64_t key, const std::uint32_t tick, const std::span<const std::byte> value,
                           const std::uint32_t heldSince) {
     std::vector<Sample>& samples = _tracks[key];
-    if (!samples.empty() && tick <= samples.back().tick) {
-        return;  // an older snapshot, or one already recorded
+    if (!samples.empty() && tick == samples.back().tick) {
+        samples.back().value.assign(value.begin(), value.end());
+        return;
+    }
+    if (!samples.empty() && tick < samples.back().tick) {
+        return;  // an older snapshot
     }
     if (!samples.empty() && samples.back().tick < heldSince && heldSince < tick) {
         Sample held{.tick = heldSince, .value = samples.back().value};

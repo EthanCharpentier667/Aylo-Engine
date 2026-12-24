@@ -77,8 +77,9 @@ class NullMapper final : public serialization::EntityMapper {
 class MapMapper final : public serialization::EntityMapper {
   public:
     /// @param entities The `NetworkId → Entity` map; it must outlive the mapper.
-    explicit MapMapper(const std::unordered_map<std::uint32_t, ecs::Entity>& entities) noexcept
-        : _entities{&entities} {}
+    /// @param unknown Set when a value refers to an entity the map lacks; null, or it must outlive the mapper.
+    explicit MapMapper(const std::unordered_map<std::uint32_t, ecs::Entity>& entities, bool* unknown = nullptr) noexcept
+        : _entities{&entities}, _unknown{unknown} {}
     ~MapMapper() override = default;
     MapMapper(const MapMapper& other) = delete;
     MapMapper& operator=(const MapMapper& other) = delete;
@@ -90,11 +91,18 @@ class MapMapper final : public serialization::EntityMapper {
 
     [[nodiscard]] ecs::Entity toLocal(const std::uint32_t networkId) const noexcept override {
         const auto found = _entities->find(networkId);
-        return found == _entities->end() ? ecs::Entity{} : found->second;
+        if (found != _entities->end()) {
+            return found->second;
+        }
+        if (_unknown != nullptr && networkId != 0) {
+            *_unknown = true;
+        }
+        return {};
     }
 
   private:
     const std::unordered_map<std::uint32_t, ecs::Entity>* _entities;  ///< The `NetworkId → Entity` map.
+    bool* _unknown;  ///< Set when a reference is to an entity the map lacks; may be null.
 };
 
 /// @brief Gives back the NetworkId of a local entity, to write a value of the world as the server wrote it.
@@ -306,6 +314,7 @@ void ClientState::reconnect(const network::io::Address& server, ecs::Commands& c
     _partCount = 0;
     _partsSeen.reset();
     _partListed.clear();
+    _partUnresolved.clear();
     _recentInputs.clear();
     _inputSampled = false;
     _input.reset();
@@ -470,15 +479,16 @@ void ClientState::spawnEntities(const snapshot::Snapshot& decoded, ecs::Commands
     }
 }
 
-void ClientState::writeValues(const std::uint32_t networkId, const std::vector<snapshot::ComponentValue>& values,
+bool ClientState::writeValues(const std::uint32_t networkId, const std::vector<snapshot::ComponentValue>& values,
                               const manifest::Manifest& manifest, ecs::Commands& commands) {
     const auto entity = _entities.find(networkId);
     if (entity == _entities.end()) {
-        return;
+        return true;
     }
     const ecs::Components& components = _world->getComponents();
     const auto& registry = components.getRegistry();
-    const MapMapper mapper{_entities};
+    bool unknown = false;
+    const MapMapper mapper{_entities, &unknown};
     const NetworkIdMapper back{_entities};
     const bool owned = isOwned(entity->second, values, manifest);
     for (const snapshot::ComponentValue& value : values) {
@@ -518,6 +528,7 @@ void ClientState::writeValues(const std::uint32_t networkId, const std::vector<s
             _pending.insert(key);
         }
     }
+    return !unknown;
 }
 
 void ClientState::removeComponents(const snapshot::Snapshot& decoded, const manifest::Manifest& manifest,
@@ -622,6 +633,34 @@ void ClientState::removeUnlistedComponents(const snapshot::Snapshot& decoded, co
     }
 }
 
+bool ClientState::startParts(const snapshot::Snapshot& decoded) {
+    if ((decoded.flags & snapshot::kPart) == 0 || decoded.tick == _partTick) {
+        return false;
+    }
+    _partTick = decoded.tick;
+    _partCount = decoded.partCount;
+    _partsSeen.reset();
+    _partListed.clear();
+    _partUnresolved.clear();
+    return true;
+}
+
+bool ClientState::writeRecords(const snapshot::Snapshot& decoded, const manifest::Manifest& manifest,
+                               ecs::Commands& commands) {
+    const bool isPart = (decoded.flags & snapshot::kPart) != 0;
+    const std::optional<std::uint32_t> player = localPlayerId();
+    bool hasPlayer = false;
+    const auto write = [&](const auto& record) {
+        hasPlayer = hasPlayer || record.networkId == player;
+        if (!writeValues(record.networkId, record.components, manifest, commands) && isPart) {
+            _partUnresolved.insert_or_assign(record.networkId, record.components);
+        }
+    };
+    std::ranges::for_each(decoded.spawns, write);
+    std::ranges::for_each(decoded.updates, write);
+    return hasPlayer;
+}
+
 bool ClientState::applySnapshot(const std::span<const std::byte> message, ecs::Commands& commands) {
     if (_manifestStatus != ManifestStatus::kAccepted || !_manifest) {
         ++_stale;
@@ -647,24 +686,15 @@ bool ClientState::applySnapshot(const std::span<const std::byte> message, ecs::C
     _heldSince = _lastWholeTick;
     // Every spawn first, so that a field can refer to an entity spawned by the same snapshot.
     spawnEntities(*decoded, commands);
-    for (const snapshot::SpawnRecord& record : decoded->spawns) {
-        writeValues(record.networkId, record.components, manifest, commands);
-    }
-    for (const snapshot::UpdateRecord& record : decoded->updates) {
-        writeValues(record.networkId, record.components, manifest, commands);
-    }
+    const bool startsParts = startParts(*decoded);
+    const bool hasPlayer = writeRecords(*decoded, manifest, commands);
     removeComponents(*decoded, manifest, commands);
     despawnEntities(*decoded, commands);
     const bool complete = (decoded->flags & snapshot::kComplete) != 0;
     if (isPart) {
-        if (decoded->tick != _partTick) {  // the first part of a newer tick: the older one's are given up
-            _partTick = decoded->tick;
-            _partCount = decoded->partCount;
-            _partsSeen.reset();
-            _partListed.clear();
-        }
         _partsSeen.set(decoded->part);
     }
+    const bool whole = !isPart || _partsSeen.count() == _partCount;
     if (complete) {
         removeUnlistedComponents(*decoded, manifest, commands);
         std::unordered_set<std::uint32_t> single;
@@ -672,19 +702,27 @@ bool ClientState::applySnapshot(const std::span<const std::byte> message, ecs::C
         for (const snapshot::SpawnRecord& record : decoded->spawns) {
             listed.insert(record.networkId);
         }
-        if (!isPart || _partsSeen.count() == _partCount) {
+        if (whole) {
             removeUnlistedEntities(listed, commands);
         }
     }
 
     _lastAppliedTick = decoded->tick;
     _interpolator.noteSnapshot(decoded->tick);
-    _interpolator.noteArrival(decoded->tick, localSeconds());
-    if (!isPart || _partsSeen.count() == _partCount) {
+    if (!isPart || startsParts) {  // the parts of a large world come over several ticks: that is not jitter
+        _interpolator.noteArrival(decoded->tick, localSeconds());
+    }
+    if (whole) {
+        for (const auto& [networkId, values] : std::exchange(_partUnresolved, {})) {
+            writeValues(networkId, values, manifest, commands);
+        }
         _lastWholeTick = decoded->tick;  // a part alone is not the world: the server must not send deltas from it
     }
-    _lastProcessedInput = decoded->lastProcessedInput;
-    _reconcilePending = true;
+    if (whole || hasPlayer) {
+        // The input and the player's values go together: replaying from one without the other would misplace it.
+        _lastProcessedInput = decoded->lastProcessedInput;
+        _reconcilePending = true;
+    }
     return true;
 }
 
