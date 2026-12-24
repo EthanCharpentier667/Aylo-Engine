@@ -17,9 +17,11 @@
 #include "SkinnedModels.hpp"
 #include "TestModels.hpp"
 #include "aylo/ecs/app/App.hpp"
+#include "aylo/ecs/event/EventCursor.hpp"
 #include "aylo/ecs/hierarchy/Parent.hpp"
 #include "aylo/ecs/resource/Resources.hpp"
 #include "aylo/ecs/world/World.hpp"
+#include "editor/anim/AnimGraphEdit.hpp"
 #include "editor/anim/AnimationPreview.hpp"
 #include "plugins/AssetDirectory.hpp"
 #include "plugins/animation/AnimGraph.hpp"
@@ -176,4 +178,34 @@ when = { parameter="go" }
     anim::stopGraph(world(), *preview);
     EXPECT_FALSE(anim::runsGraph(world(), *preview, id));
     EXPECT_EQ(world().getComponents().get<Animator>(preview->animated)->graph, aylo::core::asset::AssetId{});
+}
+
+TEST_F(AnimationPreviewTest, AMarkerPlacedInTheEditorFiresInTheGame) {
+    folder.write("models/steps.animgraph", std::string_view{"[state name=\"walk\" clip=\"Walk\"]\n"});
+    aylo::core::asset::AssetId id;
+    {
+        auto graphs = world().getResources().getMut<aylo::plugins::animation::AnimGraphAssets>();
+        id = graphs->load("models/steps.animgraph");
+        ASSERT_NE(graphs->read(id)->graph, nullptr);
+        aylo::plugins::animation::AnimGraph edited = *graphs->get(id)->graph;
+        const auto [section, marker] = anim::addMarker(edited, "Walk", 0.0F);
+        edited.clips.at(section).markers.at(marker).name = "footstep";
+        anim::GraphCheck check = anim::checked(edited);
+        ASSERT_TRUE(check.graph) << check.error;
+        ASSERT_TRUE(graphs->replace(id, std::move(*check.graph)));
+    }
+    std::string error;
+    std::optional<anim::AnimationPreview> preview = anim::previewModel(world(), "models/walker.glb", error);
+    ASSERT_TRUE(preview) << error;
+
+    anim::runGraph(world(), *preview, id);
+    app.runFrame();
+
+    aylo::ecs::EventCursor cursor;
+    std::vector<std::string> heard;
+    for (const aylo::plugins::animation::AnimationMarker& event :
+         world().getEvents().read<aylo::plugins::animation::AnimationMarker>(cursor)) {
+        heard.push_back(std::string{event.name.view()});
+    }
+    EXPECT_EQ(heard, std::vector<std::string>{"footstep"});
 }

@@ -208,3 +208,27 @@ TEST(AnimGraphEdit, AnEditIsUndoneAndAFileReadAgainStartsTheHistoryOver) {
     EXPECT_TRUE(history.endStep(id, walk(), 3, copy));  // read again from its file, with no edit
     EXPECT_FALSE(history.nextUndo(id));
 }
+
+TEST(AnimGraphEdit, MarkersArePlacedMovedAndRemovedInTheirClipsSection) {
+    AnimGraph graph = walk();
+    const auto [section, step] = anim::addMarker(graph, "Walk", 0.25F);
+    const auto [same, hit] = anim::addMarker(graph, "Walk", 0.9F, 1.5F);
+    EXPECT_EQ(same, section);
+    EXPECT_EQ(graph.clips.at(section).markers.at(hit).to, std::optional{1.0F});
+    EXPECT_EQ(anim::clipSectionOf(graph, "Walk"), std::optional{section});
+    EXPECT_FALSE(anim::clipSectionOf(graph, "Idle"));
+
+    anim::moveMarker(graph.clips.at(section).markers.at(hit), -0.5F);
+    EXPECT_FLOAT_EQ(graph.clips.at(section).markers.at(hit).from, 0.4F);
+    EXPECT_FLOAT_EQ(*graph.clips.at(section).markers.at(hit).to, 0.5F);
+    anim::moveMarker(graph.clips.at(section).markers.at(hit), 1.0F);  // kept within the clip, its length kept
+    EXPECT_FLOAT_EQ(graph.clips.at(section).markers.at(hit).from, 0.9F);
+    EXPECT_FLOAT_EQ(*graph.clips.at(section).markers.at(hit).to, 1.0F);
+    const AnimGraph again = read(graph);
+    ASSERT_EQ(again.clips.size(), 1U);
+    EXPECT_EQ(again.clips.at(0).markers.size(), 2U);
+
+    anim::removeMarker(graph, section, step);
+    anim::removeMarker(graph, section, 0);
+    EXPECT_TRUE(graph.clips.empty());
+}
