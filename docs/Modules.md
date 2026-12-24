@@ -192,7 +192,8 @@ architecture rules, and this file keeps the detail, which changes with every fea
       sides of `AnimationSides`. `AnimatorSync.hpp`: the replicated `AnimatorSync` the server writes (PostUpdate
       system `aylo.Animation.Sync`) and each client's animator follows (`aylo.Animation.Follow`). Root motion: the
       `RootMotion` component the Animate system writes from a `rootMotion` state, applied to the `Transform3D` by
-      `aylo.Animation.ApplyRootMotion` unless `Animator::applyRootMotion` is off. Design and plan
+      `aylo.Animation.ApplyRootMotion` unless `Animator::applyRootMotion` is off. `Constraints.hpp`: the `LookAt` and
+      `TwoBoneIK` components of exposed bones and their solvers, run by `aylo.Animation.Constrain`. Design and plan
       in `docs/animation/design.md`.
     - `plugins/audio/` (`aylo::plugins::audio`) — `AudioPlugin`: `AudioRegistry` (starts the device the settings name,
       `"null"` always registered, as `NullAudioDevice`), `AudioConfig`, `AudioVolumes`, the `AudioAssets` resource (sounds by `AssetId`, opened

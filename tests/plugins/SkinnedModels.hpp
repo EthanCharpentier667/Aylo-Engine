@@ -30,6 +30,12 @@ inline constexpr auto kRootWalkGlb = std::to_array<unsigned char>({
 #include "root_walk.glb.h"
 });
 
+// The IK test model, made by data/make_leg.py: a leg of three bones, "Hip" (1 m up), "Knee" (0.5 m up, 0.1 m forward)
+// and "Foot" (on the ground, pointing forward, +z), no clip.
+inline constexpr auto kLegGlb = std::to_array<unsigned char>({
+#include "leg.glb.h"
+});
+
 /// @return The bytes of an embedded file, without bin2c's null terminator.
 template <std::size_t N>
 std::span<const std::byte> bytesOf(const std::array<unsigned char, N>& file) {

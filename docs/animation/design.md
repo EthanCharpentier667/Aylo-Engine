@@ -384,6 +384,24 @@ workflow, a character in one FBX and each animation in another (`Pose.AClipOfAno
 - **Not replicated**: each side extracts the same motion from the animator ANIM-10 keeps close; the server's transform
   is what clients see of the entity, as for any other move.
 
+## Look-at and two-bone IK (ANIM-14)
+
+- **The components** (`Constraints.hpp`), on the entity of an exposed bone, both sides, not replicated:
+  `LookAt {target, axis, maxAngle, weight}` and `TwoBoneIK {target, pole, usePole, weight}`, the latter on the end
+  bone of the chain (its parent and grandparent are the middle and the start). Targets are in the world, as a script
+  gets them from a raycast; a bone rotation (ANIM-13) stays in the model's space.
+- **The solvers** (`Constraints.cpp`, plain math on a skeleton and its pose): `solveLookAt()` turns the bone's axis
+  toward the target, no further than `maxAngle` from its animated direction. `solveTwoBone()` bends the middle bone
+  so that the chain spans the distance to the target (the law of cosines, about the animation's bend axis, clamped
+  to the chain's length), swings the start so that the end points at the target, then, with a pole, twists the chain
+  about the line to the target so that the middle bone points to the pole. The end bone keeps its animated model-space
+  rotation. Each solved local rotation is slerped from the animated one by `weight`.
+- **The system** `aylo.Animation.Constrain` (PostUpdate, both sides): after Animate and ApplyRootMotion, so the
+  targets meet the model where it is drawn this frame; before ExposeBones and the transforms' propagation, so the
+  bone entities and their children follow. It brings the targets into the model's space through the inverse of the
+  animated entity's world transform (its `Transform3D` combined with its parent's last `GlobalTransform3D`), runs the
+  constraints in the skeleton's order (on one bone the IK first), and rewrites the joint matrices.
+
 ## Not in this plan
 
 Retargeting between different skeletons, morph targets (blend shapes), animation compression, GPU or compute

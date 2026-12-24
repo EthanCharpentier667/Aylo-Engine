@@ -12,18 +12,22 @@
 #include <cstddef>
 #include <filesystem>
 #include <format>
+#include <glm/ext/matrix_float4x4.hpp>
 #include <glm/ext/quaternion_float.hpp>
 #include <glm/ext/quaternion_geometric.hpp>
 #include <glm/ext/quaternion_trigonometric.hpp>
 #include <glm/ext/vector_float3.hpp>
 #include <glm/ext/vector_float4.hpp>
+#include <glm/matrix.hpp>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "aylo/core/reload/HotReloader.hpp"
@@ -44,6 +48,7 @@
 #include "aylo/ecs/time/Time.hpp"
 #include "aylo/ecs/type/String.hpp"
 #include "aylo/ecs/type/TypeInfo.hpp"
+#include "aylo/model/Skeleton.hpp"
 #include "core/asset/AssetId.hpp"
 #include "plugins/AssetDirectory.hpp"
 #include "plugins/AssetLoaders.hpp"
@@ -57,8 +62,11 @@
 #include "plugins/animation/Animator.hpp"
 #include "plugins/animation/AnimatorSync.hpp"
 #include "plugins/animation/Bone.hpp"
+#include "plugins/animation/Constraints.hpp"
 #include "plugins/animation/Markers.hpp"
+#include "plugins/animation/Pose.hpp"
 #include "plugins/transform/Transform.hpp"
+#include "plugins/transform/TransformMath.hpp"
 #include "plugins/transform/TransformPlugin.hpp"
 
 namespace aylo::plugins::animation {
@@ -181,6 +189,107 @@ void applyRootMotion(ecs::Query<const Animator, const RootMotion, transform::Tra
     }
 }
 
+/// @brief The constraints of the bones of one animated entity, in the world.
+struct WorldConstraints {
+    std::vector<std::pair<core::asset::AssetId, LookAt>> lookAts;    ///< By bone id.
+    std::vector<std::pair<core::asset::AssetId, TwoBoneIK>> chains;  ///< By the end bone's id.
+};
+
+/// @return The constraints scripts put on exposed bones, by animated entity.
+std::unordered_map<ecs::Entity, WorldConstraints> constraintsOf(
+    ecs::Query<const Bone, ecs::Optional<const LookAt>, ecs::Optional<const TwoBoneIK>>& bones) {
+    std::unordered_map<ecs::Entity, WorldConstraints> constraints;
+    for (auto [entity, bone, lookAt, chain] : bones) {
+        if (lookAt != nullptr && lookAt->weight > 0.0F) {
+            constraints[bone.animator].lookAts.emplace_back(bone.name, *lookAt);
+        }
+        if (chain != nullptr && chain->weight > 0.0F) {
+            constraints[bone.animator].chains.emplace_back(bone.name, *chain);
+        }
+    }
+    return constraints;
+}
+
+/// @return The index of the bone whose id is @p name in @p pose, if it has one.
+std::optional<std::size_t> boneIndexOf(const AnimatorPose& pose, core::asset::AssetId name) {
+    const auto found = std::ranges::find(pose.boneIds, name);
+    return found != pose.boneIds.end() ? std::optional{static_cast<std::size_t>(found - pose.boneIds.begin())}
+                                       : std::nullopt;
+}
+
+/// A constraint of one bone, in the model's space, by the bone's index.
+using Goal = std::pair<std::size_t, std::variant<LookAtGoal, TwoBoneGoal>>;
+
+/// @return Where the entity placed by @p local under @p parent is in the world this frame: its parent's last world
+/// pose (none: the world's origin) and its own transform as it is now.
+transform::GlobalTransform3D worldOf(const transform::Transform3D& local, const ecs::Parent* parent,
+                                     ecs::Query<const transform::GlobalTransform3D>& globals) {
+    transform::GlobalTransform3D above;
+    if (parent != nullptr) {
+        if (const auto placed = globals.get(parent->entity)) {
+            const auto& [ignored, global] = *placed;
+            above = global;
+        }
+    }
+    return transform::combine(above, local);
+}
+
+/// @return The constraints of @p constraints whose bone @p pose has, brought into the model's space by @p toModel, in
+/// the skeleton's order (on one bone, the chain first: a look-at on its end bone aims from where the chain put it).
+std::vector<Goal> goalsOf(const WorldConstraints& constraints, const AnimatorPose& pose, const glm::mat4& toModel) {
+    const auto inModel = [&toModel](const glm::vec3& point) { return glm::vec3{toModel * glm::vec4{point, 1.0F}}; };
+    std::vector<Goal> goals;
+    for (const auto& [name, chain] : constraints.chains) {
+        if (const std::optional<std::size_t> bone = boneIndexOf(pose, name)) {
+            goals.emplace_back(*bone,
+                               TwoBoneGoal{.bone = *bone,
+                                           .target = inModel(chain.target),
+                                           .pole = chain.usePole ? std::optional{inModel(chain.pole)} : std::nullopt,
+                                           .weight = chain.weight});
+        }
+    }
+    for (const auto& [name, lookAt] : constraints.lookAts) {
+        if (const std::optional<std::size_t> bone = boneIndexOf(pose, name)) {
+            goals.emplace_back(*bone, LookAtGoal{.bone = *bone,
+                                                 .target = inModel(lookAt.target),
+                                                 .axis = lookAt.axis,
+                                                 .maxAngle = lookAt.maxAngle,
+                                                 .weight = lookAt.weight});
+        }
+    }
+    std::ranges::stable_sort(goals, {}, &Goal::first);
+    return goals;
+}
+
+/// @brief PostUpdate: turns the bones of the LookAt and TwoBoneIK constraints of each animated entity toward their
+/// targets, brought from the world into the model's space by the entity's transform as it is this frame (its root
+/// motion applied), parents' bones first.
+void constrainBones(
+    ecs::Query<const Bone, ecs::Optional<const LookAt>, ecs::Optional<const TwoBoneIK>> bones,
+    ecs::Query<const Animator, AnimatorPose, const transform::Transform3D, ecs::Optional<const ecs::Parent>> animators,
+    ecs::Query<const transform::GlobalTransform3D> globals) {
+    const std::unordered_map<ecs::Entity, WorldConstraints> constraints = constraintsOf(bones);
+    if (constraints.empty()) {
+        return;
+    }
+    for (auto [entity, animator, pose, local, parent] : animators) {
+        const auto found = constraints.find(entity);
+        if (found == constraints.end() || pose->skeleton == nullptr || pose->model.empty()) {
+            continue;
+        }
+        const glm::mat4 toModel = glm::inverse(transform::toMatrix(worldOf(local, parent, globals)));
+        const model::Skeleton& skeleton = pose->skeleton->skeleton;
+        for (const auto& [bone, goal] : goalsOf(found->second, *pose, toModel)) {
+            if (const auto* lookAt = std::get_if<LookAtGoal>(&goal)) {
+                solveLookAt(skeleton, pose->local, pose->model, *lookAt);
+            } else if (const auto* chain = std::get_if<TwoBoneGoal>(&goal)) {
+                static_cast<void>(solveTwoBone(skeleton, pose->local, pose->model, *chain));
+            }
+        }
+        jointMatrices(skeleton, pose->model, pose->joints);
+    }
+}
+
 /// @brief PostUpdate, on a server: writes in each AnimatorSync what its animator plays, when it changed, and its times
 /// once in kResyncSeconds; gives one to each animator that is replicated and has none.
 void syncAnimators(ecs::Res<ecs::Time> time, ecs::Commands& commands,
@@ -300,6 +409,8 @@ void AnimationPlugin::build(ecs::App& app) {
     static_cast<void>(app.getWorld().getComponents().registerType<AnimatorPose>());
     static_cast<void>(app.getWorld().getComponents().registerType<Bone>());
     static_cast<void>(app.getWorld().getComponents().registerType<RootMotion>());
+    static_cast<void>(app.getWorld().getComponents().registerType<LookAt>());
+    static_cast<void>(app.getWorld().getComponents().registerType<TwoBoneIK>());
     static_cast<void>(app.getWorld().getComponents().registerType<AnimatorSync>(
         {.presence = ecs::Presence::kBoth, .replication = ecs::ReplicationMode::kEveryChange}));
     static_cast<void>(app.getWorld().getEvents().registerType<AnimatorFinished>());
@@ -316,6 +427,16 @@ void AnimationPlugin::build(ecs::App& app) {
     // Before the bones are placed and the transforms propagated, after they are recorded and blended, as the bones.
     app.addSystem(ecs::Phase::kPostUpdate, std::string{kApplyRootMotionSystem}, &applyRootMotion)
         .after(std::string{kAnimateSystem})
+        .after(std::string{transform::TransformPlugin::kInsertSystem})
+        .after(std::string{transform::TransformPlugin::kInterpolateSystem})
+        .before(std::string{kExposeBonesSystem})
+        .before(std::string{transform::TransformPlugin::kPropagateSystem})
+        .setSide(ecs::Side::kBoth);
+    // After the root motion moved the entity, so the targets meet the model where it is drawn; before the bones are
+    // placed.
+    app.addSystem(ecs::Phase::kPostUpdate, std::string{kConstrainSystem}, &constrainBones)
+        .after(std::string{kAnimateSystem})
+        .after(std::string{kApplyRootMotionSystem})
         .after(std::string{transform::TransformPlugin::kInsertSystem})
         .after(std::string{transform::TransformPlugin::kInterpolateSystem})
         .before(std::string{kExposeBonesSystem})
