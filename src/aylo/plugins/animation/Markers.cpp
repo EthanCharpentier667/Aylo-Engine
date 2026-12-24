@@ -64,7 +64,7 @@ void collect(const std::vector<Point>& points, float low, bool withLow, float hi
 
 void crossMarkers(const GraphClip& clip, float from, float moved, bool loop, bool fromStart,
                   std::vector<MarkerCrossing>& out) {
-    if (clip.markers.empty() || (moved == 0.0F && !fromStart)) {
+    if (clip.markers.empty() || moved == 0.0F) {
         return;
     }
     const bool forward = moved >= 0.0F;
