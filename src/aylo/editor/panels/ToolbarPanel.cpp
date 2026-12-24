@@ -164,6 +164,7 @@ void drawViewMenuItems(EditorState& state) {
     ImGui::MenuItem("Stats", nullptr, &state.showStats);
     ImGui::MenuItem("Particles", nullptr, &state.showParticles);
     ImGui::MenuItem("Animation", nullptr, &state.showAnimation);
+    ImGui::MenuItem("Animator", nullptr, &state.showAnimator);
     ImGui::MenuItem("Console", nullptr, &state.showConsole);
     ImGui::MenuItem("Plugins", nullptr, &state.showPlugins);
     ImGui::MenuItem("Server", nullptr, &state.showServer);
@@ -173,7 +174,7 @@ void drawViewMenuItems(EditorState& state) {
         state.showGame = state.showScene = state.showHierarchy = state.showInspector = state.showAssets =
             state.showStats = true;
         state.showParticles = state.showConsole = state.showPlugins = state.showServer = state.showBehaviours = true;
-        state.showAnimation = true;
+        state.showAnimation = state.showAnimator = true;
     }
 }
 

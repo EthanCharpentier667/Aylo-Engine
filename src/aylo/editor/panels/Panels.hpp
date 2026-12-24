@@ -26,7 +26,8 @@ namespace aylo::editor::panels {
 AYLO_EDITOR_API void drawToolbar(EditorState& state, contract::platform::IPlatform& platform);
 
 /// @brief Undoes the newest edit of what is shown (Edit > Undo, Ctrl+Z): of the scene or actor being edited (not
-/// while playing), of the material the Inspector shows, or of the particle effect the Particles panel shows.
+/// while playing), of the material the Inspector shows, of the particle effect the Particles panel shows, or of the
+/// animation graph the Animator panel shows.
 AYLO_EDITOR_API void undoEdit(EditorState& state);
 
 /// @brief Redoes the newest undone edit of what is shown (Edit > Redo, Ctrl+Shift+Z or Ctrl+Y).
@@ -91,6 +92,15 @@ AYLO_EDITOR_API void drawParticlesPanel(EditorState& state);
 
 /// @brief Reads the effect file @p path (in the assets) if it is not known yet, and shows it in the Particles panel.
 AYLO_EDITOR_API void openEffect(EditorState& state, const std::string& path);
+
+/// @brief The Animator panel: the animation graph opened (openAnimGraph()) as a node graph per layer, its parameters
+/// on the left, the state or transition selected in an inspector on the right. Each edit is checked by writing the
+/// graph and reading it back, applied in place (the animators running it follow at once) and undone with Ctrl+Z; Save
+/// writes the file. "Preview" runs the graph on the Animation panel's model, its parameters set by hand.
+AYLO_EDITOR_API void drawAnimatorPanel(EditorState& state);
+
+/// @brief Reads the graph file @p path (in the assets) if it is not known yet, and shows it in the Animator panel.
+AYLO_EDITOR_API void openAnimGraph(EditorState& state, const std::string& path);
 
 /// @brief The Actor windows: one tab per capsule opened alone (openPrefab()), docked with the Game panel, which goes on
 /// showing the game. The tab in front is drawn from the renderer's preview and edited; the wheel zooms. None while no

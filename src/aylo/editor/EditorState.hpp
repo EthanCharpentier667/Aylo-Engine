@@ -28,6 +28,7 @@
 #include "editor/anim/AnimationPreview.hpp"
 #include "editor/behaviour/BehaviourCatalog.hpp"
 #include "editor/console/ConsoleLog.hpp"
+#include "editor/graph/NodeGraph.hpp"
 #include "editor/gui/GuiContext.hpp"
 #include "editor/gui/GuiInput.hpp"
 #include "editor/play/PlaySession.hpp"
@@ -39,6 +40,7 @@
 #include "editor/scene/Timeline.hpp"
 #include "editor/server/ServerPanelState.hpp"
 #include "editor/server/ServerSupervisor.hpp"
+#include "plugins/animation/AnimGraph.hpp"
 #include "plugins/capsule/Capsule.hpp"
 #include "plugins/particle/ParticleEffect.hpp"
 #include "plugins/shader/Material.hpp"
@@ -158,8 +160,10 @@ struct AYLO_EDITOR_API EditorState {
     scene::KeyedHistory<core::asset::AssetId, plugins::shader::Material>
         materialHistory;  ///< The undo and redo of the materials edited in the Inspector.
     scene::KeyedHistory<core::asset::AssetId, plugins::particle::ParticleEffect>
-        effectHistory;           ///< The undo and redo of the particle effects edited.
-    std::uint64_t editClock{0};  ///< Stamps the steps of all three: Undo takes back the newest of what is shown.
+        effectHistory;  ///< The undo and redo of the particle effects edited.
+    scene::KeyedHistory<core::asset::AssetId, plugins::animation::AnimGraph>
+        graphHistory;            ///< The undo and redo of the animation graphs edited in the Animator panel.
+    std::uint64_t editClock{0};  ///< Stamps the steps of all of them: Undo takes back the newest of what is shown.
     ecs::Entity selected;        ///< The entity the Inspector shows while playing.
 
     AssetAction assetAction{AssetAction::kNone};    ///< What the Assets panel's popup asks for.
@@ -234,6 +238,16 @@ struct AYLO_EDITOR_API EditorState {
     float animationSpeed{1.0F};                            ///< How fast the Animation panel plays its clip.
     bool animationLoop{true};                              ///< Whether it loops it.
     std::string animationMessage;                          ///< Why the last model dropped on it was not shown.
+    bool showAnimator{true};                               ///< Whether the Animator panel is open.
+    std::optional<core::asset::AssetId> selectedGraph;     ///< The animation graph the Animator panel edits.
+    std::vector<core::asset::AssetId> unsavedGraphs;       ///< The graphs changed since they were read or saved.
+    graph::NodeGraph animatorGraph;                        ///< The Animator panel's view and selection of the graph.
+    std::size_t animatorLayer{0};                          ///< The layer of the graph it shows.
+    glm::vec2 animatorMenuAt{0.0F};                        ///< Where its canvas menu was opened, in the graph.
+    bool animatorFrame{true};                              ///< Whether it fits the layer in its view next frame.
+    std::string animatorMessage;                           ///< Why its last edit was refused; "": none was.
+    std::array<char, 256> graphPath{};                     ///< The path the Animator panel's New asks for.
+    bool openGraphPopup{false};                            ///< Whether that popup opens at the end of the panel.
     std::vector<behaviour::BehaviourEntry> behaviours;     ///< What the Behaviours panel shows (catalogBehaviours()).
     double behavioursRead{-1.0};                    ///< When behaviours was read, in ImGui's seconds; below 0: never.
     bool showExport{false};                         ///< Whether the Export panel is open (File > Export...).
@@ -262,6 +276,9 @@ struct AYLO_EDITOR_API EditorState {
 
     /// @brief Notes that the particle effect @p id changed: it is not saved, and the change can be undone.
     void markEffectChanged(core::asset::AssetId id, std::string_view label);
+
+    /// @brief Notes that the animation graph @p id changed: it is not saved, and the change can be undone.
+    void markGraphChanged(core::asset::AssetId id, std::string_view label);
 
     /// @brief Notes that the edited capsule changed through the history itself (an undo, a redo): it is not saved.
     void markEditedRestored();

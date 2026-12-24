@@ -114,6 +114,13 @@ void EditorState::markEffectChanged(const core::asset::AssetId id, const std::st
     }
 }
 
+void EditorState::markGraphChanged(const core::asset::AssetId id, const std::string_view label) {
+    graphHistory.changed(id, label, ++editClock);
+    if (std::ranges::find(unsavedGraphs, id) == unsavedGraphs.end()) {
+        unsavedGraphs.push_back(id);
+    }
+}
+
 void EditorState::markEditedRestored() {
     keptChanged = true;
     if (const auto edited = getEdited(); edited && !isEditedUnsaved()) {
