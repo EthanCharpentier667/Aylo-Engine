@@ -54,7 +54,7 @@ class AYLO_REPLICATION_API Interpolator {
     /// @param seconds When it arrived, on any clock that only goes forward.
     void noteArrival(std::uint32_t tick, double seconds);
 
-    /// @brief Records the value a component has at @p tick.
+    /// @brief Records the value a component has at @p tick, in place of the one recorded for that tick, if any.
     /// @param key The component of an entity.
     /// @param tick The server tick of the snapshot that gave it.
     /// @param value The component's bytes: plain data.

@@ -370,6 +370,11 @@ carried it (section 10, `lastAppliedSnapshot`). Applying the same snapshot twice
   records do not list at once, but despawns the entities no part listed only once every part of the tick is in. A part
   of a tick older than the last applied, or a part already applied, MUST be ignored; the first part of a newer tick
   abandons the parts of an older one, which then despawns nothing.
+- The parts of a world too large for one tick come over several, all with the `tick` of the first, and are sent again
+  until the client confirms that tick. No other snapshot is sent to it meanwhile.
+- A reference to an entity no part has brought yet reads as none, and MUST be set once every part is in.
+- The last processed input goes with the values of the client's own entity: a client that predicts takes it from the
+  part that lists that entity, or once every part is in.
 
 ### 9.1 Component values
 

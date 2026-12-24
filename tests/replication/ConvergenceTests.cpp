@@ -29,6 +29,7 @@
 #include "aylo/network/Types.hpp"
 #include "aylo/network/client/ClientEvent.hpp"
 #include "aylo/network/io/Address.hpp"
+#include "aylo/network/protocol/Constants.hpp"
 #include "aylo/network/server/RoomMessages.hpp"
 #include "aylo/replication/ReplicationPlugin.hpp"
 #include "aylo/replication/ReplicationSettings.hpp"
@@ -134,8 +135,12 @@ class Harness {
     void tick(const Link& link, Game game) {
         ++_tick;
         game(*this);
+        std::size_t sent = 0;
         for (network::server::SendMessage& message : buildSnapshots()) {
             _bytesSent += message.payload.size();
+            if (++sent > network::protocol::kMaxDatagramsPerFlush) {
+                continue;  // the transport drops what a flush cannot send
+            }
             send(_toClient, link, std::move(message.payload));
         }
         for (network::Bytes& payload : arrived(_toClient)) {
@@ -160,6 +165,30 @@ class Harness {
     void playRandomly(const Link& link) {
         tick(link, [](Harness& harness) { harness.changeRandomly(); });
     }
+
+    /// @brief A tick where every entity moves.
+    void moveAll(const Link& link) {
+        tick(link, [](Harness& harness) {
+            for (const Entity entity : harness._alive) {
+                harness.serverWorld().getComponents().getMut<Position>(entity)->x += 1.F;
+            }
+        });
+    }
+
+    /// @brief Spawns @p count entities that each follow another one, half of them one spawned later.
+    void spawnFollowers(const std::size_t count) {
+        const std::size_t first = _alive.size();
+        for (std::size_t index = 0; index < count; ++index) {
+            static_cast<void>(spawn(static_cast<float>(index)));
+        }
+        for (std::size_t index = 0; index < count; ++index) {
+            const Entity target = _alive.at(first + ((index + (count / 2)) % count));
+            static_cast<void>(serverWorld().getComponents().add(_alive.at(first + index), Follow{.target = target}));
+        }
+    }
+
+    /// @return The current server tick.
+    [[nodiscard]] std::uint32_t tickCount() const noexcept { return _tick; }
 
     /// @brief A tick where the game changes nothing.
     void stayQuiet(const Link& link) {
@@ -338,7 +367,7 @@ TEST(ReplicationConvergence, ConvergesWithAWorldSplitIntoParts) {
 }
 
 TEST(ReplicationConvergence, ConvergesWithManyEntitiesMovingAtOnce) {
-    // Most deltas are too big for one message here: the server falls back to complete snapshots in parts.
+    // Most deltas are too big for one message here: they come in parts.
     Harness harness{6};
     const Link link{.loss = 0.1, .maxDelay = 2};
     harness.tick(link, [](Harness& game) {
@@ -347,6 +376,54 @@ TEST(ReplicationConvergence, ConvergesWithManyEntitiesMovingAtOnce) {
         }
     });
     playThenSettle(harness, link, 100);
+    harness.expectConverged();
+}
+
+/// @brief Entities of about 23 bytes each: a world of some 15 parts, twice what a tick can send (#310).
+constexpr std::size_t kLargeWorld = 600;
+
+TEST(ReplicationConvergence, AWorldLargerThanATickReachesAClientThatConnectsToIt) {
+    for (const Link& link : {Link{}, Link{.loss = 0.1, .maxDelay = 3}}) {
+        Harness harness{8};
+        harness.tick(link, [](Harness& game) { game.spawnFollowers(kLargeWorld); });
+        for (int tick = 0; tick < 80; ++tick) {
+            harness.stayQuiet(link);
+        }
+        harness.expectConverged();
+        // Then deltas again, from the world it got: nothing changes, so next to nothing is sent.
+        const std::size_t before = harness.bytesSent();
+        harness.stayQuiet(link);
+        EXPECT_LT(harness.bytesSent() - before, 100U);
+    }
+}
+
+TEST(ReplicationConvergence, AWorldLargerThanATickConvergesWhenAllOfItChangesInOneTick) {
+    for (const Link& link : {Link{}, Link{.loss = 0.1, .maxDelay = 3}}) {
+        Harness harness{9};
+        for (int tick = 0; tick < 60; ++tick) {  // a few at a time, in deltas
+            harness.tick(link, [](Harness& game) { game.spawnFollowers(kLargeWorld / 60); });
+        }
+        harness.moveAll(link);
+        for (int tick = 0; tick < 80; ++tick) {
+            harness.stayQuiet(link);
+        }
+        harness.expectConverged();
+    }
+}
+
+TEST(ReplicationConvergence, AWorldLargerThanATickThatNeverRestsKeepsReachingTheClient) {
+    Harness harness{10};
+    const Link link{.loss = 0.02, .maxDelay = 3};
+    harness.tick(link, [](Harness& game) { game.spawnFollowers(kLargeWorld); });
+    for (int tick = 0; tick < 200; ++tick) {
+        harness.moveAll(link);
+        if (tick > 60) {
+            ASSERT_LT(harness.tickCount() - harness.client().lastWholeTick(), 60U) << "the client is frozen";
+        }
+    }
+    for (int tick = 0; tick < 80; ++tick) {
+        harness.stayQuiet(link);
+    }
     harness.expectConverged();
 }
 

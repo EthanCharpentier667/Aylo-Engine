@@ -619,6 +619,39 @@ TEST_F(ClientStateTest, ThePartsOfAnIncompleteSnapshotRemoveNothing) {
     EXPECT_TRUE(_world.getComponents().has<Follow>(_state.find(1)));
 }
 
+TEST_F(ClientStateTest, AReferenceToAnEntityOfALaterPartIsSetOnceAllAreIn) {
+    accept();
+    ASSERT_TRUE(apply(
+        partOf(2, 0, 3, {{.networkId = 1, .components = {position(1.F, 1.F), cargo({}, {2, 3}, 4.F), follow(3)}}})));
+    ASSERT_TRUE(apply(partOf(2, 2, 3, {{.networkId = 3, .components = {position(3.F, 3.F)}}})));
+    EXPECT_EQ(_world.getComponents().get<Follow>(_state.find(1))->target, Entity{});
+    ASSERT_TRUE(apply(partOf(2, 1, 3, {{.networkId = 2, .components = {position(2.F, 2.F)}}})));
+    EXPECT_EQ(_world.getComponents().get<Follow>(_state.find(1))->target, _state.find(3));
+    const auto* cargoOf = _world.getComponents().get<aylo::test::server::Cargo>(_state.find(1));
+    EXPECT_EQ(cargoOf->crew, (std::vector<Entity>{_state.find(2), _state.find(3)}));
+}
+
+TEST_F(ClientStateTest, APartConfirmsAnInputOnlyWithThePlayerOrOnceAllAreIn) {
+    accept();
+    _state.handle(network::client::ConnectionAccepted{.client = 7}, _layout, _commands);
+    ASSERT_TRUE(apply({.tick = 1,
+                       .lastProcessedInput = 1,
+                       .spawns = {{.networkId = 1, .components = {position(0.F, 0.F)}},
+                                  {.networkId = 2, .components = {owner(7)}}}}));
+    const auto part = [&](const std::uint32_t tick, const std::uint8_t index, const std::uint32_t input,
+                          std::vector<snapshot::SpawnRecord> spawns) {
+        snapshot::Snapshot body = partOf(tick, index, 2, std::move(spawns));
+        body.lastProcessedInput = input;
+        return apply(body);
+    };
+    ASSERT_TRUE(part(2, 0, 5, {{.networkId = 1, .components = {position(1.F, 0.F)}}}));
+    EXPECT_EQ(_state.lastProcessedInput(), 1U) << "the player still is where input 1 left it";
+    ASSERT_TRUE(part(2, 1, 5, {{.networkId = 2, .components = {owner(7)}}}));
+    EXPECT_EQ(_state.lastProcessedInput(), 5U);
+    ASSERT_TRUE(part(3, 1, 6, {{.networkId = 2, .components = {owner(7)}}}));
+    EXPECT_EQ(_state.lastProcessedInput(), 6U) << "the player's own part is enough";
+}
+
 TEST_F(ClientStateTest, AMalformedSnapshotAtAnyTruncationChangesNothing) {
     accept();
     ASSERT_TRUE(apply({.tick = 1, .spawns = {{.networkId = 1, .components = {position(1.F, 1.F)}}}}));

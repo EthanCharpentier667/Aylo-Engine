@@ -38,12 +38,6 @@ constexpr std::size_t kSpawnFixedSize = 7;
 /// @brief NetworkId (4) and component count (1).
 constexpr std::size_t kUpdateFixedSize = 5;
 
-/// @brief NetworkId (4) and short id (2).
-constexpr std::size_t kRemovalSize = 6;
-
-/// @brief NetworkId (4).
-constexpr std::size_t kDespawnSize = 4;
-
 /// @brief Short id (2): what a component takes besides its fields.
 constexpr std::size_t kComponentFixedSize = 2;
 
@@ -56,10 +50,6 @@ constexpr std::size_t kLengthSize = 2;
                                return total + kComponentFixedSize + (component.lengthPrefixed ? kLengthSize : 0) +
                                       component.bytes.size();
                            });
-}
-
-[[nodiscard]] std::size_t computeWireSize(const UpdateRecord& record) noexcept {
-    return kUpdateFixedSize + getComponentsSize(record.components);
 }
 
 void writeComponents(network::bytes::ByteWriter& writer, const std::vector<ComponentValue>& components) noexcept {
@@ -213,6 +203,10 @@ void writeComponents(network::bytes::ByteWriter& writer, const std::vector<Compo
 
 std::size_t computeWireSize(const SpawnRecord& record) noexcept {
     return kSpawnFixedSize + getComponentsSize(record.components);
+}
+
+std::size_t computeWireSize(const UpdateRecord& record) noexcept {
+    return kUpdateFixedSize + getComponentsSize(record.components);
 }
 
 std::size_t computeWireSize(const Snapshot& snapshot) noexcept {
