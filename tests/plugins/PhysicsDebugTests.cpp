@@ -34,6 +34,8 @@
 #include "plugins/graphics/GraphicsPlugin.hpp"
 #include "plugins/physics/Collider.hpp"
 #include "plugins/physics/Collider3D.hpp"
+#include "plugins/physics/Joint.hpp"
+#include "plugins/physics/Joint3D.hpp"
 #include "plugins/physics/PhysicsHandle.hpp"
 #include "plugins/physics/PhysicsPlugin.hpp"
 #include "plugins/physics/PhysicsSettings.hpp"
@@ -307,4 +309,63 @@ TEST(PhysicsDebugPlugin, AddingPhysicsDebugNeverRebuildsTheBody) {
     app.getWorld().getComponents().add(ship, PhysicsDebug{});
     app.getSchedules().run(aylo::ecs::Phase::kFixedUpdate);
     EXPECT_EQ(*app.getWorld().getComponents().get<aylo::plugins::physics::PhysicsHandle>(ship), before);
+}
+
+TEST(PhysicsDebugShapes, AJointIsDrawnFromItsBodyToTheOtherThroughItsAnchor) {
+    using aylo::plugins::physics::Joint;
+    using aylo::plugins::physics::JointType;
+    const float quarterTurn = std::acos(-1.0F) / 2.0F;
+    const GlobalTransform2D owner{.position = {100.0F, 0.0F}, .rotation = quarterTurn};
+    const GlobalTransform2D other{.position = {0.0F, 50.0F}, .rotation = quarterTurn};
+    const std::vector<Shape> hinge = aylo::plugins::physics::debug::debugJoint(
+        Joint{.type = JointType::kHinge, .anchor = {10.0F, 0.0F}}, owner, &other, kRed, 2.0F);
+    ASSERT_EQ(hinge.size(), 2U);
+    EXPECT_EQ(hinge.at(0).kind, ShapeKind::kLine);
+    EXPECT_EQ(hinge.at(0).fillColor, kRed);
+    EXPECT_EQ(hinge.at(0).position, owner.position);
+    EXPECT_NEAR(hinge.at(0).end.x, 100.0F, kTolerance);  // The anchor turns with its body.
+    EXPECT_NEAR(hinge.at(0).end.y, 10.0F, kTolerance);
+    EXPECT_EQ(hinge.at(1).end, other.position);
+
+    const Joint rope{.type = JointType::kDistance, .connectedAnchor = {0.0F, 20.0F}};
+    const std::vector<Shape> toBody = aylo::plugins::physics::debug::debugJoint(rope, owner, &other, kRed, 2.0F);
+    EXPECT_NEAR(toBody.at(1).end.x, -20.0F, kTolerance);
+    EXPECT_NEAR(toBody.at(1).end.y, 50.0F, kTolerance);
+    const std::vector<Shape> toWorld = aylo::plugins::physics::debug::debugJoint(rope, owner, nullptr, kRed, 2.0F);
+    EXPECT_EQ(toWorld.at(1).end, (glm::vec2{0.0F, 20.0F}));
+}
+
+TEST(PhysicsDebugShapes, A3DJointAlsoShowsItsAxis) {
+    using aylo::plugins::physics::Joint3D;
+    using aylo::plugins::physics::Joint3DType;
+    const aylo::plugins::transform::GlobalTransform3D owner{.position = {1.0F, 0.0F, 0.0F}};
+    const aylo::plugins::transform::GlobalTransform3D other{.position = {0.0F, 3.0F, 0.0F}};
+    const aylo::contract::renderer::Lines3D hinge = aylo::plugins::physics::debug::debugJoint3D(
+        Joint3D{.type = Joint3DType::kHinge, .anchor = {-1.0F, 0.0F, 0.0F}, .axis = {0.0F, 4.0F, 0.0F}}, owner, &other,
+        kRed);
+    ASSERT_EQ(hinge.points.size(), 6U);
+    EXPECT_EQ(hinge.points.at(1), (glm::vec3{0.0F, 0.0F, 0.0F}));
+    EXPECT_EQ(hinge.points.at(3), other.position);
+    EXPECT_NEAR(glm::length(hinge.points.at(5) - hinge.points.at(4)), 0.5F, kTolerance);
+    EXPECT_NEAR(hinge.points.at(5).y, 0.25F, kTolerance);
+
+    const aylo::contract::renderer::Lines3D fixed =
+        aylo::plugins::physics::debug::debugJoint3D(Joint3D{}, owner, nullptr, kRed);
+    EXPECT_EQ(fixed.points.size(), 4U);
+}
+
+TEST(PhysicsDebugPlugin, DrawsTheJointsOfTheChosenEntities) {
+    using aylo::plugins::physics::Joint;
+    DebugApp fixture;
+    const Entity post = fixture.spawn({0.0F, 0.0F}, std::nullopt);
+    const Entity held = fixture.spawn({80.0F, 0.0F}, PhysicsDebug{});
+    fixture.components().add(held, Joint{.connected = post});
+    const std::vector<Shape> shapes = fixture.frame();
+    EXPECT_EQ(std::ranges::count(shapes, ShapeKind::kLine, &Shape::kind), 2);
+    const auto last = std::ranges::find_if(shapes, [](const Shape& shape) {
+        return shape.kind == ShapeKind::kLine && shape.end == glm::vec2{0.0F, 0.0F};
+    });
+    EXPECT_NE(last, shapes.end());  // It reaches the other body.
+    fixture.components().remove<PhysicsDebug>(held);
+    EXPECT_TRUE(fixture.frame().empty());
 }
