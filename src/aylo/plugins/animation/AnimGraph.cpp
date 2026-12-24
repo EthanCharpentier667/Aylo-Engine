@@ -449,9 +449,15 @@ void readMotions(const Section& section, const AnimGraph& graph, GraphState& sta
 
 /// @brief Reads a `[state]` section into @p graph; the parameters of a blend are resolved later (resolveBlend()).
 void readState(const Section& section, AnimGraph& graph) {
-    const Fields fields{
-        section.attributes, graph.path, "a state", {"name", "clip", "animations", "speed", "loop", "x", "y"}};
+    const Fields fields{section.attributes,
+                        graph.path,
+                        "a state",
+                        {"name", "clip", "animations", "speed", "loop", "x", "y", "rootMotion"}};
     GraphState state{.name = fields.requiredString("name", section.name, "a state")};
+    state.rootMotion = fields.boolean("rootMotion").value_or(false);
+    if (state.rootMotion && graph.layers.size() > 1) {
+        fail(graph.path, *fields.find("rootMotion"), "only a state of the base layer moves the entity (rootMotion)");
+    }
     if (graph.findState(state.name)) {
         fail(graph.path, section.name, std::format("a state '{}' is already declared", state.name));
     }
@@ -629,8 +635,10 @@ std::size_t axisParameter(const Fields& fields, std::string_view axis, const Ani
 /// @brief Resolves the parameters of the blend state @p state, read from @p section, once every parameter is read,
 /// and triangulates a 2D blend.
 void resolveBlend(const Section& section, const AnimGraph& graph, GraphState& state) {
-    const Fields fields{
-        section.attributes, graph.path, "a state", {"name", "clip", "animations", "speed", "loop", "x", "y"}};
+    const Fields fields{section.attributes,
+                        graph.path,
+                        "a state",
+                        {"name", "clip", "animations", "speed", "loop", "x", "y", "rootMotion"}};
     if (fields.find("x") == nullptr) {
         return;
     }
@@ -733,7 +741,8 @@ void readTransition(const Section& section, AnimGraph& graph) {
 
 /// @brief Reads the `[animgraph]` section into @p graph.
 void readHeader(const Section& section, AnimGraph& graph) {
-    const Fields fields{section.attributes, graph.path, "the animgraph section", {"format", "fade"}};
+    const Fields fields{section.attributes, graph.path, "the animgraph section", {"format", "fade", "root"}};
+    graph.root = fields.string("root").value_or("");
     if (const std::optional<float> format = fields.number("format"); format && *format != 1.0F) {
         fail(graph.path, *fields.find("format"), "this engine reads format 1");
     }
