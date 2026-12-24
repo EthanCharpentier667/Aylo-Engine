@@ -1,0 +1,8 @@
+{
+  "shader": "shaders/painted.glsl",
+  "values": {
+    "strokeScale": 3.0,
+    "strokeCells": 6.0,
+    "strokeStrength": 0.85
+  }
+}

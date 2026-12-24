@@ -1,0 +1,131 @@
+# The mannequin's animation graph (scripts/shared/mannequin.luau). The server's scripts set its parameters and the
+# clients' animators follow it. The clips are in models/mannequin_rigged.glb, 24 frames a second.
+#
+# Base layer: the cutscene (on the stand, off it, picking up the brushes), then standing and walking. The cutscene's
+# clips carry the body (root motion): the server moves the mannequin where their feet go.
+# Layer "brushes": what the arms do with the brushes, over the legs, so that it can strike while it walks.
+[animgraph fade=0.2 root="Root"]
+
+[parameter name="phase" type=int]
+[parameter name="walking" type=bool]
+[parameter name="drawStrikeLeft" type=trigger]
+[parameter name="drawStrikeRight" type=trigger]
+[parameter name="strikeLeft" type=trigger]
+[parameter name="strikeRight" type=trigger]
+[parameter name="sheatheLeft" type=trigger]
+[parameter name="sheatheRight" type=trigger]
+[parameter name="sheatheBoth" type=trigger]
+
+[state name="onStand" clip="OnStand"]
+[state name="awaken" clip="AwakenTopple" loop=false rootMotion=true]
+[state name="pickUp" clip="PickUp" loop=false rootMotion=true]
+[state name="idle" clip="Idle"]
+[state name="walk" clip="Walk"]
+
+# phase: 0 on the stand, 1 coming off it, 2 picking up the brushes, 3 free (shared/rules.luau)
+[transition from="onStand" to="awaken" fade=0.4]
+when = { parameter="phase", equals=1 }
+[transition from="onStand" to="idle" fade=0.05]
+when = { parameter="phase", equals=3 }
+# No fade: the one starts from the pose the other ends in, and a fade would make the body jump (issue #313).
+[transition from="awaken" to="pickUp" fade=0]
+when = { parameter="phase", equals=2 }
+[transition from="pickUp" to="idle" fade=0.3]
+when = { parameter="phase", equals=3 }
+[transition from="idle" to="walk" fade=0.2]
+when = { parameter="walking", equals=true }
+[transition from="walk" to="idle" fade=0.3]
+when = { parameter="walking", equals=false }
+
+[layer name="brushes"]
+mask = { subtree="Torso" }
+
+[state name="none"]
+[state name="drawStrikeLeft" clip="DrawStrikeLeft" loop=false]
+[state name="drawStrikeRight" clip="DrawStrikeRight" loop=false]
+[state name="strikeLeft" clip="StrikeLeft" loop=false]
+[state name="strikeRight" clip="StrikeRight" loop=false]
+[state name="sheatheLeft" clip="SheatheLeft" loop=false]
+[state name="sheatheRight" clip="SheatheRight" loop=false]
+[state name="sheatheBoth" clip="SheatheBoth" loop=false]
+
+[transition from="*" to="drawStrikeLeft" fade=0.1]
+when = { parameter="drawStrikeLeft" }
+[transition from="*" to="drawStrikeRight" fade=0.1]
+when = { parameter="drawStrikeRight" }
+[transition from="*" to="strikeLeft" fade=0.08]
+when = { parameter="strikeLeft" }
+[transition from="*" to="strikeRight" fade=0.08]
+when = { parameter="strikeRight" }
+[transition from="*" to="sheatheLeft" fade=0.1]
+when = { parameter="sheatheLeft" }
+[transition from="*" to="sheatheRight" fade=0.1]
+when = { parameter="sheatheRight" }
+[transition from="*" to="sheatheBoth" fade=0.1]
+when = { parameter="sheatheBoth" }
+
+[transition from="drawStrikeLeft" to="none" exit=1 fade=0.2]
+[transition from="drawStrikeRight" to="none" exit=1 fade=0.2]
+[transition from="strikeLeft" to="none" exit=1 fade=0.2]
+[transition from="strikeRight" to="none" exit=1 fade=0.2]
+[transition from="sheatheLeft" to="none" exit=1 fade=0.2]
+[transition from="sheatheRight" to="none" exit=1 fade=0.2]
+[transition from="sheatheBoth" to="none" exit=1 fade=0.2]
+
+# Its body, when it lets go of the stand and the physics take it (scripts/server/main.luau, atelier.Fall): turned wood,
+# joints that swing but do not flop. Angles count from the rest pose: arms out to the sides, legs straight.
+[ragdoll]
+body = { bone="Pelvis", tip="Torso", radius=0.1, mass=9 }
+body = { bone="Torso", tip="Head", radius=0.115, mass=14, swing=35, twist=25 }
+body = { bone="Head", radius=0.09, mass=4, swing=40, twist=45 }
+body = { bone="UpperArm.L", radius=0.045, mass=2, swing=100, twist=40 }
+body = { bone="Forearm.L", radius=0.04, mass=1.5, joint="hinge", axisZ=1, min=-140, max=0 }
+body = { bone="UpperArm.R", radius=0.045, mass=2, swing=100, twist=40 }
+body = { bone="Forearm.R", radius=0.04, mass=1.5, joint="hinge", axisZ=1, min=0, max=140 }
+body = { bone="Thigh.L", radius=0.06, mass=5, swing=80, twist=20 }
+body = { bone="Shin.L", radius=0.05, mass=3, joint="hinge", min=-135, max=0 }
+body = { bone="Thigh.R", radius=0.06, mass=5, swing=80, twist=20 }
+body = { bone="Shin.R", radius=0.05, mass=3, joint="hinge", min=-135, max=0 }
+
+# The moments of the clips, as parts of them (frame / length). "server": gameplay (the hand closes on a brush, the
+# hands let go of the brushes); "client": dust (scripts/client/dust.luau names each).
+[clip name="DrawStrikeLeft"]
+marker = { name="grab", at=0.233, side="server" }
+[clip name="DrawStrikeRight"]
+marker = { name="grab", at=0.233, side="server" }
+[clip name="SheatheLeft"]
+marker = { name="release", at=0.571, side="server" }
+[clip name="SheatheRight"]
+marker = { name="release", at=0.571, side="server" }
+[clip name="SheatheBoth"]
+marker = { name="release", at=0.571, side="server" }
+
+[clip name="Walk"]
+# The step raises dust; from plant to lift the foot stays where it is on the floor (scripts/client/feet.luau).
+marker = { name="plantLeft", at=0.03, side="client" }
+marker = { name="stepLeft", at=0.08, side="client" }
+marker = { name="liftRight", at=0.97, side="client" }
+marker = { name="liftLeft", at=0.47, side="client" }
+marker = { name="plantRight", at=0.53, side="client" }
+marker = { name="stepRight", at=0.54, side="client" }
+
+[clip name="PickUp"]
+marker = { name="grabBlue", at=0.355, side="client" }
+marker = { name="grabRed", at=0.387, side="client" }
+
+# AwakenTopple: 312 frames. Dust as it wakes, shakes on the rod, falls, lands and gets up.
+[clip name="AwakenTopple"]
+marker = { name="aura", at=0.147, side="client" }
+marker = { name="life", at=0.186, side="client" }
+marker = { name="shake", at=0.269, side="client" }
+marker = { name="shake", at=0.302, side="client" }
+marker = { name="shake", at=0.333, side="client" }
+marker = { name="base", at=0.350, side="client" }
+marker = { name="foot", at=0.423, side="client" }
+marker = { name="hands", at=0.442, side="client" }
+marker = { name="knees", at=0.452, side="client" }
+marker = { name="slam", at=0.459, side="client" }
+marker = { name="base", at=0.468, side="client" }
+marker = { name="foot", at=0.679, side="client" }
+marker = { name="foot", at=0.731, side="client" }
+marker = { name="foot", at=0.750, side="client" }

@@ -54,7 +54,8 @@ The server listens on UDP port 4242. Other flags (`--port <port>`, `--host <addr
 `project.luau` as `engine.args`, which decides what to do with them.
 
 Example games are in [`examples/games/`](examples/games/): `star_catcher` is the game the manual's quickstart builds,
-`aylo_duel` a complete two-player networked game, `template` the starter folder of the release zip.
+`aylo_duel` a complete two-player networked game, `atelier` a 3D demo (an animated character, a ragdoll, painting),
+`template` the starter folder of the release zip.
 
 ```sh
 ./aylo-runtime --server examples/games/aylo_duel/game
