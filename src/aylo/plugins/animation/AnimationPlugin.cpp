@@ -62,6 +62,7 @@
 #include "plugins/animation/Animator.hpp"
 #include "plugins/animation/AnimatorSync.hpp"
 #include "plugins/animation/Bone.hpp"
+#include "plugins/animation/BoneHitbox.hpp"
 #include "plugins/animation/Constraints.hpp"
 #include "plugins/animation/Markers.hpp"
 #include "plugins/animation/Pose.hpp"
@@ -290,6 +291,30 @@ void constrainBones(
     }
 }
 
+/// @brief PostUpdate: writes the Transform3D of each BoneHitbox, its bone's position and rotation in the world, scale
+/// 1; one whose animated entity has no pose yet, or whose skeleton lacks the bone, stays where it is.
+void placeHitboxes(
+    ecs::Query<const BoneHitbox, transform::Transform3D> hitboxes,
+    ecs::Query<const AnimatorPose, const transform::Transform3D, ecs::Optional<const ecs::Parent>> animators,
+    ecs::Query<const transform::GlobalTransform3D> globals) {
+    for (auto [entity, hitbox, transform] : hitboxes) {
+        const auto animated = animators.get(hitbox.animator);
+        if (!animated) {
+            continue;
+        }
+        const auto& [ignored, pose, local, parent] = *animated;
+        const std::optional<std::size_t> bone = boneIndexOf(pose, hitbox.bone);
+        if (!bone || *bone >= pose.model.size()) {
+            continue;
+        }
+        const glm::mat4 world = transform::toMatrix(worldOf(local, parent, globals)) * pose.model.at(*bone);
+        const transform::Transform3D placed = transformOf(world);
+        transform->position = placed.position;
+        transform->rotation = placed.rotation;
+        transform->scale = glm::vec3{1.0F};
+    }
+}
+
 /// @brief PostUpdate, on a server: writes in each AnimatorSync what its animator plays, when it changed, and its times
 /// once in kResyncSeconds; gives one to each animator that is replicated and has none.
 void syncAnimators(ecs::Res<ecs::Time> time, ecs::Commands& commands,
@@ -411,6 +436,7 @@ void AnimationPlugin::build(ecs::App& app) {
     static_cast<void>(app.getWorld().getComponents().registerType<RootMotion>());
     static_cast<void>(app.getWorld().getComponents().registerType<LookAt>());
     static_cast<void>(app.getWorld().getComponents().registerType<TwoBoneIK>());
+    static_cast<void>(app.getWorld().getComponents().registerType<BoneHitbox>());
     static_cast<void>(app.getWorld().getComponents().registerType<AnimatorSync>(
         {.presence = ecs::Presence::kBoth, .replication = ecs::ReplicationMode::kEveryChange}));
     static_cast<void>(app.getWorld().getEvents().registerType<AnimatorFinished>());
@@ -436,6 +462,15 @@ void AnimationPlugin::build(ecs::App& app) {
     // placed.
     app.addSystem(ecs::Phase::kPostUpdate, std::string{kConstrainSystem}, &constrainBones)
         .after(std::string{kAnimateSystem})
+        .after(std::string{kApplyRootMotionSystem})
+        .after(std::string{transform::TransformPlugin::kInsertSystem})
+        .after(std::string{transform::TransformPlugin::kInterpolateSystem})
+        .before(std::string{kExposeBonesSystem})
+        .before(std::string{transform::TransformPlugin::kPropagateSystem})
+        .setSide(ecs::Side::kBoth);
+    // The hitboxes too, where the constraints left the bones; a hitbox is no bone entity, so both run apart.
+    app.addSystem(ecs::Phase::kPostUpdate, std::string{kPlaceHitboxesSystem}, &placeHitboxes)
+        .after(std::string{kConstrainSystem})
         .after(std::string{kApplyRootMotionSystem})
         .after(std::string{transform::TransformPlugin::kInsertSystem})
         .after(std::string{transform::TransformPlugin::kInterpolateSystem})
