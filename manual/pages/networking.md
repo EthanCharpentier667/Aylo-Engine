@@ -137,6 +137,38 @@ Pitfalls:
   [prediction](#prediction), it moves in steps of one update (60 a second by default, smooth enough for most games);
   with it, its client shows its prediction.
 
+## Large worlds
+
+Each update carries what changed since the last one a client received whole, so a level that stands still costs nothing
+once it is there. You have nothing to split or resend yourself, but it helps to know what an update can hold:
+
+| What | Limit | Past it |
+|---|---|---|
+| The changes sent to one client in one update | about 6 KB | the client gets the whole replicated world instead |
+| The whole world, in one update | about 6 KB | it comes over several updates |
+| The whole world | about 250 KB | the entities spawned last are missing on the clients |
+| The replicated components of one entity | a little under 1000 bytes | that entity is missing on the clients |
+
+A client that connects, or that missed too much, gets the whole world too. While it comes over several updates:
+
+- the client sees nothing newer until it has it all: a world of 30 KB takes about 5 updates and a round trip, a tenth
+  of a second. Lost messages are sent again;
+- its entities appear a few at a time, and an `entity` field that refers to one still missing is empty until all
+  are there.
+
+So one big burst (a wave of 400 enemies, every tile that falls in the same tick) arrives a little late, and nothing
+else happens. A world where more than 6 KB change **in every update** is another matter: its clients get the whole of
+it over and over, and see it move a few times a second only. To stay below:
+
+- replicate what the clients cannot work out: send the seed of a pattern or the tick it started at, not the position of
+  each piece at every tick;
+- split a component that mixes what moves with what never does: a component is sent whole when one of its fields
+  changes;
+- keep what only the server uses in components with `presence = "serverOnly"`.
+
+When an entity or the end of the world is left out, the server writes it in its log, at most every 5 seconds:
+`[replication] a snapshot lists 3000 of 3200 entities: the others do not fit in 255 parts of 1000 bytes`.
+
 ## Prediction
 
 Without prediction, the player's own ship moves only when the server's update comes back: a round trip after the key,
