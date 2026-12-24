@@ -629,4 +629,4 @@ You have used most of what a game is made of. Make Star Catcher yours, then pick
 | A 3D world, models and lights | [2D and 3D](3d.md), [Lights](lights.md), [Materials](materials.md) |
 | Saving high scores, an online leaderboard | [Persistence](persistence.md), [HTTP](http.md) |
 | Your scripts split into many files | [Modules and `require`](modules.md) |
-| A complete game to read | [The AYLO Duel walkthrough](duel-walkthrough.md) |
+| A complete game to read | [The AYLO Duel walkthrough](duel-walkthrough.md), in 3D [the Atelier walkthrough](atelier-walkthrough.md) |
