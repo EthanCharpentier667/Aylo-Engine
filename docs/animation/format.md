@@ -113,11 +113,33 @@ motion = { clip="Right", x=1, y=0 }
 
 Two motions of a state are never at the same place.
 
+### `[layer]`
+
+The states before the first `[layer]` are the **base** layer. A `[layer]` section starts another: the states after
+it, up to the next `[layer]`, are its own, and it has at least one. Each layer runs its own state machine on the
+graph's parameters, and puts its pose over the layers before it, on the bones of its mask, by its weight.
+
+| Key | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | string | required | Unique in the file; `base` is taken |
+| `mode` | `override`, `additive` | `override` | Its pose replaces the one below, or what its clips do over their first key is added to it |
+| `weight` | number, 0 to 1 | `1` | Its weight while no script set one (`Animator::layerNames`, `layerWeights`) |
+
+Its entries are its mask, any number; with none, every bone:
+
+```text
+[layer name="upper" weight=1]
+mask = { subtree="Spine" }   # Spine and every bone under it
+mask = { bone="Head" }       # Head alone
+```
+
+Each entry takes exactly one of `subtree` and `bone`, a non-empty bone name. A name the skeleton lacks masks nothing.
+
 ### `[transition]`
 
 | Key | Value | Default | Meaning |
 |---|---|---|---|
-| `from` | string | required | The state it leaves, or `"*"`: any state but `to` |
+| `from` | string | required | The state it leaves, or `"*"`: any state of `to`'s layer but `to` |
 | `to` | string | required | The state it enters |
 | `fade` | number, 0 or more | the graph's `fade` | Seconds of crossfade |
 | `exit` | number, 0 to 1 | none | The part of the clip played before it may pass (1: its end) |
@@ -130,7 +152,8 @@ Its entries are `when = { parameter = "<name>", <comparison> = <value> }`, all o
 | `bool` | `equals` or `differs`, with `true` or `false` |
 | `float`, `int` | exactly one of `above`, `below`, `equals`, `differs`, with a number |
 
-A transition needs a `when` or an `exit`; otherwise it would pass at once. Transitions may come before the states and
+A transition needs a `when` or an `exit`; otherwise it would pass at once. `from` and `to` are in the same layer, and a
+transition belongs to that layer wherever it is written. Transitions may come before the states and
 parameters they name.
 
 ## Running
@@ -147,6 +170,24 @@ Each frame, before the animator advances (`stepGraph()`, `StateMachine.cpp`):
 Entering a state writes the animator's `state`, `animations`, `clip`, `loop`, `speed`, `time` (0) and `playing`. A
 blend state plays no clip of its own: `clip` and `animations` are none. The crossfade out of a blend state keeps the
 state in `fromState`, so the blend goes on under the fade.
+
+### Other layers
+
+After the base layer's pose is computed, each other layer, in the file's order (`applyLayer()`, `Animator.cpp`):
+
+1. Steps its own state machine (`stepLayer()`): a layer in no state of its own enters its first, with no fade; else
+   its first passing transition enters `to`, faded over the transition's `fade`. A layer has no `direct` mode and no
+   resume step: it runs even while a script drives the base layer.
+2. Advances its time by its state's `speed` and `loop`.
+3. Computes its pose over the pose below: a state with no clip gives the pose below unchanged (an empty state, to fade
+   the layer in and out); an `override` state samples its clips; an `additive` one adds to the pose below what its
+   clips do at that time over their first key (`addPose()`). A crossfade blends the pose of the state faded out with
+   the current one.
+4. Blends the pose below toward its pose, bone by bone, by its weight on the bones of its mask, 0 elsewhere.
+
+Its state lives in the animator's `layerStates`, `layerTimes`, `layerFromStates`, `layerFromTimes`, `layerFades` and
+`layerFadeDurations`, one slot per layer above the base, in the file's order. A layer's state the file no longer has
+(a reload) enters its layer's first state.
 
 ## Blending
 

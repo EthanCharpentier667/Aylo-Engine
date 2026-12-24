@@ -184,6 +184,20 @@ void blendPoses(const Pose& from, const Pose& to, float weight, Pose& out) {
     }
 }
 
+void blendPoses(const Pose& from, const Pose& to, std::span<const float> weights, Pose& out) {
+    requireSameSize(from.size(), to.size(), "blendPoses");
+    requireSameSize(from.size(), weights.size(), "blendPoses");
+    out.resize(from.size());
+    std::size_t bone = 0;
+    for (const float weight : weights) {
+        const BoneTransform& a = from.at(bone);
+        const BoneTransform& b = to.at(bone);
+        out.at(bone++) = BoneTransform{.translation = glm::mix(a.translation, b.translation, weight),
+                                       .rotation = slerpShort(a.rotation, b.rotation, weight),
+                                       .scale = glm::mix(a.scale, b.scale, weight)};
+    }
+}
+
 void addPose(Pose& base, const Pose& additive, const Pose& reference, float weight) {
     requireSameSize(base.size(), additive.size(), "addPose");
     requireSameSize(base.size(), reference.size(), "addPose");

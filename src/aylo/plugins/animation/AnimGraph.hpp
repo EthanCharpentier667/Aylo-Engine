@@ -79,6 +79,7 @@ struct GraphState {
     std::optional<std::size_t> y;      ///< The parameter of a 2D blend's second axis; none: 1D.
     std::vector<GraphMotion> motions;  ///< A blend's clips, in the file's order.
     Triangulation triangulation;       ///< A 2D blend's triangles and edges, indices into motions.
+    std::size_t layer = 0;             ///< The layer it belongs to, its index in AnimGraph::layers.
 
     /// @return Whether it blends several clips (it has an `x` parameter).
     [[nodiscard]] bool isBlend() const noexcept { return x.has_value(); }
@@ -94,19 +95,43 @@ struct GraphTransition {
     std::size_t line = 0;                    ///< Its line in the file, for messages.
 };
 
+/// @brief How a layer puts its pose over the layers below it.
+enum class LayerMode : std::uint8_t {
+    kOverride,  ///< Its pose replaces theirs, by its weight.
+    kAdditive,  ///< What its clips do on top of their first key is added to their pose, by its weight.
+};
+
+/// @brief The name of the layer every graph has, made of the states before the first `[layer]`.
+inline constexpr std::string_view kBaseLayer = "base";
+
+/// @brief A layer: a state machine of its own over the layers before it, on the bones of its mask.
+struct GraphLayer {
+    std::string name;                      ///< Its name, unique in the graph; kBaseLayer for the first.
+    core::asset::AssetId id;               ///< AssetId::fromPath() of the name, as Animator::layerNames holds it.
+    LayerMode mode{LayerMode::kOverride};  ///< How its pose goes over the ones below.
+    float weight = 1.0F;                   ///< Its weight while no script set it, 0 to 1.
+    std::vector<std::string> subtrees;     ///< The mask: these bones and every bone under them.
+    std::vector<std::string> bones;        ///< The mask: these bones alone. Both empty: every bone.
+    std::vector<std::size_t> states;  ///< Its states, indices in AnimGraph::states, in the file's order; never empty.
+};
+
 /// @brief An animation graph, read from a `.animgraph` file (docs/animation/format.md): parameters, states and the
-/// transitions between them. The first state is where an animator starts.
+/// transitions between them, in layers. The first state is where an animator starts; the first state of each other
+/// layer is where it starts.
 struct AYLO_PLUGIN_ANIMATION_API AnimGraph {
     std::string path;                          ///< Its file, from the assets.
     float fade = 0.2F;                         ///< The crossfade into a state the graph goes back to (resume).
     std::vector<GraphParameter> parameters;    ///< In the file's order.
     std::vector<GraphState> states;            ///< In the file's order; never empty.
     std::vector<GraphTransition> transitions;  ///< In the file's order, which is their priority.
+    std::vector<GraphLayer> layers;            ///< The base layer first, then the `[layer]` sections in order.
 
     /// @return The index of the state whose id is @p id, or none.
     [[nodiscard]] std::optional<std::size_t> findState(core::asset::AssetId id) const;
     /// @return The index of the state named @p name, or none.
     [[nodiscard]] std::optional<std::size_t> findState(std::string_view name) const;
+    /// @return The index of the layer named @p name, or none.
+    [[nodiscard]] std::optional<std::size_t> findLayer(std::string_view name) const;
     /// @return The index of the parameter named @p name, or none.
     [[nodiscard]] std::optional<std::size_t> findParameter(std::string_view name) const;
 };

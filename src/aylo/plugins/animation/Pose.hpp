@@ -64,6 +64,11 @@ AYLO_PLUGIN_ANIMATION_API void sampleClip(const BoundClip& clip, float time, Pos
 /// @throws std::invalid_argument If the poses do not have the same number of bones.
 AYLO_PLUGIN_ANIMATION_API void blendPoses(const Pose& from, const Pose& to, float weight, Pose& out);
 
+/// @brief Writes into @p out the blend of @p from and @p to bone by bone: each bone's weight is in @p weights, in the
+/// skeleton's order (a layer's mask times its weight).
+/// @throws std::invalid_argument If the poses and the weights do not have the same number of bones.
+AYLO_PLUGIN_ANIMATION_API void blendPoses(const Pose& from, const Pose& to, std::span<const float> weights, Pose& out);
+
 /// @brief Adds to @p base what @p additive does on top of @p reference, scaled by @p weight: the translation
 /// difference, the rotation difference and the scale ratio (an additive layer: a breath, a recoil).
 /// @throws std::invalid_argument If the poses do not have the same number of bones.

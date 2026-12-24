@@ -163,3 +163,61 @@ TEST(AnimStateMachine, ANewGraphKeepsTheStateItStillHas) {
     EXPECT_EQ(hero.step(), std::optional<std::size_t>{0});
     EXPECT_EQ(hero.animator.state, state("rest"));
 }
+
+TEST(AnimStateMachine, ALayerRunsItsOwnStatesOnTheSameParameters) {
+    const AnimGraph graph = readAnimGraph(R"([parameter name="shoot" type=trigger]
+[state name="run" clip="Run"]
+[layer name="upper" weight=0.25]
+[state name="none"]
+[state name="shoot" clip="Shoot" loop=false]
+[transition from="*" to="shoot" fade=0.1]
+when = { parameter="shoot" }
+[transition from="shoot" to="none" exit=1 fade=0.2]
+)",
+                                          "hero.animgraph");
+    Animator animator;
+    aylo::plugins::animation::LayerCursor cursor = aylo::plugins::animation::layerCursor(animator, 1);
+    EXPECT_EQ(aylo::plugins::animation::stepLayer(animator, graph, 1, cursor, std::nullopt),
+              std::optional<std::size_t>{1});
+    EXPECT_EQ(cursor.state, state("none"));
+    EXPECT_FLOAT_EQ(cursor.fadeDuration, 0.0F);
+
+    // The base layer does not take a transition of another layer, nor consume its trigger.
+    setParameter(animator, AssetId::fromPath("shoot"), 1.0F);
+    EXPECT_EQ(stepGraph(animator, graph, 1.0F), std::optional<std::size_t>{0});
+    EXPECT_FALSE(stepGraph(animator, graph, 1.0F));
+    EXPECT_FLOAT_EQ(parameterValue(animator, graph.parameters.at(0)), 1.0F);
+
+    EXPECT_EQ(aylo::plugins::animation::stepLayer(animator, graph, 1, cursor, std::nullopt),
+              std::optional<std::size_t>{2});
+    EXPECT_EQ(cursor.state, state("shoot"));
+    EXPECT_EQ(cursor.fromState, state("none"));
+    EXPECT_FLOAT_EQ(cursor.fadeDuration, 0.1F);
+    EXPECT_FLOAT_EQ(parameterValue(animator, graph.parameters.at(0)), 0.0F);
+
+    cursor.time = 0.5F;
+    EXPECT_FALSE(aylo::plugins::animation::stepLayer(animator, graph, 1, cursor, 1.0F));
+    cursor.time = 1.0F;
+    EXPECT_EQ(aylo::plugins::animation::stepLayer(animator, graph, 1, cursor, 1.0F), std::optional<std::size_t>{1});
+
+    aylo::plugins::animation::storeLayerCursor(animator, 1, graph.layers.size(), cursor);
+    ASSERT_EQ(animator.layerStates.size(), 1U);
+    EXPECT_EQ(animator.layerStates.at(0), state("none"));
+    EXPECT_FLOAT_EQ(animator.layerFadeDurations.at(0), 0.2F);
+    EXPECT_EQ(aylo::plugins::animation::layerCursor(animator, 1).fromState, state("shoot"));
+}
+
+TEST(AnimStateMachine, ALayerWeighsWhatTheScriptSetOrTheGraphsWeight) {
+    const AnimGraph graph = readAnimGraph(R"([state name="run"]
+[layer name="upper" weight=0.25]
+[state name="none"]
+)",
+                                          "hero.animgraph");
+    Animator animator;
+    EXPECT_FLOAT_EQ(aylo::plugins::animation::layerWeight(animator, graph, 1), 0.25F);
+    aylo::plugins::animation::setLayerWeight(animator, AssetId::fromPath("upper"), 0.75F);
+    EXPECT_FLOAT_EQ(aylo::plugins::animation::layerWeight(animator, graph, 1), 0.75F);
+    aylo::plugins::animation::setLayerWeight(animator, AssetId::fromPath("upper"), 3.0F);
+    EXPECT_EQ(animator.layerNames.size(), 1U);
+    EXPECT_FLOAT_EQ(aylo::plugins::animation::layerWeight(animator, graph, 1), 1.0F);
+}

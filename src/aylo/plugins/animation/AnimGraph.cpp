@@ -479,7 +479,73 @@ void readState(const Section& section, AnimGraph& graph) {
         }
         readMotions(section, graph, state, fields.find("y") != nullptr);
     }
+    state.layer = graph.layers.size() - 1;
+    graph.layers.back().states.push_back(graph.states.size());
     graph.states.push_back(std::move(state));
+}
+
+/// @brief Fails unless the last layer of @p graph has a state; @p where is the section after it.
+void expectStates(const AnimGraph& graph, const Token& where) {
+    const GraphLayer& last = graph.layers.back();
+    if (!last.states.empty()) {
+        return;
+    }
+    if (graph.layers.size() == 1) {
+        fail(graph.path, where, "the base layer needs a [state] before the first [layer]");
+    }
+    fail(graph.path, where, std::format("the layer '{}' needs a [state] before the next [layer]", last.name));
+}
+
+/// @return The mode named by @p token.
+LayerMode modeOf(const Token& token, std::string_view path) {
+    if (token.kind == TokenKind::kName && token.text == "override") {
+        return LayerMode::kOverride;
+    }
+    if (token.kind == TokenKind::kName && token.text == "additive") {
+        return LayerMode::kAdditive;
+    }
+    fail(path, token, "'mode' must be override or additive");
+}
+
+/// @brief Reads the `mask` lines of a layer, from @p section, into @p layer.
+void readMask(const Section& section, const AnimGraph& graph, GraphLayer& layer) {
+    for (const Entry& entry : section.entries) {
+        if (entry.name.text != "mask") {
+            fail(graph.path, entry.name,
+                 std::format("unknown entry '{}' of a layer, expected 'mask'", entry.name.text));
+        }
+        const Fields fields{entry.fields, graph.path, "a mask", {"subtree", "bone"}};
+        const std::optional<std::string> subtree = fields.string("subtree");
+        const std::optional<std::string> bone = fields.string("bone");
+        if (subtree.has_value() == bone.has_value() || subtree.value_or(bone.value_or("")).empty()) {
+            fail(graph.path, entry.name, "a mask takes one 'subtree' or one 'bone', a bone's name");
+        }
+        if (subtree) {
+            layer.subtrees.push_back(*subtree);
+        } else {
+            layer.bones.push_back(*bone);
+        }
+    }
+}
+
+/// @brief Reads a `[layer]` section into @p graph: the states after it are its own.
+void readLayer(const Section& section, AnimGraph& graph) {
+    expectStates(graph, section.name);
+    const Fields fields{section.attributes, graph.path, "a layer", {"name", "mode", "weight"}};
+    GraphLayer layer{.name = fields.requiredString("name", section.name, "a layer")};
+    if (graph.findLayer(layer.name)) {
+        fail(graph.path, section.name, std::format("a layer '{}' is already declared", layer.name));
+    }
+    layer.id = AssetId::fromPath(std::filesystem::path{layer.name});
+    if (const Token* mode = fields.find("mode")) {
+        layer.mode = modeOf(*mode, graph.path);
+    }
+    layer.weight = fields.number("weight").value_or(1.0F);
+    if (layer.weight < 0.0F || layer.weight > 1.0F) {
+        fail(graph.path, *fields.find("weight"), "'weight' is from 0 to 1");
+    }
+    readMask(section, graph, layer);
+    graph.layers.push_back(std::move(layer));
 }
 
 /// @return The index of the number parameter named by the attribute @p axis of @p fields.
@@ -578,6 +644,9 @@ void readTransition(const Section& section, AnimGraph& graph) {
         transition.from = stateNamed(fields, "from", section, graph);
     }
     transition.to = stateNamed(fields, "to", section, graph);
+    if (transition.from && graph.states.at(*transition.from).layer != graph.states.at(transition.to).layer) {
+        fail(graph.path, *fields.find("from"), "a transition goes between two states of the same layer");
+    }
     transition.fade = fields.number("fade").value_or(graph.fade);
     transition.exit = fields.number("exit");
     if (transition.fade < 0.0F) {
@@ -629,6 +698,11 @@ std::optional<std::size_t> AnimGraph::findState(std::string_view name) const {
     return found != states.end() ? std::optional{static_cast<std::size_t>(found - states.begin())} : std::nullopt;
 }
 
+std::optional<std::size_t> AnimGraph::findLayer(std::string_view name) const {
+    const auto found = std::ranges::find(layers, name, &GraphLayer::name);
+    return found != layers.end() ? std::optional{static_cast<std::size_t>(found - layers.begin())} : std::nullopt;
+}
+
 std::optional<std::size_t> AnimGraph::findParameter(std::string_view name) const {
     const auto found = std::ranges::find(parameters, name, &GraphParameter::name);
     return found != parameters.end() ? std::optional{static_cast<std::size_t>(found - parameters.begin())}
@@ -637,6 +711,8 @@ std::optional<std::size_t> AnimGraph::findParameter(std::string_view name) const
 
 AnimGraph readAnimGraph(std::string_view text, std::string_view path) {
     AnimGraph graph{.path = std::string{path}};
+    graph.layers.push_back(
+        GraphLayer{.name = std::string{kBaseLayer}, .id = AssetId::fromPath(std::filesystem::path{kBaseLayer})});
     const std::vector<Section> sections = Parser{Lexer{text, path}.tokens(), path}.sections();
     // Two passes: a transition may come before the states and parameters it names.
     for (std::size_t index = 0; index < sections.size(); ++index) {
@@ -653,13 +729,19 @@ AnimGraph readAnimGraph(std::string_view text, std::string_view path) {
             readParameter(section, graph);
         } else if (kind == "state") {
             readState(section, graph);
+        } else if (kind == "layer") {
+            readLayer(section, graph);
         } else if (kind != "transition") {
             fail(path, section.name,
-                 std::format("unknown section '{}', expected animgraph, parameter, state or transition", kind));
+                 std::format("unknown section '{}', expected animgraph, parameter, state, layer or transition", kind));
         }
     }
     if (graph.states.empty()) {
         throw exceptions::AnimGraphException{std::format("{}: an animation graph needs a [state]", path)};
+    }
+    if (graph.layers.back().states.empty()) {
+        throw exceptions::AnimGraphException{
+            std::format("{}: the layer '{}' needs a [state]", path, graph.layers.back().name)};
     }
     std::size_t state = 0;
     for (const Section& section : sections) {

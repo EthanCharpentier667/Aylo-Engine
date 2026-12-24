@@ -306,6 +306,26 @@ workflow, a character in one FBX and each animation in another (`Pose.AClipOfAno
   `aylo.animation.bone`, which looks the name up in the entity's `AnimatorPose`.
 - **Not replicated**: each side makes its own bone entities from the same list.
 
+## Layers and masks (ANIM-09)
+
+- **In the file**: `[layer name mode weight]` sections with `mask = { subtree }` and `mask = { bone }` lines
+  ([format.md](format.md#layer)). `AnimGraph::layers` holds the base layer first (the states before any `[layer]`),
+  each with its states' indices; `GraphState::layer` says whose a state is, and a transition belongs to its states'
+  layer.
+- **The animator** keeps each layer above the base in plain lists, one slot per layer: `layerStates`, `layerTimes`,
+  `layerFromStates`, `layerFromTimes`, `layerFades`, `layerFadeDurations` (decision A12: the per-layer state, transition
+  and time are what ANIM-10 replicates), and the weights scripts set in `layerNames` and `layerWeights`, by name like
+  the parameters, so a reload that reorders the layers keeps them.
+- **The state machine** (`StateMachine.cpp`): `stepLayer()` runs a layer on a `LayerCursor` copied out of those lists
+  and stored back; the base layer's `stepGraph()` only takes the transitions into its own layer, and consumes only
+  their triggers.
+- **The pose** (`applyLayer()`): after the base layer and its crossfade, each layer computes its pose over the one
+  below (an empty state keeps it; an additive state adds its clips' difference from their first key, Unity's default
+  reference pose), crossfades between its states, then blends bone by bone by its weight times its mask
+  (`blendPoses()` with a weight per bone). The bone overrides of ANIM-13 come after every layer.
+- **From scripts**: the layers' lists are plain fields; `engine.animation.setLayerWeight(animator, layer, weight)` and
+  `layerWeight(animator, layer)` write and read the weights, in Luau only, as `set` and `get` do the parameters.
+
 ## Not in this plan
 
 Retargeting between different skeletons, morph targets (blend shapes), animation compression, GPU or compute
