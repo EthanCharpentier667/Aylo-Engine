@@ -1,0 +1,130 @@
+/*
+** EPITECH PROJECT, 2026
+** aylo
+** File description:
+** EditorAnimationPreviewTests
+*/
+
+#include <gtest/gtest.h>
+
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "SkinnedModels.hpp"
+#include "TestModels.hpp"
+#include "aylo/ecs/app/App.hpp"
+#include "aylo/ecs/hierarchy/Parent.hpp"
+#include "aylo/ecs/resource/Resources.hpp"
+#include "aylo/ecs/world/World.hpp"
+#include "editor/anim/AnimationPreview.hpp"
+#include "plugins/AssetDirectory.hpp"
+#include "plugins/animation/AnimationAssets.hpp"
+#include "plugins/animation/AnimationPlugin.hpp"
+#include "plugins/animation/Animator.hpp"
+#include "plugins/capsule/Capsule.hpp"
+#include "plugins/capsule/CapsulePlugin.hpp"
+#include "plugins/capsule/Capsules.hpp"
+#include "plugins/transform/Transform.hpp"
+#include "plugins/transform/TransformPlugin.hpp"
+
+namespace {
+namespace anim = aylo::editor::anim;
+namespace capsule = aylo::plugins::capsule;
+using aylo::plugins::animation::Animator;
+using aylo::plugins::animation::clipId;
+using aylo::plugins::transform::Transform3D;
+
+/// @brief An App with the transforms, the capsules and the animations, the root motion model (clips Walk and Turn) in
+/// its assets, and a capsule "actors/walker.actor" whose child "Body" animates it.
+class AnimationPreviewTest : public ::testing::Test {
+  protected:
+    void SetUp() override {
+        folder.write("models/walker.glb", aylo::test::plugins::bytesOf(aylo::test::plugins::kRootWalkGlb));
+        folder.write("models/broken.glb", std::string_view{"not a model"});
+        app.insertResource(aylo::plugins::AssetDirectory{.path = folder.root()});
+        app.addPlugin(aylo::plugins::transform::TransformPlugin{});
+        app.addPlugin(capsule::CapsulePlugin{});
+        app.addPlugin(aylo::plugins::animation::AnimationPlugin{});
+        app.finishPlugins();
+        auto& components = app.getWorld().getComponents();
+        const aylo::core::asset::AssetId walker =
+            app.getWorld().getResources().getMut<aylo::plugins::animation::AnimationAssets>()->load(
+                "models/walker.glb");
+        capsule::Capsule actor{"actors/walker.actor"};
+        actor.editNode(0).values.set(components, Transform3D{});
+        const std::uint32_t body = actor.addNode("Body", 0);
+        actor.editNode(body).values.set(components, Transform3D{});
+        actor.editNode(body).values.set(components, Animator{.skeleton = walker, .clip = clipId("Turn")});
+        app.getWorld().getResources().getMut<capsule::Capsules>()->define(std::move(actor));
+    }
+
+    aylo::ecs::World& world() { return app.getWorld(); }
+
+    aylo::test::plugins::AssetsFolder folder;
+    aylo::ecs::App app;
+};
+}  // namespace
+
+TEST_F(AnimationPreviewTest, AModelIsShownAloneFarAwayWithItsClips) {
+    std::string error;
+    const std::optional<anim::AnimationPreview> preview = anim::previewModel(world(), "models/walker.glb", error);
+    ASSERT_TRUE(preview) << error;
+    EXPECT_EQ(preview->source, "models/walker.glb");
+    EXPECT_EQ(world().getComponents().get<Transform3D>(preview->anchor)->position, anim::kPreviewOrigin);
+    EXPECT_EQ(world().getComponents().get<aylo::ecs::Parent>(preview->animated)->entity, preview->anchor);
+    EXPECT_EQ(preview->clips, (std::vector<std::string>{"Walk", "Turn"}));
+    EXPECT_TRUE(anim::isAlive(world(), *preview));
+
+    anim::endPreview(world(), *preview);
+    EXPECT_EQ(world().getEntityCount(), 0U);
+}
+
+TEST_F(AnimationPreviewTest, AClipPlaysPausesScrubsAndSlowsDown) {
+    std::string error;
+    std::optional<anim::AnimationPreview> preview = anim::previewModel(world(), "models/walker.glb", error);
+    ASSERT_TRUE(preview) << error;
+    anim::playClip(world(), *preview, "Walk", false, 0.5F);
+    const Animator& animator = *world().getComponents().get<Animator>(preview->animated);
+    EXPECT_EQ(animator.clip, clipId("Walk"));
+    EXPECT_FALSE(animator.loop);
+    EXPECT_FLOAT_EQ(animator.speed, 0.5F);
+    EXPECT_TRUE(animator.direct);
+    EXPECT_TRUE(anim::isPlaying(world(), *preview));
+    EXPECT_NEAR(anim::lengthOf(world(), *preview), 25.0F / 24.0F, 1e-3F);
+
+    anim::setPlaying(world(), *preview, false);
+    anim::scrub(world(), *preview, 0.4F);
+    EXPECT_FALSE(anim::isPlaying(world(), *preview));
+    EXPECT_FLOAT_EQ(anim::timeOf(world(), *preview), 0.4F);
+    anim::setPace(world(), *preview, 2.0F, true);
+    EXPECT_FLOAT_EQ(world().getComponents().get<Animator>(preview->animated)->speed, 2.0F);
+    EXPECT_TRUE(world().getComponents().get<Animator>(preview->animated)->loop);
+}
+
+TEST_F(AnimationPreviewTest, ACapsulePlaysThroughItsAnimatedEntity) {
+    std::string error;
+    std::optional<anim::AnimationPreview> preview = anim::previewCapsule(world(), "actors/walker.actor", error);
+    ASSERT_TRUE(preview) << error;
+    EXPECT_EQ(world().getComponents().get<Animator>(preview->animated)->clip, clipId("Turn"));
+    EXPECT_EQ(preview->clips.size(), 2U);
+    anim::playClip(world(), *preview, "Walk", true, 1.0F);
+    EXPECT_EQ(world().getComponents().get<Animator>(preview->animated)->clip, clipId("Walk"));
+
+    anim::endPreview(world(), *preview);
+    EXPECT_FALSE(anim::isAlive(world(), *preview));
+    EXPECT_EQ(world().getEntityCount(), 0U);
+}
+
+TEST_F(AnimationPreviewTest, WhatCannotBeShownSaysWhy) {
+    std::string error;
+    EXPECT_FALSE(anim::previewModel(world(), "models/broken.glb", error));
+    EXPECT_NE(error.find("broken.glb"), std::string::npos) << error;
+    EXPECT_FALSE(anim::previewCapsule(world(), "actors/nobody.actor", error));
+    EXPECT_EQ(error, "No capsule 'actors/nobody.actor'");
+    capsule::Capsule still{"actors/still.actor"};
+    world().getResources().getMut<capsule::Capsules>()->define(std::move(still));
+    EXPECT_FALSE(anim::previewCapsule(world(), "actors/still.actor", error));
+    EXPECT_EQ(error, "'actors/still.actor' has no aylo.Animator");
+    EXPECT_EQ(world().getEntityCount(), 0U);
+}

@@ -415,6 +415,14 @@ workflow, a character in one FBX and each animation in another (`Pose.AClipOfAno
 - **Naming the bone**: a hit, a ray, a shape cast or an overlap gives the hitbox's entity, whose `BoneHitbox` names
   the animated entity and the bone. The physics debug view draws hitboxes as any collider.
 
+## Animation preview in the editor (ANIM-17)
+
+The editor's Animation panel shows a model file or a capsule alone and plays its clips (`docs/Editor.md`, Animation
+preview): an anchor at `editor::anim::kPreviewOrigin`, the model's `MeshRenderer` and `Animator` under it (or the
+capsule's first animated entity), seen from an orbit camera through the renderer's preview. The panel writes the
+animator's clip, time, speed, loop and `playing`, and sets `direct` so a graph waits. Nothing new in the plugin: the
+animation runs in PostUpdate, which runs while the editor is paused.
+
 ## Not in this plan
 
 Retargeting between different skeletons, morph targets (blend shapes), animation compression, GPU or compute
