@@ -98,6 +98,9 @@ jobs:
           - os: windows-latest
           - os: ubuntu-latest
           - os: macos-latest
+          # The runner of the Linux zip (release.yml), whose C++ library is older: what it lacks fails here, not at
+          # the release. Not a required check, so build-covered does not name it.
+          - os: ubuntu-22.04
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout repository
@@ -109,7 +112,11 @@ jobs:
         if: contains(runner.os, 'linux')
         uses: ./.github/actions/setup-clang
         with:
-          packages: vulkan-tools libvulkan-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl-dev libxss-dev xutils-dev libxkbcommon-dev
+          libstdcxx-ppa: ${{ matrix.os == 'ubuntu-22.04' }}
+          # No libvulkan-dev on 22.04, as in release.yml: its headers are too old and win over xmake's.
+          packages: >-
+            ${{ matrix.os != 'ubuntu-22.04' && 'libvulkan-dev' || '' }}
+            vulkan-tools libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl-dev libxss-dev xutils-dev libxkbcommon-dev
 
       - name: Setup macOS dependencies
         if: contains(runner.os, 'macos')
