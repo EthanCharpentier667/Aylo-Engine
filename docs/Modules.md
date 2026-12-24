@@ -93,7 +93,8 @@ architecture rules, and this file keeps the detail, which changes with every fea
   sees), `GameViewport` and `GuiMesh` (ImGui's draw data and textures as a `contract::renderer::Mesh`). `play/` holds
   `PlaySession` (Play, Pause, Step, Stop), `scene/` holds `SceneEdit` (the capsule changes, open, save, new files) and
   `Isolation` (a capsule shown alone, prefab mode), `anim/` holds `AnimationPreview` (a model or a capsule shown
-  alone and its clips played, for the Animation panel), `console/` holds `ConsoleLog` and `OutputCapture` (the program's
+  alone and its clips played, for the Animation panel), `graph/` holds `NodeGraph` (a node graph's view, selection,
+  gestures and geometry; drawn by `gui::drawNodeGraph()`), `console/` holds `ConsoleLog` and `OutputCapture` (the program's
   output, for the Console), `shell/` holds `TextEditor` (a file opened in an external editor), all without ImGui. `panels/` holds the Game, Scene, Actor (prefab mode), Animation, Hierarchy, Inspector (with `MaterialInspector`), Assets, Behaviours, Particles, Plugins, Server, Export, Console and Stats panels and the toolbar,
   `FieldEditor` (the widgets of a reflected value, assets dropped on fields) and `WorldView`. Dear ImGui (docking
   branch) is a private package: no header of the editor includes it. Design in `docs/Editor.md`.
