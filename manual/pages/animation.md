@@ -531,6 +531,30 @@ Each bone entity has:
 Write the bone's names as the model file names them: Mixamo's are `mixamorig:RightHand`, Blender's what you called
 them. Taking a bone out of `exposedBones` despawns its entity, **with what you attached to it**.
 
+### Place something by a bone, in the same frame
+
+A child of a bone entity follows it with no script. When a script places the thing itself (a brush that points at what
+it paints, a rope between two hands), do it in `PostUpdate`, once this frame's animation has moved the bones and before
+the engine works out where everything is drawn:
+
+```luau
+engine.ecs.system("game.HoldBrush", {
+	phase = "PostUpdate",
+	side = "client",
+	query = { read = { "game.Hero" } },
+	components = { write = { "aylo.Transform3D" } },
+	calls = { "aylo.animation.bone" },
+	after = { "aylo.Animation.ExposeBones", "aylo.Animation.Sync" },
+	before = { "aylo.Transform.Propagate" },
+	run = function(ctx)
+		-- read the bone entity's aylo.Transform3D (in the model's axes), write your entity's
+	end,
+})
+```
+
+In `Update`, the bones are still where the last frame left them: what you place swings behind a hand that moves fast.
+[The Atelier walkthrough](atelier-walkthrough.md#brushes-in-the-hands) shows a whole one.
+
 ### Turn a bone from a script
 
 To make a head look at something, or aim an arm, give the bone a rotation after the animation: write its

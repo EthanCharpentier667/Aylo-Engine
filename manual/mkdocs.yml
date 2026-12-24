@@ -23,6 +23,7 @@ nav:
       - Quickstart, your first game: quickstart.md
       - Running a game: getting-started.md
       - Walkthrough, AYLO Duel: duel-walkthrough.md
+      - Walkthrough, the Atelier (3D): atelier-walkthrough.md
   - The basics:
       - Project settings: project-settings.md
       - Modules and require: modules.md

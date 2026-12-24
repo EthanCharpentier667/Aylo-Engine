@@ -14,7 +14,10 @@ arm.fist = vector.create(0, 0.07, 0) -- the middle of the fist, in the hand's ax
 
 local longest = 1.46 -- metres from the fist to the bristles, the brush held by its end; nearer, it slides in the fist
 local armLength = 0.69
-local tipRate, raiseRate, lowerRate = 26, 22, 11 -- per second
+local tipRate = 26 -- per second
+-- How fast the arm goes to the paint and comes back from it: it starts gently and ends gently, whatever the frame rate (a
+-- critically damped spring).
+local raiseRate, lowerRate = 34, 15
 
 -- By mannequin (its entity's bits): the side that paints, how much the arm follows the brush, and the bristles.
 local reaching = {}
@@ -60,7 +63,7 @@ engine.ecs.system("atelier.ReachWithBrush", {
 						ik.weight = 0
 					end
 				end
-				mine = { side = data.side, weight = 0, tip = nil }
+				mine = { side = data.side, weight = 0, speed = 0, tip = nil }
 				reaching[painter.bits] = mine
 			end
 			if not mine then
@@ -68,12 +71,17 @@ engine.ecs.system("atelier.ReachWithBrush", {
 			end
 
 			local at = data.brush ~= rules.away
-			mine.weight += ((if at then 1 else 0) - mine.weight) * (1 - math.exp(-(if at then raiseRate else lowerRate) * dt))
+			local goal, rate = if at then 1 else 0, if at then raiseRate else lowerRate
+			local away = mine.weight - goal
+			local pull = (mine.speed + rate * away) * dt
+			local fades = math.exp(-rate * dt)
+			mine.speed = (mine.speed - rate * pull) * fades
+			mine.weight = math.clamp(goal + (away + pull) * fades, 0, 1)
 			if at then
 				local tip = rules.vec(data.tip)
 				mine.tip = if mine.tip then mine.tip + (tip - mine.tip) * (1 - math.exp(-tipRate * dt)) else tip
 			elseif mine.weight < 0.01 then
-				mine.weight = 0
+				mine.weight, mine.speed = 0, 0
 			end
 
 			local position = rules.vec(data.position)

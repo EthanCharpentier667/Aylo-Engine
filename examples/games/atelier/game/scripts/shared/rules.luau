@@ -108,7 +108,7 @@ rules.both = 3
 -- models/mannequin.animgraph), a client moves the brushes by these times, the same. From `ready` on, the arm leaves the
 -- clip and follows the brush (client/arm.luau), as long as the player paints (server/paint.luau).
 rules.drawGrab = 7 / 24 -- the hand closes on the brush's handle, over the shoulder
-rules.drawReady = 13 / 24
+rules.drawReady = 15 / 24 -- the brush has come over the shoulder
 rules.strikeReady = 4 / 24
 rules.sheatheTime = 28 / 24
 rules.sheatheRelease = 16 / 24 -- the hands let go of the brushes on the back
