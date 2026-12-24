@@ -38,6 +38,7 @@ aylo-engine-<version>-<os>-<arch>/
   tools/aylo-sign         makes the signatures of native plugins
   templates/game/         a small game to start from
   templates/star_catcher/ the game the Quickstart builds, finished
+  templates/atelier/      the 3D demo, a mannequin that paints
   manual/                 this manual, to read offline
   README.md  LICENSE  VERSION
   manifest.json           the version, and the checksum of every file
