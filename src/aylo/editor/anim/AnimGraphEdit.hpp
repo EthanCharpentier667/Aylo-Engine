@@ -13,6 +13,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "editor/Export.hpp"
 #include "plugins/animation/AnimGraph.hpp"
@@ -117,5 +118,23 @@ AYLO_EDITOR_API std::size_t addLayer(plugins::animation::AnimGraph& graph);
 
 /// @brief Removes the layer @p layer (not the base one, 0), its states and their transitions.
 AYLO_EDITOR_API void removeLayer(plugins::animation::AnimGraph& graph, std::size_t layer);
+
+/// @return The index of the `[clip]` section of the clip @p clip that names no file (the clip of that name in any
+/// file, as the editor places markers), or none.
+[[nodiscard]] AYLO_EDITOR_API std::optional<std::size_t> clipSectionOf(const plugins::animation::AnimGraph& graph,
+                                                                       std::string_view clip);
+
+/// @brief Adds a marker named "event" to the clip @p clip at @p at (a part of it, 0 to 1), an interval to @p to when
+/// given; its `[clip]` section is made if it has none.
+/// @return The index of the section and of the marker in it.
+AYLO_EDITOR_API std::pair<std::size_t, std::size_t> addMarker(plugins::animation::AnimGraph& graph,
+                                                              std::string_view clip, float at,
+                                                              std::optional<float> to = std::nullopt);
+
+/// @brief Removes the marker @p marker of the section @p section, and the section once it has none.
+AYLO_EDITOR_API void removeMarker(plugins::animation::AnimGraph& graph, std::size_t section, std::size_t marker);
+
+/// @brief Moves @p marker by @p by (parts of the clip), kept within the clip: an interval keeps its length.
+AYLO_EDITOR_API void moveMarker(plugins::animation::GraphMarker& marker, float by);
 
 }  // namespace aylo::editor::anim
