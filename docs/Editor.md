@@ -318,6 +318,16 @@ is edited in place in `AnimGraphAssets`, so the animators running it follow at o
   (`setGraphParameter()`, as `engine.animation.set` does). A clip played in the Animation panel sets `direct` again,
   which stops it.
 
+### While playing
+
+ANIM-21: while the game plays, the panel follows the entity the Inspector shows (`EditorState::selected`). When its
+`Animator` runs a graph (`anim::graphAnimatorOf()`), `followSelected()` opens that graph, and `liveOf()` gives the
+animator whose run is drawn: that entity's while playing (shown only: parameters through `parameterValue()`, layer
+weights through `layerWeight()`, nothing written), the preview's otherwise (driven by hand). `anim::cursorOf()` takes
+any animator, so the node and arrow lit are computed the same way for both. The Scene panel adds
+`anim::boneLines()` of the selected entity to its lines while playing: one segment per bone from its parent, the
+`AnimatorPose::model` matrices placed by the entity's `GlobalTransform3D`.
+
 ## The events timeline
 
 The Animation panel draws, under its controls, the markers of the clip it plays (ANIM-20, `panels/EventsTimeline.cpp`):
