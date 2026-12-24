@@ -22,7 +22,6 @@
 #include <glm/ext/vector_float2.hpp>
 #include <ios>
 #include <iterator>
-#include <memory>
 #include <optional>
 #include <span>
 #include <string>
