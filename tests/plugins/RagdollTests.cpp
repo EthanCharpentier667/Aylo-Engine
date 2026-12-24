@@ -76,7 +76,10 @@ constexpr int kSecond = 50;      ///< Frames in a second, one tick each.
 constexpr float kHipUp = 1.0F;   ///< The leg's hip over the ground, at rest.
 constexpr float kThigh = 0.51F;  ///< From its hip to its knee.
 constexpr float kFallen = 0.5F;  ///< Its hip is under this once it fell, its knee bent or not.
-constexpr float kSlack = 0.03F;  ///< How far a solved joint may be from its place, in metres.
+/// @brief How far a joint may be from its place while the leg hits the ground, in metres: less than it falls in a tick.
+/// The peak lasts a few ticks and depends on the processor (2 to 4 cm).
+constexpr float kShockSlack = 0.06F;
+constexpr float kRestSlack = 0.005F;  ///< And once it lies still.
 
 constexpr std::string_view kGraph = R"([state name="stand"]
 [ragdoll]
@@ -257,6 +260,7 @@ TEST(Ragdoll, TheBodiesStayTogetherAndWithinTheirLimits) {
         pose.skeleton->skeleton, aylo::plugins::animation::readAnimGraph(kGraph, "leg.animgraph").ragdoll);
     const glm::quat kneeAtRest = glm::inverse(plan.bodies.at(0).rest.rotation) * plan.bodies.at(1).rest.rotation;
     float apart = 0.0F;
+    float last = 0.0F;
     float bent = 0.0F;
     for (int frame = 0; frame < 2 * kSecond; ++frame) {
         fixture.frames(1);
@@ -272,10 +276,12 @@ TEST(Ragdoll, TheBodiesStayTogetherAndWithinTheirLimits) {
         const glm::vec3 jointOnHip =
             hip.position + (hip.rotation * (glm::inverse(plan.bodies.at(0).rest.rotation) *
                                             (plan.bodies.at(1).rest.position - plan.bodies.at(0).rest.position)));
-        apart = std::max(apart, glm::distance(jointOnHip, knee.position));
+        last = glm::distance(jointOnHip, knee.position);
+        apart = std::max(apart, last);
         bent = std::max(bent, degreesBetween(glm::inverse(hip.rotation) * knee.rotation, kneeAtRest));
     }
-    EXPECT_LT(apart, kSlack);
+    EXPECT_LT(apart, kShockSlack);
+    EXPECT_LT(last, kRestSlack);
     EXPECT_LT(bent, 125.0F);
 }
 
