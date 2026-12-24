@@ -94,6 +94,21 @@ bool AnimGraphAssets::reload(const std::filesystem::path& path) {
     entry.graph = readGraph(entry.path, *_source);  // throws, leaving the last graph, when the file is broken
     entry.state = AnimationState::kLoaded;
     entry.error.clear();
+    ++entry.version;
+    return true;
+}
+
+bool AnimGraphAssets::replace(core::asset::AssetId id, AnimGraph graph) {
+    const auto found = _entries.find(id);
+    if (found == _entries.end()) {
+        return false;
+    }
+    Entry& entry = found->second;
+    graph.path = entry.path;
+    entry.graph = std::make_shared<const AnimGraph>(std::move(graph));
+    entry.state = AnimationState::kLoaded;
+    entry.error.clear();
+    ++entry.version;
     return true;
 }
 

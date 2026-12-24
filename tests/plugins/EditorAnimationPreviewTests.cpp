@@ -7,8 +7,11 @@
 
 #include <gtest/gtest.h>
 
+#include <cstddef>
+#include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "SkinnedModels.hpp"
@@ -19,6 +22,8 @@
 #include "aylo/ecs/world/World.hpp"
 #include "editor/anim/AnimationPreview.hpp"
 #include "plugins/AssetDirectory.hpp"
+#include "plugins/animation/AnimGraph.hpp"
+#include "plugins/animation/AnimGraphAssets.hpp"
 #include "plugins/animation/AnimationAssets.hpp"
 #include "plugins/animation/AnimationPlugin.hpp"
 #include "plugins/animation/Animator.hpp"
@@ -127,4 +132,48 @@ TEST_F(AnimationPreviewTest, WhatCannotBeShownSaysWhy) {
     EXPECT_FALSE(anim::previewCapsule(world(), "actors/still.actor", error));
     EXPECT_EQ(error, "'actors/still.actor' has no aylo.Animator");
     EXPECT_EQ(world().getEntityCount(), 0U);
+}
+
+TEST_F(AnimationPreviewTest, AGraphRunsOnThePreviewDrivenByHand) {
+    folder.write("models/walker.animgraph", std::string_view{R"([parameter name="go" type=trigger]
+[state name="turn" clip="Turn"]
+[state name="walk" clip="Walk"]
+[transition from="turn" to="walk" fade=0.5]
+when = { parameter="go" }
+)"});
+    aylo::core::asset::AssetId id;
+    std::shared_ptr<const aylo::plugins::animation::AnimGraph> read;
+    {
+        auto graphs = world().getResources().getMut<aylo::plugins::animation::AnimGraphAssets>();
+        id = graphs->load("models/walker.animgraph");
+        read = graphs->read(id)->graph;
+        ASSERT_NE(read, nullptr) << graphs->get(id)->error;
+    }
+    const aylo::plugins::animation::AnimGraph& graph = *read;
+    std::string error;
+    std::optional<anim::AnimationPreview> preview = anim::previewModel(world(), "models/walker.glb", error);
+    ASSERT_TRUE(preview) << error;
+
+    anim::runGraph(world(), *preview, id);
+    app.runFrame();
+    EXPECT_TRUE(anim::runsGraph(world(), *preview, id));
+    anim::GraphCursor cursor = anim::cursorOf(world(), *preview, graph, 0);
+    EXPECT_EQ(cursor.state, std::optional<std::size_t>{0});
+    EXPECT_GE(cursor.part, 0.0F);
+    EXPECT_FALSE(cursor.fromState);
+
+    anim::setGraphParameter(world(), *preview, graph.parameters.at(0), 1.0F);
+    EXPECT_FLOAT_EQ(anim::graphParameter(world(), *preview, graph.parameters.at(0)), 1.0F);
+    app.runFrame();
+    cursor = anim::cursorOf(world(), *preview, graph, 0);
+    EXPECT_EQ(cursor.state, std::optional<std::size_t>{1});
+    EXPECT_EQ(cursor.fromState, std::optional<std::size_t>{0});
+    EXPECT_FLOAT_EQ(anim::graphParameter(world(), *preview, graph.parameters.at(0)), 0.0F);  // consumed
+
+    anim::playClip(world(), *preview, "Turn", true, 1.0F);
+    EXPECT_FALSE(anim::runsGraph(world(), *preview, id));
+    anim::runGraph(world(), *preview, id);
+    anim::stopGraph(world(), *preview);
+    EXPECT_FALSE(anim::runsGraph(world(), *preview, id));
+    EXPECT_EQ(world().getComponents().get<Animator>(preview->animated)->graph, aylo::core::asset::AssetId{});
 }

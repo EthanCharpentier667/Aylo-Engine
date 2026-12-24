@@ -314,7 +314,7 @@ void drawPathBar(EditorState& state) {
 }
 
 /// @brief What a double-click on @p entry of @p root, of kind @p kind, does: enter a folder, open a capsule, an effect
-/// in the Particles panel, a script in the text editor.
+/// in the Particles panel, a graph in the Animator panel, a script in the text editor.
 void openItem(EditorState& state, AssetRoot root, const std::filesystem::directory_entry& entry, AssetKind kind) {
     const std::string relative = relativeOf(state, root, entry.path());
     const bool inAssets = root == AssetRoot::kAssets;
@@ -324,6 +324,8 @@ void openItem(EditorState& state, AssetRoot root, const std::filesystem::directo
         openCapsule(state, relative);
     } else if (inAssets && kind == AssetKind::kParticles) {
         openEffect(state, relative);
+    } else if (inAssets && kind == AssetKind::kAnimGraph) {
+        openAnimGraph(state, relative);
     } else if (isLuau(kind)) {
         openText(state, entry.path());
     }

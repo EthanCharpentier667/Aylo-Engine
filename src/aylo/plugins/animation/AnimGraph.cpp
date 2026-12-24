@@ -452,7 +452,7 @@ void readState(const Section& section, AnimGraph& graph) {
     const Fields fields{section.attributes,
                         graph.path,
                         "a state",
-                        {"name", "clip", "animations", "speed", "loop", "x", "y", "rootMotion"}};
+                        {"name", "clip", "animations", "speed", "loop", "x", "y", "rootMotion", "editorX", "editorY"}};
     GraphState state{.name = fields.requiredString("name", section.name, "a state")};
     state.rootMotion = fields.boolean("rootMotion").value_or(false);
     if (state.rootMotion && graph.layers.size() > 1) {
@@ -464,6 +464,11 @@ void readState(const Section& section, AnimGraph& graph) {
     state.id = AssetId::fromPath(std::filesystem::path{state.name});
     state.speed = fields.number("speed").value_or(1.0F);
     state.loop = fields.boolean("loop").value_or(true);
+    const std::optional<float> left = fields.number("editorX");
+    const std::optional<float> top = fields.number("editorY");
+    if (left || top) {
+        state.place = glm::vec2{left.value_or(0.0F), top.value_or(0.0F)};
+    }
     const bool blend = fields.find("x") != nullptr;
     if (!blend) {
         if (const Token* y = fields.find("y")) {
@@ -638,7 +643,7 @@ void resolveBlend(const Section& section, const AnimGraph& graph, GraphState& st
     const Fields fields{section.attributes,
                         graph.path,
                         "a state",
-                        {"name", "clip", "animations", "speed", "loop", "x", "y", "rootMotion"}};
+                        {"name", "clip", "animations", "speed", "loop", "x", "y", "rootMotion", "editorX", "editorY"}};
     if (fields.find("x") == nullptr) {
         return;
     }
@@ -758,6 +763,209 @@ void expectNoEntries(const Section& section, std::string_view path) {
         fail(path, section.entries.front().name, std::format("a {} section takes no entries", section.name.text));
     }
 }
+/// @return @p text as a string of the format: in double quotes, its quotes, backslashes, new lines and tabs escaped.
+std::string quotedString(std::string_view text) {
+    std::string quoted{"\""};
+    for (const char letter : text) {
+        switch (letter) {
+            case '"':
+                quoted += "\\\"";
+                break;
+            case '\\':
+                quoted += "\\\\";
+                break;
+            case '\n':
+                quoted += "\\n";
+                break;
+            case '\t':
+                quoted += "\\t";
+                break;
+            default:
+                quoted += letter;
+        }
+    }
+    return quoted + '"';
+}
+
+/// @return ` key="text"`, or nothing when @p text is empty.
+std::string stringKey(std::string_view key, std::string_view text) {
+    return text.empty() ? std::string{} : std::format(" {}={}", key, quotedString(text));
+}
+
+/// @return The name of the type @p type, as a `[parameter]` writes it.
+std::string_view typeName(ParameterType type) {
+    switch (type) {
+        case ParameterType::kInt:
+            return "int";
+        case ParameterType::kBool:
+            return "bool";
+        case ParameterType::kTrigger:
+            return "trigger";
+        case ParameterType::kFloat:
+            break;
+    }
+    return "float";
+}
+
+/// @return @p value as a bool of the format.
+std::string_view boolText(float value) { return value != 0.0F ? "true" : "false"; }
+
+/// @brief Writes the `[parameter]` sections of @p graph.
+void writeParameters(const AnimGraph& graph, std::string& text) {
+    for (const GraphParameter& parameter : graph.parameters) {
+        text += std::format("[parameter name={} type={}", quotedString(parameter.name), typeName(parameter.type));
+        if (parameter.type == ParameterType::kBool && parameter.defaultValue != 0.0F) {
+            text += " default=true";
+        } else if (parameter.type != ParameterType::kBool && parameter.type != ParameterType::kTrigger &&
+                   parameter.defaultValue != 0.0F) {
+            text += std::format(" default={}", parameter.defaultValue);
+        }
+        text += "]\n";
+    }
+}
+
+/// @brief Writes the `[state]` section of @p state and its motions.
+void writeState(const AnimGraph& graph, const GraphState& state, std::string& text) {
+    text += std::format("[state name={}", quotedString(state.name));
+    if (state.x) {
+        text += stringKey("x", graph.parameters.at(*state.x).name);
+        if (state.y) {
+            text += stringKey("y", graph.parameters.at(*state.y).name);
+        }
+    } else {
+        text += stringKey("clip", state.clip) + stringKey("animations", state.animationsPath);
+    }
+    if (state.speed != 1.0F) {
+        text += std::format(" speed={}", state.speed);
+    }
+    if (!state.loop) {
+        text += " loop=false";
+    }
+    if (state.rootMotion) {
+        text += " rootMotion=true";
+    }
+    if (state.place) {
+        text += std::format(" editorX={} editorY={}", state.place->x, state.place->y);
+    }
+    text += "]\n";
+    if (!state.isBlend()) {
+        return;
+    }
+    for (const GraphMotion& motion : state.motions) {
+        text += std::format("motion = {{ clip={}, x={}", quotedString(motion.clip), motion.x);
+        if (state.y) {
+            text += std::format(", y={}", motion.y);
+        }
+        if (!motion.animationsPath.empty()) {
+            text += std::format(", animations={}", quotedString(motion.animationsPath));
+        }
+        text += " }\n";
+    }
+}
+
+/// @brief Writes the layers of @p graph, each with its states.
+void writeLayers(const AnimGraph& graph, std::string& text) {
+    for (std::size_t index = 0; index < graph.layers.size(); ++index) {
+        const GraphLayer& layer = graph.layers.at(index);
+        if (index != 0) {
+            text += std::format("\n[layer name={}", quotedString(layer.name));
+            if (layer.mode == LayerMode::kAdditive) {
+                text += " mode=additive";
+            }
+            if (layer.weight != 1.0F) {
+                text += std::format(" weight={}", layer.weight);
+            }
+            text += "]\n";
+            for (const std::string& subtree : layer.subtrees) {
+                text += std::format("mask = {{ subtree={} }}\n", quotedString(subtree));
+            }
+            for (const std::string& bone : layer.bones) {
+                text += std::format("mask = {{ bone={} }}\n", quotedString(bone));
+            }
+        }
+        for (const std::size_t state : layer.states) {
+            writeState(graph, graph.states.at(state), text);
+        }
+    }
+}
+
+/// @return The `when` entry of @p condition.
+std::string conditionText(const AnimGraph& graph, const GraphCondition& condition) {
+    const GraphParameter& parameter = graph.parameters.at(condition.parameter);
+    std::string text = std::format("when = {{ parameter={}", quotedString(parameter.name));
+    std::string_view key;
+    switch (condition.comparison) {
+        case Comparison::kAbove:
+            key = "above";
+            break;
+        case Comparison::kBelow:
+            key = "below";
+            break;
+        case Comparison::kEquals:
+            key = "equals";
+            break;
+        case Comparison::kDiffers:
+            key = "differs";
+            break;
+        case Comparison::kSet:
+            break;
+    }
+    if (!key.empty() && parameter.type == ParameterType::kBool) {
+        text += std::format(", {}={}", key, boolText(condition.value));
+    } else if (!key.empty()) {
+        text += std::format(", {}={}", key, condition.value);
+    }
+    return text + " }\n";
+}
+
+/// @brief Writes the `[transition]` sections of @p graph.
+void writeTransitions(const AnimGraph& graph, std::string& text) {
+    for (const GraphTransition& transition : graph.transitions) {
+        const std::string from = transition.from ? graph.states.at(*transition.from).name : std::string{"*"};
+        text += std::format("\n[transition from={} to={}", quotedString(from),
+                            quotedString(graph.states.at(transition.to).name));
+        if (transition.fade != graph.fade) {
+            text += std::format(" fade={}", transition.fade);
+        }
+        if (transition.exit) {
+            text += std::format(" exit={}", *transition.exit);
+        }
+        text += "]\n";
+        for (const GraphCondition& condition : transition.conditions) {
+            text += conditionText(graph, condition);
+        }
+    }
+}
+
+/// @return ` side="..."`, or nothing for both sides.
+std::string_view sideText(MarkerSide side) {
+    switch (side) {
+        case MarkerSide::kServer:
+            return R"(, side="server")";
+        case MarkerSide::kClient:
+            return R"(, side="client")";
+        case MarkerSide::kBoth:
+            break;
+    }
+    return "";
+}
+
+/// @brief Writes the `[clip]` sections of @p graph.
+void writeClips(const AnimGraph& graph, std::string& text) {
+    for (const GraphClip& clip : graph.clips) {
+        text +=
+            std::format("\n[clip name={}{}]\n", quotedString(clip.clip), stringKey("animations", clip.animationsPath));
+        for (const GraphMarker& marker : clip.markers) {
+            if (marker.to) {
+                text += std::format("interval = {{ name={}, from={}, to={}{} }}\n", quotedString(marker.name),
+                                    marker.from, *marker.to, sideText(marker.side));
+            } else {
+                text += std::format("marker = {{ name={}, at={}{} }}\n", quotedString(marker.name), marker.from,
+                                    sideText(marker.side));
+            }
+        }
+    }
+}
 }  // namespace
 
 std::optional<std::size_t> AnimGraph::findState(core::asset::AssetId id) const {
@@ -843,6 +1051,19 @@ AnimGraph readAnimGraph(std::string_view text, std::string_view path) {
         }
     }
     return graph;
+}
+
+std::string writeAnimGraph(const AnimGraph& graph) {
+    std::string text = std::format("[animgraph format=1 fade={}{}]\n", graph.fade, stringKey("root", graph.root));
+    if (!graph.parameters.empty()) {
+        text += '\n';
+        writeParameters(graph, text);
+    }
+    text += '\n';
+    writeLayers(graph, text);
+    writeTransitions(graph, text);
+    writeClips(graph, text);
+    return text;
 }
 
 }  // namespace aylo::plugins::animation

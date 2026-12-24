@@ -53,6 +53,7 @@ constexpr std::array kExtensions = std::to_array<Extension>({
     {".fbx", AssetKind::kModel},
     {".obj", AssetKind::kModel},
     {".particles", AssetKind::kParticles},
+    {".animgraph", AssetKind::kAnimGraph},
 });
 
 constexpr std::size_t kUtf8TwoBytes = 0x80;
@@ -122,6 +123,8 @@ char32_t iconOf(AssetKind kind, bool open) {
             return U'\uf1fc';  // a paint brush
         case AssetKind::kParticles:
             return U'\uf06d';  // a flame
+        case AssetKind::kAnimGraph:
+            return U'\uf0e8';  // a sitemap: states and their transitions
         case AssetKind::kModel:
             return U'\U000F01A7';  // an outlined cube (Material Design): the scene has the plain one
         case AssetKind::kData:
@@ -164,6 +167,8 @@ std::string_view labelOf(AssetKind kind) {
             return "Material";
         case AssetKind::kParticles:
             return "Particle effect";
+        case AssetKind::kAnimGraph:
+            return "Animation graph";
         case AssetKind::kModel:
             return "3D model";
         case AssetKind::kData:
@@ -206,6 +211,8 @@ std::uint32_t colorOf(AssetKind kind) {
             return 0xF2795A;
         case AssetKind::kParticles:
             return 0xFFB347;
+        case AssetKind::kAnimGraph:
+            return 0x8CC8FF;
         case AssetKind::kModel:
             return 0x7AD9C2;
         case AssetKind::kData:

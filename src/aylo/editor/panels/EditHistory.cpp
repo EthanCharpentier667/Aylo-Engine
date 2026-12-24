@@ -22,6 +22,8 @@
 #include "editor/panels/Panels.hpp"
 #include "editor/scene/SceneEdit.hpp"
 #include "editor/scene/Timeline.hpp"
+#include "plugins/animation/AnimGraph.hpp"
+#include "plugins/animation/AnimGraphAssets.hpp"
 #include "plugins/capsule/Capsule.hpp"
 #include "plugins/capsule/Capsules.hpp"
 #include "plugins/particle/ParticleEffect.hpp"
@@ -31,6 +33,7 @@
 
 namespace aylo::editor::panels {
 namespace {
+namespace animation = plugins::animation;
 namespace capsule = plugins::capsule;
 namespace particle = plugins::particle;
 namespace shader = plugins::shader;
@@ -38,11 +41,12 @@ namespace shader = plugins::shader;
 /// @brief A copy of a material or an effect: they are plain values.
 constexpr auto kCopy = [](const auto& value) { return value; };
 
-/// @brief What an undo or a redo acts on: the three things the editor shows and edits.
+/// @brief What an undo or a redo acts on: the things the editor shows and edits.
 enum class Document : std::uint8_t {
     kCapsule,   ///< The scene or actor being edited.
     kMaterial,  ///< The material the Inspector shows.
     kEffect,    ///< The particle effect the Particles panel shows.
+    kGraph,     ///< The animation graph the Animator panel shows.
 };
 
 /// @brief The document whose step an undo or a redo takes back, and that step.
@@ -89,6 +93,10 @@ std::optional<Target> targetOf(const EditorState& state, bool redo) {
     if (state.selectedEffect) {
         consider(Document::kEffect, redo ? state.effectHistory.nextRedo(*state.selectedEffect)
                                          : state.effectHistory.nextUndo(*state.selectedEffect));
+    }
+    if (state.selectedGraph) {
+        consider(Document::kGraph, redo ? state.graphHistory.nextRedo(*state.selectedGraph)
+                                        : state.graphHistory.nextUndo(*state.selectedGraph));
     }
     return best;
 }
@@ -179,6 +187,38 @@ void travelEffect(EditorState& state, bool redo, const std::string& done) {
     state.status = done;
 }
 
+/// @return The graph @p id as it is now; null: not read.
+const animation::AnimGraph* graphOf(const animation::AnimGraphAssets& graphs, core::asset::AssetId id) {
+    const animation::AnimGraphAssets::Entry* entry = graphs.get(id);
+    return entry != nullptr ? entry->graph.get() : nullptr;
+}
+
+/// @brief Takes the animation graph the Animator panel shows back or forward.
+void travelGraph(EditorState& state, bool redo, const std::string& done) {
+    auto graphs = state.world->getResources().getMut<animation::AnimGraphAssets>();
+    if (!state.selectedGraph || !graphs) {
+        return;
+    }
+    const core::asset::AssetId id = *state.selectedGraph;
+    const animation::AnimGraph* current = graphOf(*graphs, id);
+    if (current == nullptr) {
+        return;
+    }
+    std::optional<animation::AnimGraph> restored =
+        redo ? state.graphHistory.redo(id, *current, kCopy, ++state.editClock)
+             : state.graphHistory.undo(id, *current, kCopy, ++state.editClock);
+    if (!restored) {
+        return;
+    }
+    static_cast<void>(graphs->replace(id, std::move(*restored)));
+    if (state.graphHistory.isAtSaved(id)) {
+        std::erase(state.unsavedGraphs, id);
+    } else if (std::ranges::find(state.unsavedGraphs, id) == state.unsavedGraphs.end()) {
+        state.unsavedGraphs.push_back(id);
+    }
+    state.status = done;
+}
+
 /// @brief Undoes (or redoes, @p redo) the newest step of what is shown.
 void travel(EditorState& state, bool redo) {
     const std::optional<Target> target = targetOf(state, redo);
@@ -195,6 +235,9 @@ void travel(EditorState& state, bool redo) {
             break;
         case Document::kEffect:
             travelEffect(state, redo, done);
+            break;
+        case Document::kGraph:
+            travelGraph(state, redo, done);
             break;
     }
 }
@@ -248,6 +291,24 @@ void endEffectStep(EditorState& state) {
         state.effectHistory.markSaved(id);
     }
 }
+
+/// @brief Ends the step of the animation graph the Animator panel shows, starting over if it was read again.
+void endGraphStep(EditorState& state) {
+    const auto* graphs = state.world->getResources().get<animation::AnimGraphAssets>();
+    if (!state.selectedGraph || graphs == nullptr) {
+        return;
+    }
+    const core::asset::AssetId id = *state.selectedGraph;
+    const animation::AnimGraphAssets::Entry* entry = graphs->get(id);
+    if (entry == nullptr || entry->graph == nullptr) {
+        return;
+    }
+    if (state.graphHistory.endStep(id, *entry->graph, entry->version, kCopy)) {
+        std::erase(state.unsavedGraphs, id);
+    } else if (std::ranges::find(state.unsavedGraphs, id) == state.unsavedGraphs.end()) {
+        state.graphHistory.markSaved(id);
+    }
+}
 }  // namespace
 
 void undoEdit(EditorState& state) { travel(state, false); }
@@ -270,6 +331,7 @@ void endEditStep(EditorState& state) {
     endCapsuleStep(state);
     endMaterialStep(state);
     endEffectStep(state);
+    endGraphStep(state);
 }
 
 }  // namespace aylo::editor::panels

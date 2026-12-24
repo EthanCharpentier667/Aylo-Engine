@@ -93,9 +93,10 @@ architecture rules, and this file keeps the detail, which changes with every fea
   sees), `GameViewport` and `GuiMesh` (ImGui's draw data and textures as a `contract::renderer::Mesh`). `play/` holds
   `PlaySession` (Play, Pause, Step, Stop), `scene/` holds `SceneEdit` (the capsule changes, open, save, new files) and
   `Isolation` (a capsule shown alone, prefab mode), `anim/` holds `AnimationPreview` (a model or a capsule shown
-  alone and its clips played, for the Animation panel), `graph/` holds `NodeGraph` (a node graph's view, selection,
+  alone and its clips played, a graph run on it, for the Animation and Animator panels) and `AnimGraphEdit` (the edits
+  of an animation graph, each checked by writing it and reading it back), `graph/` holds `NodeGraph` (a node graph's view, selection,
   gestures and geometry; drawn by `gui::drawNodeGraph()`), `console/` holds `ConsoleLog` and `OutputCapture` (the program's
-  output, for the Console), `shell/` holds `TextEditor` (a file opened in an external editor), all without ImGui. `panels/` holds the Game, Scene, Actor (prefab mode), Animation, Hierarchy, Inspector (with `MaterialInspector`), Assets, Behaviours, Particles, Plugins, Server, Export, Console and Stats panels and the toolbar,
+  output, for the Console), `shell/` holds `TextEditor` (a file opened in an external editor), all without ImGui. `panels/` holds the Game, Scene, Actor (prefab mode), Animation, Animator, Hierarchy, Inspector (with `MaterialInspector`), Assets, Behaviours, Particles, Plugins, Server, Export, Console and Stats panels and the toolbar,
   `FieldEditor` (the widgets of a reflected value, assets dropped on fields) and `WorldView`. Dear ImGui (docking
   branch) is a private package: no header of the editor includes it. Design in `docs/Editor.md`.
 - `src/aylo/runtime/` — the generic executable `aylo-runtime`: a `main` that runs an `Engine` on `game/` as a client, or
@@ -184,8 +185,8 @@ architecture rules, and this file keeps the detail, which changes with every fea
       blending, additive poses, model space and joint matrices, no ECS). `Animator.hpp`: the `Animator` component, the
       `AnimatorPose` it computes (PostUpdate system `aylo.Animation.Animate`, both sides; drawn by the mesh plugin), the
       `AnimatorFinished` event and `animate()`; the forms `engine.animation.play`, `crossfade`, `stop` and `resume`
-      only write the component. The animation graph: `AnimGraph.hpp` (the `.animgraph` reader, `docs/animation/format.md`),
-      `AnimGraphAssets` (resource, `aylo.animation.loadGraph`, `engine.assets.animgraph`, PreUpdate system
+      only write the component. The animation graph: `AnimGraph.hpp` (the `.animgraph` reader, `docs/animation/format.md`,
+      and `writeAnimGraph()`, its writer), `AnimGraphAssets` (resource, `aylo.animation.loadGraph`, `engine.assets.animgraph`, `replace()` for an editor, PreUpdate system
       `aylo.Animation.ReadGraphs`), `AnimGraphReloadable` (hot reload), `StateMachine.hpp` (`stepGraph()` and, for
       the layers above the base, `stepLayer()`, run by `animate()`, and the layers' weights) `BlendSpace.hpp` (the weights of blend trees and triangulated blend spaces) and `Bone.hpp` (the `Bone` component of
       the exposed bones' entities, spawned and placed by the PostUpdate system `aylo.Animation.ExposeBones`, found by

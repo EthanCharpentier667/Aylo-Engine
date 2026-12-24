@@ -291,6 +291,33 @@ reads the mouse into a `GraphInput`, then it draws the background grid, the arro
 (rounded boxes, a `NodeLook` each: their tone, highlighted for the state playing, a progress bar) and the box, in the
 theme's tones (`gui::toneColor()`).
 
+## The Animator panel
+
+The Animator panel (ANIM-19 of `docs/animation/design.md`, `panels/AnimatorPanel.cpp`) edits the `.animgraph` opened by
+a double-click in the Assets panel (`openAnimGraph()`) or made by its New. It works like the Particles panel: the graph
+is edited in place in `AnimGraphAssets`, so the animators running it follow at once, and Save writes the file.
+
+- **An edit is checked before it applies.** The panel copies the graph, changes the copy with an `anim::AnimGraphEdit`
+  function (`addState()`, `removeState()`, `addTransition()`, `setParameterType()`, `removeLayer()`...), which keeps
+  the lists' indices right, then `anim::checked()` writes it (`writeAnimGraph()`) and reads it back
+  (`readAnimGraph()`). The graph read back, with its ids and triangulations made again, replaces the asset
+  (`AnimGraphAssets::replace()`); a graph the game would refuse is not applied, and the reader's message is shown
+  (`EditorState::animatorMessage`). The panel never holds a graph the game could not read.
+- **Undo** is a `scene::KeyedHistory<AssetId, AnimGraph>` (`EditorState::graphHistory`), a fourth document of
+  `EditHistory.cpp` beside the capsule, the material and the effect: whole copies of the graph, the newest step of what
+  is shown undone first. Its revision is the entry's `version`, so a graph read again from its file (a hot reload, or
+  the save itself being read back) with no edit starts the history over, saved.
+- **The node graph** is the [node graph widget](#the-node-graph-widget), one layer at a time (`animatorLayer`): a node
+  per state (`anim::nodeIdOf()`, the state's id folded to 32 bits, so a node keeps its id across edits), placed at
+  `GraphState::place` (`editorX`, `editorY` in the file) or laid out in rows (`anim::placeOf()`), and an "Any state"
+  node (`kAnyStateNode`) left of the others, which the transitions from `*` leave. A drag writes the places each frame,
+  one step while the button is held. A connection adds a transition with `exit=1`, valid at once.
+- **The preview** runs the graph on the Animation panel's model (`anim::runGraph()`: the animator's `graph`, its
+  state none so it enters the first one, `direct` false). `cursorOf()` reads where each layer is (state, part of its
+  clip, the state faded out) to light the node and the arrow; the parameters column writes the animator's parameters
+  (`setGraphParameter()`, as `engine.animation.set` does). A clip played in the Animation panel sets `direct` again,
+  which stops it.
+
 ## Console
 
 `console::OutputCapture` points the process's standard output and error (file descriptors 1 and 2) at a pipe a thread
@@ -348,6 +375,7 @@ background it would fail out of sight.
 | Console | `panels/ConsolePanel.cpp` | The program's output: filters by kind (info, warnings, errors) and by text, Clear, right-click to copy a line, follows new lines unless scrolled up |
 | Particles | `panels/ParticlesPanel.cpp` | The effects of `ParticleEffectAssets`: edit the spawning, each particle and the forces, preview at the middle of the view, New, Save, Save as (`.particles` files), Copy as Luau |
 | Animation | `panels/AnimationPanel.cpp` | A model or a capsule dropped from the Assets panel, shown alone (`anim::previewModel()`, `previewCapsule()`) and seen through the renderer's preview from its own orbit camera (`EditorState::animationCamera`, a `scene::SceneCamera`) over a one-metre grid; the clips of its skeleton on the left, Play / Pause, a time slider (which pauses), the speed and the loop. See [Animation preview](#animation-preview) |
+| Animator | `panels/AnimatorPanel.cpp` | The `.animgraph` opened, as a node graph per layer: the parameters on the left (their values while previewing), the inspector of the state, transition or layer on the right, Save and New, the Preview switch. See [The Animator panel](#the-animator-panel) |
 | Stats | `panels/StatsPanel.cpp` | `io.Framerate`, the plot of the last frame times, `getFrameStats()` |
 | Export | `panels/ExportPanel.cpp` | File > Export...: the output folder, the name, one pack or the folder (`shipping::ExportPanelState`, in the session), then `shipping::runExport()` with the session's `exporter`, and its result (the libraries kept and why, the size, the warnings, or the error). `aylo-editor` sets the exporter to `engine::exporting::exportGame()` on its game folder and the runtime next to it (the zip's `runtime/`, else its own folder); the editor library knows no engine. It runs on the frame, which waits for it |
 | Behaviours | `panels/BehavioursPanel.cpp` | Every Behaviour of the game, read once a second by `behaviour::catalogBehaviours()` (`behaviour/BehaviourCatalog.hpp`): its hooks (`hooksOf()`), **Open script** (`findBehaviourFile()`), the capsule nodes that carry it (`Capsules::list()`, a click opens the capsule on the node: a scene as the level, another capsule alone) and how many entities have it now; while playing, **Show in Hierarchy** puts its name in the Hierarchy's filter. A Behaviour runs only on the entities that carry it, so this says where the code that runs comes from |

@@ -44,6 +44,7 @@ An `.actor` named there opens alone (see below).
 | **Assets** | An explorer for your `assets/` and `scripts/` folders: the folders in a small tree on the left, the current folder as big icons on the right (one icon and color per kind of file). Double-click a folder to enter it, right-click to make a scene, an actor, a material, a folder or a [Behaviour](#behaviours), rename, delete, or drag a file. Click a `.material` to edit it in the Inspector (see [Materials](materials.md#in-the-editor)). In `scripts/`, see [Scripts](#scripts) |
 | **Particles** | Your particle effects, to tune and preview |
 | **Animation** | A model or an actor alone, to play its clips (see [Animation](#animation)). Docked with the Game panel |
+| **Animator** | An animation graph (`.animgraph`) as boxes and arrows, to edit its states, transitions, parameters and layers (see [Animator](#animator)). Docked with the Game panel |
 | **Console** | What your game writes: your scripts' `print`, the engine's errors and warnings |
 | **Stats** | The frame rate, the last frame times, and what the frame drew |
 | **Behaviours** | Every [Behaviour](#behaviours) of your game: its hooks, its script, the capsule nodes that carry it, how many entities have it now |
@@ -53,7 +54,7 @@ An `.actor` named there opens alone (see below).
 Drag a panel by its tab to dock it elsewhere. The editor remembers where they are, and **View**, **Reset layout** docks
 them as they were the first time. **File**, **Save scene** (Ctrl+S) saves the scene; **File**, **Quit** closes the editor.
 **Edit**, **Undo** (Ctrl+Z) and **Redo** (Ctrl+Shift+Z or Ctrl+Y) go back and forth through your changes to the scene or
-actor you are editing, the material and the particle effect; **Edit**, **Duplicate** (Ctrl+D) and **Delete** act on the selected nodes. On macOS, press Cmd
+actor you are editing, the material, the particle effect and the animation graph; **Edit**, **Duplicate** (Ctrl+D) and **Delete** act on the selected nodes. On macOS, press Cmd
 wherever this page says Ctrl (Ctrl+Z does nothing there); the editor's menus show Cmd+Z, Cmd+S and so on.
 
 ## The Scene panel
@@ -372,6 +373,46 @@ An actor plays its own animator: its mesh, its materials and its [exposed bones]
 are there. Its graph waits while the panel plays a clip. The model is shown alone, far from your scene: nothing of your
 game is in view, and nothing in your game sees it. Play closes the panel's model; it plays while you edit only.
 
+## Animator
+
+The Animator panel edits an [animation graph](animation.md#drive-it-with-a-state-machine) without opening the file.
+Double-click an `.animgraph` in the Assets panel to open it, or press **New...** and give a path under `assets/`: the
+editor writes a graph of one state there. The panel has three parts:
+
+- **Parameters**, on the left: their names, types and defaults. **+ Parameter** adds one; **x** removes it and the
+  conditions that test it.
+- **The graph**, in the middle: one tab per layer (**+** adds a layer), each state a box, each transition an arrow.
+  The entry state (the one an animator starts in) is yellow, a blend state is marked `(blend)`. **Any state** stands
+  for `from="*"`: an arrow from it may pass from every state of the layer.
+- **The inspector**, on the right: the state or the transition you clicked; with nothing selected, the layer (its
+  weight, mode and mask) and the graph (its default fade and root bone).
+
+| To | Do |
+|---|---|
+| Add a state | Right-click on nothing: **New state** or **New blend state** |
+| Add a transition | Right-click a state, **Make transition**, then click the state it goes to. It passes at the end of the clip (`exit=1`) until you give it conditions |
+| Choose the first state | Right-click a state, **Set as entry state** |
+| Test a parameter | Select the arrow, **+ Condition**, then pick the parameter and how it compares |
+| Change which transition wins | Select it, **Earlier** or **Later**: the first that holds passes |
+| Move states | Drag them; drag on nothing to select several in a box, Shift or Ctrl+click to add one |
+| Delete | Select, then Delete; or right-click, **Delete** |
+| Look around | The middle mouse moves the view, the wheel zooms, right-click on nothing, **Frame all** fits the layer |
+| Save | **Save** writes the file; the title shows `*` while it has unsaved changes |
+
+Every change is checked as the game would read the file: one the game would refuse (two states of the same name, a
+transition with no condition and no exit) is not made, and the panel says why in red. A change applies at once to the
+graph the game runs, so the animators of your scene follow it while you edit. Ctrl+Z takes it back.
+
+To see the graph move a model, drop the model on the [Animation panel](#animation) and tick **Preview** in the
+Animator: the model runs the graph from its entry state, the state playing is lit with a bar for how far its clip is,
+and the arrow of a crossfade under way is drawn thick. The parameters column then shows their live values: drag a
+number, tick a bool, press **Fire** for a trigger, and watch the transitions pass. A clip clicked in the Animation
+panel stops the preview. With the preview's model there, the clip fields offer its clips by name.
+
+The editor keeps where you put each state in the file, as `editorX` and `editorY` on its `[state]` line; the game
+ignores them. Saving writes the whole file again in a fixed order, so the comments and the layout of a file written by
+hand are not kept.
+
 ## Pitfalls
 
 !!! warning
@@ -392,5 +433,5 @@ game is in view, and nothing in your game sees it. Play closes the panel's model
 - [Capsules](capsules.md): what a scene is, and how a game spawns and switches them.
 - [Capsule file format](capsule-format.md): what the editor writes.
 - [Particles](particles.md): the effects the Particles panel edits.
-- [Animation](animation.md): the clips the Animation panel plays.
+- [Animation](animation.md): the clips the Animation panel plays and the graphs the Animator edits.
 - [Project settings](project-settings.md#editor): the `editor` section.

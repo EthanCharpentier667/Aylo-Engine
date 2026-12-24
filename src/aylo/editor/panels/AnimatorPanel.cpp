@@ -1,0 +1,1033 @@
+/*
+** EPITECH PROJECT, 2026
+** aylo
+** File description:
+** AnimatorPanel
+*/
+
+#include <imgui.h>
+#include <imgui_internal.h>
+
+#include <algorithm>
+#include <array>
+#include <cfloat>
+#include <cstddef>
+#include <cstdint>
+#include <exception>
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <functional>
+#include <glm/common.hpp>
+#include <glm/ext/vector_float2.hpp>
+#include <ios>
+#include <iterator>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+#include "Panels.hpp"
+#include "aylo/ecs/resource/Resources.hpp"
+#include "aylo/ecs/world/World.hpp"
+#include "core/asset/AssetId.hpp"
+#include "editor/EditorState.hpp"
+#include "editor/anim/AnimGraphEdit.hpp"
+#include "editor/anim/AnimationPreview.hpp"
+#include "editor/graph/NodeGraph.hpp"
+#include "editor/gui/NodeGraphWidget.hpp"
+#include "editor/gui/Text.hpp"
+#include "editor/gui/Theme.hpp"
+#include "plugins/animation/AnimGraph.hpp"
+#include "plugins/animation/AnimGraphAssets.hpp"
+
+namespace aylo::editor::panels {
+namespace {
+namespace animation = plugins::animation;
+using animation::AnimGraph;
+using animation::ParameterType;
+
+constexpr float kDragSpeed = 0.01F;      ///< How much a value changes per pixel of a drag.
+constexpr float kListShare = 0.2F;       ///< The share of the panel the parameters take.
+constexpr float kInspectorShare = 0.3F;  ///< The share of what is left the inspector takes.
+constexpr float kAnyStateGap = 220.0F;   ///< How far left of a layer's states its Any state node is.
+constexpr std::array<const char*, 4> kTypeNames{"float", "int", "bool", "trigger"};
+constexpr std::array<ParameterType, 4> kTypes{ParameterType::kFloat, ParameterType::kInt, ParameterType::kBool,
+                                              ParameterType::kTrigger};
+
+/// @brief What the parts of the panel need to change the graph shown.
+struct GraphEditor {
+    EditorState* state;
+    animation::AnimGraphAssets* graphs;
+    core::asset::AssetId id;
+    std::shared_ptr<const AnimGraph> current;  ///< Kept alive for the frame, whatever an edit replaces.
+};
+
+/// @brief Checks @p edited and, if the game can read it, puts it in place of the graph of @p editor as a step named
+/// @p label.
+/// @return Whether it was applied; else the panel shows why.
+bool applyGraph(const GraphEditor& editor, const AnimGraph& edited, std::string_view label) {
+    anim::GraphCheck check = anim::checked(edited);
+    if (!check.graph) {
+        editor.state->animatorMessage = std::move(check.error);
+        return false;
+    }
+    static_cast<void>(editor.graphs->replace(editor.id, std::move(*check.graph)));
+    editor.state->markGraphChanged(editor.id, label);
+    editor.state->animatorMessage.clear();
+    return true;
+}
+
+/// @brief Copies the graph of @p editor, lets @p change edit the copy, and applies it if @p change says it changed it.
+template <typename Change>
+bool editGraph(const GraphEditor& editor, std::string_view label, const Change& change) {
+    AnimGraph edited = *editor.current;
+    return change(edited) && applyGraph(editor, edited, label);
+}
+
+/// @return The index of @p type in kTypes.
+int typeIndex(ParameterType type) { return static_cast<int>(std::ranges::find(kTypes, type) - kTypes.begin()); }
+
+/// @brief A text field showing @p text, which the user types into until Enter.
+/// @return What was typed, on Enter; none otherwise.
+std::optional<std::string> textField(EditorState& state, const char* label, std::string_view text) {
+    if (ImGui::GetActiveID() != ImGui::GetID(label)) {
+        state.textField.fill('\0');
+        text.copy(state.textField.data(), std::min(text.size(), state.textField.size() - 1));
+    }
+    if (ImGui::InputText(label, state.textField.data(), state.textField.size(), ImGuiInputTextFlags_EnterReturnsTrue)) {
+        return std::string{state.textField.data()};
+    }
+    return std::nullopt;
+}
+
+/// @return The preview the Animation panel shows, while its model is there; null otherwise.
+const anim::AnimationPreview* previewOf(const EditorState& state) {
+    return state.animationPreview && anim::isAlive(*state.world, *state.animationPreview) ? &*state.animationPreview
+                                                                                          : nullptr;
+}
+
+/// @brief Writes the graph @p graph to its file in the assets.
+/// @return Why it could not, or nothing.
+std::optional<std::string> writeGraph(const EditorState& state, const AnimGraph& graph, const std::string& path) {
+    if (state.assets.empty()) {
+        return "The game has no assets folder";
+    }
+    const std::filesystem::path relative = std::filesystem::path{path}.lexically_normal();
+    if (relative.empty() || relative.is_absolute() || *relative.begin() == "..") {
+        return std::format("'{}' is not a path in the assets", path);
+    }
+    const std::filesystem::path file = state.assets / relative;
+    std::error_code error;
+    std::filesystem::create_directories(file.parent_path(), error);
+    std::ofstream out{file, std::ios::binary | std::ios::trunc};
+    out << animation::writeAnimGraph(graph);
+    if (!out) {
+        return std::format("Cannot write {}", file.generic_string());
+    }
+    return std::nullopt;
+}
+
+/// @brief The New popup: asks for the path of a `.animgraph` file, writes a graph of one state there and opens it.
+void drawNewGraphPopup(EditorState& state) {
+    if (std::exchange(state.openGraphPopup, false)) {
+        ImGui::OpenPopup("Animation graph file");
+    }
+    if (!ImGui::BeginPopupModal("Animation graph file", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        return;
+    }
+    ImGui::TextUnformatted("New animation graph (in assets/):");
+    if (ImGui::IsWindowAppearing()) {
+        ImGui::SetKeyboardFocusHere();
+    }
+    bool confirmed = ImGui::InputText("##path", state.graphPath.data(), state.graphPath.size(),
+                                      ImGuiInputTextFlags_EnterReturnsTrue);
+    confirmed = ImGui::Button("OK") || confirmed;
+    ImGui::SameLine();
+    const bool cancelled = ImGui::Button("Cancel");
+    if (confirmed && state.graphPath.front() != '\0') {
+        std::string path{state.graphPath.data()};
+        if (std::filesystem::path{path}.extension() != animation::kAnimGraphExtension) {
+            path += animation::kAnimGraphExtension;
+        }
+        const AnimGraph graph = animation::readAnimGraph(R"([state name="idle" clip="Idle"])", path);
+        if (const auto error = writeGraph(state, graph, path)) {
+            state.status = *error;
+        } else {
+            openAnimGraph(state, path);
+        }
+    }
+    if (confirmed || cancelled) {
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+}
+
+/// @brief The row above the graph: its file, New, Save and the preview's switch.
+void drawHeader(const GraphEditor& editor, const std::string& path) {
+    EditorState& state = *editor.state;
+    const bool unsaved = std::ranges::find(state.unsavedGraphs, editor.id) != state.unsavedGraphs.end();
+    ImGui::TextUnformatted(std::format("{}{}", path, unsaved ? " *" : "").c_str());
+    ImGui::SameLine();
+    if (ImGui::Button("Save")) {
+        if (const auto error = writeGraph(state, *editor.current, path)) {
+            state.status = *error;
+        } else {
+            std::erase(state.unsavedGraphs, editor.id);
+            state.graphHistory.markSaved(editor.id);
+            state.status = std::format("Saved {}", path);
+        }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("New...")) {
+        state.graphPath.fill('\0');
+        std::string{"characters/new.animgraph"}.copy(state.graphPath.data(), state.graphPath.size() - 1);
+        state.openGraphPopup = true;
+    }
+    ImGui::SameLine();
+    const anim::AnimationPreview* preview = previewOf(state);
+    ImGui::BeginDisabled(preview == nullptr);
+    bool running = preview != nullptr && anim::runsGraph(*state.world, *preview, editor.id);
+    if (ImGui::Checkbox("Preview", &running) && preview != nullptr) {
+        if (running) {
+            anim::runGraph(*state.world, *preview, editor.id);
+        } else {
+            anim::stopGraph(*state.world, *preview);
+        }
+    }
+    ImGui::EndDisabled();
+    if (preview == nullptr) {
+        ImGui::SameLine();
+        gui::textDisabled("(drop a model on the Animation panel to preview the graph on it)");
+    }
+    if (!state.animatorMessage.empty()) {
+        gui::textTone(state.animatorMessage, gui::Tone::kDanger);
+    }
+}
+
+/// @brief The value of @p parameter: its default, or while the preview runs the graph, its value there.
+void drawParameterValue(const GraphEditor& editor, std::size_t index, bool live) {
+    const EditorState& state = *editor.state;
+    const animation::GraphParameter& parameter = editor.current->parameters.at(index);
+    if (live) {
+        const anim::AnimationPreview& preview = *previewOf(state);
+        float value = anim::graphParameter(*state.world, preview, parameter);
+        bool changed = false;
+        if (parameter.type == ParameterType::kTrigger) {
+            changed = ImGui::Button(value != 0.0F ? "set" : "Fire");
+            value = 1.0F;
+        } else if (parameter.type == ParameterType::kBool) {
+            bool on = value != 0.0F;
+            changed = ImGui::Checkbox("##value", &on);
+            value = on ? 1.0F : 0.0F;
+        } else {
+            changed = ImGui::DragFloat("##value", &value, parameter.type == ParameterType::kInt ? 1.0F : kDragSpeed);
+        }
+        if (changed) {
+            anim::setGraphParameter(*state.world, preview, parameter, value);
+        }
+        return;
+    }
+    if (parameter.type == ParameterType::kTrigger) {
+        gui::textDisabled("trigger");
+        return;
+    }
+    float value = parameter.defaultValue;
+    bool changed = false;
+    if (parameter.type == ParameterType::kBool) {
+        bool on = value != 0.0F;
+        changed = ImGui::Checkbox("##default", &on);
+        value = on ? 1.0F : 0.0F;
+    } else if (parameter.type == ParameterType::kInt) {
+        int whole = static_cast<int>(value);
+        changed = ImGui::DragInt("##default", &whole);
+        value = static_cast<float>(whole);
+    } else {
+        changed = ImGui::DragFloat("##default", &value, kDragSpeed);
+    }
+    if (changed) {
+        editGraph(editor, "Change a parameter's default", [index, value](AnimGraph& graph) {
+            graph.parameters.at(index).defaultValue = value;
+            return true;
+        });
+    }
+}
+
+/// @brief The parameters of the graph: their names, types and defaults (their values, while previewing).
+void drawParameters(const GraphEditor& editor) {
+    EditorState& state = *editor.state;
+    ImGui::SeparatorText("Parameters");
+    if (ImGui::Button("+ Parameter")) {
+        ImGui::OpenPopup("##addParameter");
+    }
+    if (ImGui::BeginPopup("##addParameter")) {
+        for (std::size_t type = 0; type < kTypes.size(); ++type) {
+            if (ImGui::MenuItem(kTypeNames.at(type))) {
+                editGraph(editor, "Add a parameter", [type](AnimGraph& graph) {
+                    static_cast<void>(anim::addParameter(graph, kTypes.at(type)));
+                    return true;
+                });
+            }
+        }
+        ImGui::EndPopup();
+    }
+    const anim::AnimationPreview* preview = previewOf(state);
+    const bool live = preview != nullptr && anim::runsGraph(*state.world, *preview, editor.id);
+    for (std::size_t index = 0; index < editor.current->parameters.size(); ++index) {
+        const animation::GraphParameter& parameter = editor.current->parameters.at(index);
+        ImGui::PushID(static_cast<int>(index));
+        if (const auto name = textField(state, "##name", parameter.name)) {
+            editGraph(editor, "Rename a parameter", [index, &name](AnimGraph& graph) {
+                graph.parameters.at(index).name = *name;
+                return true;
+            });
+        }
+        int type = typeIndex(parameter.type);
+        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.5F);
+        if (ImGui::Combo("##type", &type, kTypeNames.data(), static_cast<int>(kTypeNames.size()))) {
+            editGraph(editor, "Change a parameter's type", [index, type](AnimGraph& graph) {
+                anim::setParameterType(graph, index, kTypes.at(static_cast<std::size_t>(type)));
+                return true;
+            });
+        }
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - (ImGui::GetFrameHeight() * 1.5F));
+        drawParameterValue(editor, index, live);
+        ImGui::SameLine();
+        if (ImGui::SmallButton("x")) {
+            editGraph(editor, "Remove a parameter", [index, &state](AnimGraph& graph) {
+                const std::string error = anim::removeParameter(graph, index);
+                state.animatorMessage = error;
+                return error.empty();
+            });
+        }
+        ImGui::PopID();
+    }
+}
+
+/// @brief The tabs of the layers, and the one to add a layer.
+void drawLayerTabs(const GraphEditor& editor) {
+    EditorState& state = *editor.state;
+    if (!ImGui::BeginTabBar("##layers")) {
+        return;
+    }
+    state.animatorLayer = std::min(state.animatorLayer, editor.current->layers.size() - 1);
+    for (std::size_t index = 0; index < editor.current->layers.size(); ++index) {
+        const std::string label = std::format("{}###layer{}", editor.current->layers.at(index).name, index);
+        if (ImGui::BeginTabItem(label.c_str())) {
+            if (state.animatorLayer != index) {
+                state.animatorLayer = index;
+                state.animatorGraph.select(std::nullopt);
+                state.animatorFrame = true;
+            }
+            ImGui::EndTabItem();
+        }
+    }
+    if (ImGui::TabItemButton("+", ImGuiTabItemFlags_Trailing | ImGuiTabItemFlags_NoTooltip)) {
+        editGraph(editor, "Add a layer", [](AnimGraph& graph) {
+            static_cast<void>(anim::addLayer(graph));
+            return true;
+        });
+    }
+    ImGui::EndTabBar();
+}
+
+/// @brief The nodes and links of one layer, as the node graph widget takes them.
+struct LayerView {
+    std::vector<graph::GraphNode> nodes;
+    std::vector<gui::NodeLook> looks;
+    std::vector<graph::GraphLink> links;
+    std::vector<gui::LinkLook> linkLooks;
+    std::vector<std::size_t> transitions;  ///< The transition of each link, its index in the graph.
+};
+
+/// @return The color of the node of @p state: the entry state's, a blend's or a clip's.
+gui::Tone toneOf(const animation::GraphState& state, bool entry) {
+    if (entry) {
+        return gui::Tone::kWarning;
+    }
+    return state.isBlend() ? gui::Tone::kOnline : gui::Tone::kInfo;
+}
+
+/// @return The nodes of the layer @p layer of @p graph, its Any state first, lit as @p cursor says.
+LayerView viewOf(const AnimGraph& graph, std::size_t layer, const anim::GraphCursor& cursor) {
+    LayerView view;
+    const std::vector<std::size_t>& states = graph.layers.at(layer).states;
+    glm::vec2 corner{FLT_MAX};
+    for (const std::size_t state : states) {
+        corner = glm::min(corner, anim::placeOf(graph, state));
+    }
+    view.nodes.push_back(graph::GraphNode{
+        .id = anim::kAnyStateNode, .position = corner - glm::vec2{kAnyStateGap, 0.0F}, .label = "Any state"});
+    view.looks.push_back(gui::NodeLook{.tone = gui::Tone::kMuted});
+    for (const std::size_t state : states) {
+        const animation::GraphState& read = graph.states.at(state);
+        const bool playing = cursor.state == std::optional{state};
+        view.nodes.push_back(
+            graph::GraphNode{.id = anim::nodeIdOf(read),
+                             .position = anim::placeOf(graph, state),
+                             .label = read.isBlend() ? std::format("{} (blend)", read.name) : read.name});
+        view.looks.push_back(gui::NodeLook{.tone = toneOf(read, state == states.front()),
+                                           .highlighted = playing,
+                                           .progress = playing ? cursor.part : -1.0F});
+    }
+    for (std::size_t index = 0; index < graph.transitions.size(); ++index) {
+        const animation::GraphTransition& transition = graph.transitions.at(index);
+        if (graph.states.at(transition.to).layer != layer) {
+            continue;
+        }
+        view.links.push_back(graph::GraphLink{
+            .from = transition.from ? anim::nodeIdOf(graph.states.at(*transition.from)) : anim::kAnyStateNode,
+            .to = anim::nodeIdOf(graph.states.at(transition.to))});
+        const bool fading = cursor.fromState && cursor.state == std::optional{transition.to} &&
+                            (!transition.from || transition.from == cursor.fromState);
+        view.linkLooks.push_back(gui::LinkLook{.tone = gui::Tone::kMuted, .highlighted = fading});
+        view.transitions.push_back(index);
+    }
+    return view;
+}
+
+/// @brief Applies the deletions the widget asked for: links first, then states.
+void deleteSelected(const GraphEditor& editor, const LayerView& view, const graph::GraphEvents& events) {
+    editGraph(editor, "Delete", [&](AnimGraph& graph) {
+        std::vector<std::size_t> transitions;
+        transitions.reserve(events.deletedLinks.size());
+        for (const std::size_t link : events.deletedLinks) {
+            transitions.push_back(view.transitions.at(link));
+        }
+        std::ranges::sort(transitions, std::greater{});
+        for (const std::size_t transition : transitions) {
+            anim::removeTransition(graph, transition);
+        }
+        std::vector<std::size_t> states;
+        for (const std::uint32_t node : events.deletedNodes) {
+            if (const auto state = anim::stateOfNode(graph, node)) {
+                states.push_back(*state);
+            }
+        }
+        std::ranges::sort(states, std::greater{});
+        bool kept = false;
+        for (const std::size_t state : states) {
+            kept = !anim::removeState(graph, state) || kept;
+        }
+        if (kept) {
+            editor.state->status = "A layer keeps one state at least";
+        }
+        return !transitions.empty() || states.size() > (kept ? 1U : 0U);
+    });
+}
+
+/// @brief Puts the states the widget moved at their new places.
+void moveStates(const GraphEditor& editor, const LayerView& view, const graph::GraphEvents& events) {
+    editGraph(editor, "Move states", [&](AnimGraph& graph) {
+        for (const graph::GraphNode& node : view.nodes) {
+            if (const auto state = anim::stateOfNode(graph, node.id);
+                state && std::ranges::find(events.moved, node.id) != events.moved.end()) {
+                graph.states.at(*state).place = node.position;
+            }
+        }
+        return true;
+    });
+}
+
+/// @brief Adds the transition the widget asked for, between two nodes of the layer.
+void connect(const GraphEditor& editor, const graph::GraphLink& link) {
+    const std::optional<std::size_t> to = anim::stateOfNode(*editor.current, link.to);
+    const std::optional<std::size_t> from = anim::stateOfNode(*editor.current, link.from);
+    if (!to || (!from && link.from != anim::kAnyStateNode)) {
+        editor.state->animatorMessage = "A transition enters a state, not Any state";
+        return;
+    }
+    editGraph(editor, "Add a transition", [&](AnimGraph& graph) {
+        static_cast<void>(anim::addTransition(graph, from, *to));
+        return true;
+    });
+}
+
+/// @brief The menu of a right click on a state.
+void drawStateMenu(const GraphEditor& editor) {
+    EditorState& state = *editor.state;
+    if (ImGui::BeginPopup("##stateMenu")) {
+        const std::optional<std::uint32_t> node = state.animatorGraph.focusedNode();
+        const std::optional<std::size_t> index = node ? anim::stateOfNode(*editor.current, *node) : std::nullopt;
+        if (ImGui::MenuItem("Make transition") && node) {
+            state.animatorGraph.beginConnect(*node);
+        }
+        if (index && ImGui::MenuItem("Set as entry state")) {
+            editGraph(editor, "Set the entry state", [&](AnimGraph& graph) {
+                anim::setEntryState(graph, *index);
+                return true;
+            });
+        }
+        if (index && ImGui::MenuItem("Delete")) {
+            editGraph(editor, "Delete a state", [&](AnimGraph& graph) { return anim::removeState(graph, *index); });
+        }
+        ImGui::EndPopup();
+    }
+}
+
+/// @brief The menus a right click opens: on a state, on a transition, on nothing.
+void drawContextMenus(const GraphEditor& editor, const LayerView& view) {
+    EditorState& state = *editor.state;
+    drawStateMenu(editor);
+    if (ImGui::BeginPopup("##linkMenu")) {
+        const std::optional<std::size_t> link = state.animatorGraph.focusedLink();
+        if (link && *link < view.transitions.size() && ImGui::MenuItem("Delete")) {
+            editGraph(editor, "Delete a transition", [&](AnimGraph& graph) {
+                anim::removeTransition(graph, view.transitions.at(*link));
+                return true;
+            });
+        }
+        ImGui::EndPopup();
+    }
+    if (ImGui::BeginPopup("##canvasMenu")) {
+        const auto add = [&](bool blend) {
+            editGraph(editor, "Add a state", [&](AnimGraph& graph) {
+                const std::size_t added = anim::addState(graph, state.animatorLayer, state.animatorMenuAt);
+                state.animatorMessage = blend ? anim::makeBlend(graph, added) : std::string{};
+                return state.animatorMessage.empty();
+            });
+        };
+        if (ImGui::MenuItem("New state")) {
+            add(false);
+        }
+        if (ImGui::MenuItem("New blend state")) {
+            add(true);
+        }
+        if (ImGui::MenuItem("Frame all")) {
+            state.animatorFrame = true;
+        }
+        ImGui::EndPopup();
+    }
+}
+
+/// @brief The node graph of the layer shown, and what its gestures ask.
+void drawLayerGraph(const GraphEditor& editor) {
+    EditorState& state = *editor.state;
+    const anim::AnimationPreview* preview = previewOf(state);
+    const anim::GraphCursor cursor = preview != nullptr && anim::runsGraph(*state.world, *preview, editor.id)
+                                         ? anim::cursorOf(*state.world, *preview, *editor.current, state.animatorLayer)
+                                         : anim::GraphCursor{};
+    LayerView view = viewOf(*editor.current, state.animatorLayer, cursor);
+    if (std::exchange(state.animatorFrame, false)) {
+        const ImVec2 room = ImGui::GetContentRegionAvail();
+        state.animatorGraph.frame(view.nodes, glm::vec2{room.x, room.y});
+    }
+    const graph::GraphEvents events =
+        gui::drawNodeGraph("##animatorGraph", state.animatorGraph, view.nodes, view.links, view.looks, view.linkLooks);
+    if (!events.moved.empty()) {
+        moveStates(editor, view, events);
+    }
+    if (events.connected) {
+        connect(editor, *events.connected);
+    }
+    if (!events.deletedNodes.empty() || !events.deletedLinks.empty()) {
+        deleteSelected(editor, view, events);
+    }
+    if (events.contextNode) {
+        ImGui::OpenPopup("##stateMenu");
+    } else if (events.contextLink) {
+        ImGui::OpenPopup("##linkMenu");
+    } else if (events.contextCanvas) {
+        state.animatorMenuAt = *events.contextCanvas;
+        ImGui::OpenPopup("##canvasMenu");
+    }
+    drawContextMenus(editor, view);
+}
+
+/// @brief A combo of the number parameters of the graph, for a blend's axis; @p none adds "none" first.
+/// @return The parameter chosen, when the user chose one: none for "none".
+std::optional<std::optional<std::size_t>> axisCombo(const AnimGraph& graph, const char* label,
+                                                    std::optional<std::size_t> axis, bool none) {
+    std::optional<std::optional<std::size_t>> chosen;
+    const std::string shown = axis ? graph.parameters.at(*axis).name : std::string{"none"};
+    if (!ImGui::BeginCombo(label, shown.c_str())) {
+        return chosen;
+    }
+    if (none && ImGui::Selectable("none", !axis)) {
+        chosen = std::optional<std::size_t>{};
+    }
+    for (std::size_t index = 0; index < graph.parameters.size(); ++index) {
+        const animation::GraphParameter& parameter = graph.parameters.at(index);
+        if ((parameter.type == ParameterType::kFloat || parameter.type == ParameterType::kInt) &&
+            ImGui::Selectable(parameter.name.c_str(), axis == std::optional{index})) {
+            chosen = std::optional{index};
+        }
+    }
+    ImGui::EndCombo();
+    return chosen;
+}
+
+/// @brief The clip field of a state or a motion: a combo of the preview's clips, or a text field.
+std::optional<std::string> clipField(EditorState& state, const char* label, const std::string& clip) {
+    const anim::AnimationPreview* preview = previewOf(state);
+    if (preview == nullptr || preview->clips.empty()) {
+        return textField(state, label, clip);
+    }
+    std::optional<std::string> chosen;
+    if (ImGui::BeginCombo(label, clip.empty() ? "(rest pose)" : clip.c_str())) {
+        for (const std::string& name : preview->clips) {
+            if (ImGui::Selectable(name.c_str(), name == clip)) {
+                chosen = name;
+            }
+        }
+        ImGui::EndCombo();
+    }
+    return chosen;
+}
+
+/// @brief The motions of the blend state @p index: their clips and places on the axes.
+void drawMotions(const GraphEditor& editor, std::size_t index) {
+    const animation::GraphState& read = editor.current->states.at(index);
+    ImGui::SeparatorText("Motions");
+    for (std::size_t motion = 0; motion < read.motions.size(); ++motion) {
+        const animation::GraphMotion& shown = read.motions.at(motion);
+        ImGui::PushID(static_cast<int>(motion));
+        if (const auto clip = clipField(*editor.state, "clip", shown.clip)) {
+            editGraph(editor, "Change a motion's clip", [&](AnimGraph& graph) {
+                graph.states.at(index).motions.at(motion).clip = *clip;
+                return true;
+            });
+        }
+        glm::vec2 at{shown.x, shown.y};
+        const bool moved =
+            read.y ? ImGui::DragFloat2("at", &at.x, kDragSpeed) : ImGui::DragFloat("at", &at.x, kDragSpeed);
+        if (moved) {
+            editGraph(editor, "Move a motion", [&](AnimGraph& graph) {
+                graph.states.at(index).motions.at(motion).x = at.x;
+                graph.states.at(index).motions.at(motion).y = at.y;
+                return true;
+            });
+        }
+        if (read.motions.size() > 1 && ImGui::SmallButton("Remove motion")) {
+            editGraph(editor, "Remove a motion", [&](AnimGraph& graph) {
+                auto& motions = graph.states.at(index).motions;
+                motions.erase(std::next(motions.begin(), static_cast<std::ptrdiff_t>(motion)));
+                return true;
+            });
+        }
+        ImGui::PopID();
+    }
+    if (ImGui::Button("+ Motion")) {
+        editGraph(editor, "Add a motion", [&](AnimGraph& graph) {
+            animation::GraphState& blend = graph.states.at(index);
+            float right = 0.0F;
+            for (const animation::GraphMotion& motion : blend.motions) {
+                right = std::max(right, motion.x);
+            }
+            blend.motions.push_back(animation::GraphMotion{.clip = blend.motions.front().clip, .x = right + 1.0F});
+            return true;
+        });
+    }
+}
+
+/// @brief What a blend state follows and blends.
+void drawBlend(const GraphEditor& editor, std::size_t index) {
+    const animation::GraphState& read = editor.current->states.at(index);
+    if (const auto x = axisCombo(*editor.current, "x", read.x, false); x && *x) {
+        editGraph(editor, "Change a blend's axis", [&](AnimGraph& graph) {
+            graph.states.at(index).x = *x;
+            return true;
+        });
+    }
+    if (const auto y = axisCombo(*editor.current, "y", read.y, true)) {
+        editGraph(editor, "Change a blend's axis", [&](AnimGraph& graph) {
+            animation::GraphState& blend = graph.states.at(index);
+            blend.y = *y;
+            for (std::size_t motion = 0; motion < blend.motions.size(); ++motion) {  // apart on the new axis
+                blend.motions.at(motion).y = *y ? static_cast<float>(motion % 2) : 0.0F;
+            }
+            return true;
+        });
+    }
+    drawMotions(editor, index);
+}
+
+/// @brief The settings of the state @p index.
+void drawStateInspector(const GraphEditor& editor, std::size_t index) {
+    EditorState& state = *editor.state;
+    const animation::GraphState& read = editor.current->states.at(index);
+    ImGui::SeparatorText("State");
+    if (const auto name = textField(state, "name", read.name)) {
+        editGraph(editor, "Rename a state", [&](AnimGraph& graph) {
+            graph.states.at(index).name = *name;
+            return true;
+        });
+    }
+    const bool entry = editor.current->layers.at(read.layer).states.front() == index;
+    ImGui::BeginDisabled(entry);
+    if (ImGui::Button(entry ? "Entry state" : "Set as entry state")) {
+        editGraph(editor, "Set the entry state", [&](AnimGraph& graph) {
+            anim::setEntryState(graph, index);
+            return true;
+        });
+    }
+    ImGui::EndDisabled();
+    bool blend = read.isBlend();
+    if (ImGui::Checkbox("blend clips", &blend)) {
+        editGraph(editor, blend ? "Make a blend state" : "Make a one-clip state", [&](AnimGraph& graph) {
+            if (!blend) {
+                anim::makeSingle(graph, index);
+                return true;
+            }
+            state.animatorMessage = anim::makeBlend(graph, index);
+            return state.animatorMessage.empty();
+        });
+    }
+    if (!read.isBlend()) {
+        if (const auto clip = clipField(state, "clip", read.clip)) {
+            editGraph(editor, "Change a state's clip", [&](AnimGraph& graph) {
+                graph.states.at(index).clip = *clip;
+                return true;
+            });
+        }
+        if (const auto file = textField(state, "animations", read.animationsPath)) {
+            editGraph(editor, "Change a state's file", [&](AnimGraph& graph) {
+                graph.states.at(index).animationsPath = *file;
+                return true;
+            });
+        }
+    }
+    float speed = read.speed;
+    bool loop = read.loop;
+    bool rootMotion = read.rootMotion;
+    bool changed = ImGui::DragFloat("speed", &speed, kDragSpeed);
+    changed = ImGui::Checkbox("loop", &loop) || changed;
+    ImGui::BeginDisabled(read.layer != 0);
+    changed = ImGui::Checkbox("root motion", &rootMotion) || changed;
+    ImGui::EndDisabled();
+    if (changed) {
+        editGraph(editor, "Change a state", [&](AnimGraph& graph) {
+            animation::GraphState& edited = graph.states.at(index);
+            edited.speed = speed;
+            edited.loop = loop;
+            edited.rootMotion = rootMotion;
+            return true;
+        });
+    }
+    if (read.isBlend()) {
+        drawBlend(editor, index);
+    }
+}
+
+/// @brief How @p changed, a condition on @p parameter (not a trigger), compares: the comparison and the value.
+/// @return Whether the user changed them.
+bool editComparison(const animation::GraphParameter& parameter, animation::GraphCondition& changed) {
+    static constexpr std::array<const char*, 4> kComparisons{"above", "below", "equals", "differs"};
+    const bool isBool = parameter.type == ParameterType::kBool;
+    const std::size_t first = isBool ? 2 : 0;  // a bool is tested with equals or differs only
+    const std::span<const char* const> shown = std::span<const char* const>{kComparisons}.subspan(first);
+    int choice = static_cast<int>(changed.comparison) - 1 - static_cast<int>(first);  // kSet is not shown
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.45F);
+    bool edited = ImGui::Combo("##comparison", &choice, shown.data(), static_cast<int>(shown.size()));
+    if (edited) {
+        changed.comparison = static_cast<animation::Comparison>(choice + 1 + static_cast<int>(first));
+    }
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - (ImGui::GetFrameHeight() * 1.5F));
+    if (isBool) {
+        bool on = changed.value != 0.0F;
+        edited = ImGui::Checkbox("##value", &on) || edited;
+        changed.value = on ? 1.0F : 0.0F;
+    } else {
+        edited = ImGui::DragFloat("##value", &changed.value, kDragSpeed) || edited;
+    }
+    return edited;
+}
+
+/// @brief One condition of the transition @p index: its parameter, how it compares, and its remove button.
+void drawCondition(const GraphEditor& editor, std::size_t index, std::size_t condition) {
+    const AnimGraph& graph = *editor.current;
+    const animation::GraphCondition& read = graph.transitions.at(index).conditions.at(condition);
+    const animation::GraphParameter& parameter = graph.parameters.at(read.parameter);
+    ImGui::PushID(static_cast<int>(condition));
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.35F);
+    if (ImGui::BeginCombo("##parameter", parameter.name.c_str())) {
+        for (std::size_t other = 0; other < graph.parameters.size(); ++other) {
+            if (ImGui::Selectable(graph.parameters.at(other).name.c_str(), other == read.parameter)) {
+                editGraph(editor, "Change a condition", [&](AnimGraph& edited) {
+                    anim::setConditionParameter(edited.transitions.at(index).conditions.at(condition), edited, other);
+                    return true;
+                });
+            }
+        }
+        ImGui::EndCombo();
+    }
+    animation::GraphCondition changed = read;
+    if (parameter.type == ParameterType::kTrigger) {
+        ImGui::SameLine();
+        gui::textDisabled("is set");
+    } else if (editComparison(parameter, changed)) {
+        editGraph(editor, "Change a condition", [&](AnimGraph& edited) {
+            edited.transitions.at(index).conditions.at(condition) = changed;
+            return true;
+        });
+    }
+    ImGui::SameLine();
+    if (ImGui::SmallButton("x")) {
+        editGraph(editor, "Remove a condition", [&](AnimGraph& edited) {
+            anim::removeCondition(edited, index, condition);
+            return true;
+        });
+    }
+    ImGui::PopID();
+}
+
+/// @brief The settings of the transition @p index: its fade, its exit, its conditions and its priority.
+void drawTransitionInspector(const GraphEditor& editor, std::size_t index) {
+    const AnimGraph& graph = *editor.current;
+    const animation::GraphTransition& read = graph.transitions.at(index);
+    ImGui::SeparatorText("Transition");
+    ImGui::TextUnformatted(std::format("{} -> {}", read.from ? graph.states.at(*read.from).name : "Any state",
+                                       graph.states.at(read.to).name)
+                               .c_str());
+    float fade = read.fade;
+    bool hasExit = read.exit.has_value();
+    float exit = read.exit.value_or(1.0F);
+    bool changed = ImGui::DragFloat("fade (s)", &fade, kDragSpeed, 0.0F, FLT_MAX);
+    changed = ImGui::Checkbox("exit time", &hasExit) || changed;
+    if (hasExit) {
+        ImGui::SameLine();
+        changed = ImGui::SliderFloat("##exit", &exit, 0.0F, 1.0F) || changed;
+    }
+    if (changed) {
+        editGraph(editor, "Change a transition", [&](AnimGraph& edited) {
+            animation::GraphTransition& transition = edited.transitions.at(index);
+            transition.fade = fade;
+            transition.exit = hasExit ? std::optional{exit} : std::nullopt;
+            return true;
+        });
+    }
+    ImGui::SeparatorText("Conditions (all hold)");
+    for (std::size_t condition = 0; condition < read.conditions.size(); ++condition) {
+        drawCondition(editor, index, condition);
+    }
+    if (ImGui::Button("+ Condition")) {
+        editGraph(editor, "Add a condition", [&](AnimGraph& edited) {
+            editor.state->animatorMessage = graph.parameters.empty() ? "Add a parameter to test first" : "";
+            return anim::addCondition(edited, index);
+        });
+    }
+    ImGui::SeparatorText("Priority");
+    gui::textDisabled(std::format("{} of {}: the first that holds passes", index + 1, graph.transitions.size()));
+    const auto move = [&](bool earlier) {
+        std::size_t moved = index;
+        if (editGraph(editor, "Change a transition's priority", [&](AnimGraph& edited) {
+                moved = anim::moveTransition(edited, index, earlier);
+                return moved != index;
+            })) {
+            editor.state->animatorGraph.selectLink(moved);
+        }
+    };
+    if (ImGui::Button("Earlier")) {
+        move(true);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Later")) {
+        move(false);
+    }
+}
+
+/// @brief The mask of the layer @p index: the bones it plays on.
+void drawMask(const GraphEditor& editor, std::size_t index) {
+    const animation::GraphLayer& layer = editor.current->layers.at(index);
+    ImGui::SeparatorText("Mask (none: every bone)");
+    const auto list = [&](const std::vector<std::string>& bones, bool subtree) {
+        for (std::size_t bone = 0; bone < bones.size(); ++bone) {
+            ImGui::PushID(static_cast<int>(bone + (subtree ? 0U : bones.size() + 1)));
+            ImGui::TextUnformatted(std::format("{} {}", subtree ? "subtree" : "bone", bones.at(bone)).c_str());
+            ImGui::SameLine();
+            if (ImGui::SmallButton("x")) {
+                editGraph(editor, "Change a mask", [&](AnimGraph& graph) {
+                    std::vector<std::string>& edited =
+                        subtree ? graph.layers.at(index).subtrees : graph.layers.at(index).bones;
+                    edited.erase(std::next(edited.begin(), static_cast<std::ptrdiff_t>(bone)));
+                    return true;
+                });
+            }
+            ImGui::PopID();
+        }
+    };
+    list(layer.subtrees, true);
+    list(layer.bones, false);
+    if (const auto bone = textField(*editor.state, "add bone", "")) {
+        const bool subtree = !ImGui::GetIO().KeyShift;
+        editGraph(editor, "Change a mask", [&](AnimGraph& graph) {
+            (subtree ? graph.layers.at(index).subtrees : graph.layers.at(index).bones).push_back(*bone);
+            return !bone->empty();
+        });
+    }
+    gui::textDisabled("Enter adds the bone and those under it; Shift+Enter the bone alone.");
+}
+
+/// @brief The settings of the layer shown and of the graph, when nothing is selected.
+void drawLayerInspector(const GraphEditor& editor) {
+    EditorState& state = *editor.state;
+    const std::size_t index = state.animatorLayer;
+    const AnimGraph& graph = *editor.current;
+    ImGui::SeparatorText("Graph");
+    float fade = graph.fade;
+    if (ImGui::DragFloat("default fade (s)", &fade, kDragSpeed, 0.0F, FLT_MAX)) {
+        editGraph(editor, "Change the graph's fade", [&](AnimGraph& edited) {
+            edited.fade = fade;
+            return true;
+        });
+    }
+    if (const auto root = textField(state, "root bone", graph.root)) {
+        editGraph(editor, "Change the root bone", [&](AnimGraph& edited) {
+            edited.root = *root;
+            return true;
+        });
+    }
+    if (index == 0) {
+        gui::textDisabled("The base layer: select a state or a transition to edit it.");
+        return;
+    }
+    const animation::GraphLayer& layer = graph.layers.at(index);
+    ImGui::SeparatorText("Layer");
+    if (const auto name = textField(state, "layer name", layer.name)) {
+        editGraph(editor, "Rename a layer", [&](AnimGraph& edited) {
+            edited.layers.at(index).name = *name;
+            return true;
+        });
+    }
+    bool additive = layer.mode == animation::LayerMode::kAdditive;
+    float weight = layer.weight;
+    bool changed = ImGui::Checkbox("additive", &additive);
+    changed = ImGui::SliderFloat("weight", &weight, 0.0F, 1.0F) || changed;
+    if (changed) {
+        editGraph(editor, "Change a layer", [&](AnimGraph& edited) {
+            edited.layers.at(index).mode = additive ? animation::LayerMode::kAdditive : animation::LayerMode::kOverride;
+            edited.layers.at(index).weight = weight;
+            return true;
+        });
+    }
+    drawMask(editor, index);
+    if (ImGui::Button("Remove layer")) {
+        if (editGraph(editor, "Remove a layer", [&](AnimGraph& edited) {
+                anim::removeLayer(edited, index);
+                return true;
+            })) {
+            state.animatorLayer = 0;
+        }
+    }
+}
+
+/// @brief The inspector: the state or transition selected, else the layer and the graph.
+void drawInspector(const GraphEditor& editor) {
+    const graph::NodeGraph& selection = editor.state->animatorGraph;
+    if (const auto node = selection.focusedNode()) {
+        if (const auto state = anim::stateOfNode(*editor.current, *node)) {
+            drawStateInspector(editor, *state);
+            return;
+        }
+        gui::textDisabled("Any state: a transition from it may pass from every state of the layer.");
+        return;
+    }
+    if (const auto link = selection.focusedLink()) {
+        const LayerView view = viewOf(*editor.current, editor.state->animatorLayer, {});
+        if (*link < view.transitions.size()) {
+            drawTransitionInspector(editor, view.transitions.at(*link));
+            return;
+        }
+    }
+    drawLayerInspector(editor);
+}
+
+/// @brief The graph @p id, read: its parameters, its layers' graphs and the inspector side by side.
+void drawGraph(const GraphEditor& editor, const std::string& path) {
+    drawHeader(editor, path);
+    const float width = ImGui::GetContentRegionAvail().x;
+    if (ImGui::BeginChild("##parameters", ImVec2{width * kListShare, 0.0F},
+                          ImGuiChildFlags_ResizeX | ImGuiChildFlags_Borders)) {
+        drawParameters(editor);
+    }
+    ImGui::EndChild();
+    ImGui::SameLine();
+    const float rest = ImGui::GetContentRegionAvail().x;
+    if (ImGui::BeginChild("##layer", ImVec2{rest * (1.0F - kInspectorShare), 0.0F}, ImGuiChildFlags_Borders)) {
+        drawLayerTabs(editor);
+        drawLayerGraph(editor);
+    }
+    ImGui::EndChild();
+    ImGui::SameLine();
+    if (ImGui::BeginChild("##inspector", ImVec2{0.0F, 0.0F}, ImGuiChildFlags_Borders)) {
+        drawInspector(editor);
+    }
+    ImGui::EndChild();
+}
+}  // namespace
+
+void drawAnimatorPanel(EditorState& state) {
+    if (!state.showAnimator) {
+        return;
+    }
+    if (!ImGui::Begin("Animator", &state.showAnimator)) {
+        ImGui::End();
+        return;
+    }
+    auto graphs = state.world->getResources().getMut<animation::AnimGraphAssets>();
+    if (!graphs) {
+        ImGui::TextUnformatted("The game has no animation: list aylo.Animation in its plugins.");
+        ImGui::End();
+        return;
+    }
+    const animation::AnimGraphAssets::Entry* entry = state.selectedGraph ? graphs->read(*state.selectedGraph) : nullptr;
+    if (entry == nullptr) {
+        ImGui::TextUnformatted("Double-click a .animgraph in the Assets to edit it, or make one:");
+        ImGui::SameLine();
+        if (ImGui::Button("New...")) {
+            state.graphPath.fill('\0');
+            std::string{"characters/new.animgraph"}.copy(state.graphPath.data(), state.graphPath.size() - 1);
+            state.openGraphPopup = true;
+        }
+    } else if (entry->graph == nullptr) {
+        gui::textTone(entry->error, gui::Tone::kDanger);
+        if (ImGui::Button("Read again")) {
+            const std::string path = entry->path;
+            openAnimGraph(state, path);
+        }
+    } else {
+        const GraphEditor editor{.state = &state,
+                                 .graphs = &*graphs,
+                                 .id = core::asset::AssetId::fromPath(entry->path),
+                                 .current = entry->graph};
+        drawGraph(editor, entry->path);
+    }
+    drawNewGraphPopup(state);
+    ImGui::End();
+}
+
+void openAnimGraph(EditorState& state, const std::string& path) {
+    auto graphs = state.world->getResources().getMut<animation::AnimGraphAssets>();
+    if (!graphs) {
+        state.status = "The game has no animation: list aylo.Animation in its plugins";
+        return;
+    }
+    const core::asset::AssetId id = graphs->load(path);
+    const animation::AnimGraphAssets::Entry* entry = graphs->read(id);
+    if (entry != nullptr && entry->graph == nullptr) {  // it failed before: the file may be fixed since
+        try {
+            static_cast<void>(graphs->reload(path));
+        } catch (const std::exception& error) {
+            state.status = error.what();
+        }
+    }
+    if (state.selectedGraph != id) {
+        state.animatorGraph = graph::NodeGraph{};
+        state.animatorLayer = 0;
+        state.animatorFrame = true;
+        state.animatorMessage.clear();
+    }
+    state.selectedGraph = id;
+    state.showAnimator = true;
+    ImGui::SetWindowFocus("Animator");
+    state.status = std::format("Editing {}", path);
+}
+
+}  // namespace aylo::editor::panels
