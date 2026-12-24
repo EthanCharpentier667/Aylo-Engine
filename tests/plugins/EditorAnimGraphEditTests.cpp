@@ -1,0 +1,210 @@
+/*
+** EPITECH PROJECT, 2026
+** aylo
+** File description:
+** EditorAnimGraphEditTests
+*/
+
+#include <gtest/gtest.h>
+
+#include <cstddef>
+#include <glm/ext/vector_float2.hpp>
+#include <optional>
+#include <string>
+#include <string_view>
+
+#include "core/asset/AssetId.hpp"
+#include "editor/anim/AnimGraphEdit.hpp"
+#include "editor/scene/Timeline.hpp"
+#include "plugins/animation/AnimGraph.hpp"
+
+namespace {
+namespace anim = aylo::editor::anim;
+using aylo::plugins::animation::AnimGraph;
+using aylo::plugins::animation::Comparison;
+using aylo::plugins::animation::ParameterType;
+using aylo::plugins::animation::readAnimGraph;
+
+/// @brief A walk graph of two layers: idle and walk on the base, wave and rest above.
+constexpr std::string_view kWalk = R"([parameter name="speed" type=float]
+[parameter name="jump" type=trigger]
+[state name="idle" clip="Idle"]
+[state name="walk" clip="Walk"]
+[transition from="idle" to="walk"]
+when = { parameter="speed", above=0.1 }
+[transition from="*" to="idle" exit=1]
+when = { parameter="jump" }
+[layer name="upper"]
+[state name="rest"]
+[state name="wave" clip="Wave"]
+[transition from="rest" to="wave" exit=1]
+)";
+
+AnimGraph walk() { return readAnimGraph(kWalk, "walk.animgraph"); }
+
+/// @return The graph @p graph as the game reads it; fails the test when it cannot.
+AnimGraph read(const AnimGraph& graph) {
+    anim::GraphCheck check = anim::checked(graph);
+    EXPECT_TRUE(check.graph) << check.error;
+    return check.graph ? std::move(*check.graph) : graph;
+}
+}  // namespace
+
+TEST(AnimGraphEdit, AStateIsAddedWithAFreeNameWhereItWasAskedFor) {
+    AnimGraph graph = walk();
+    const std::size_t first = anim::addState(graph, 0, glm::vec2{10.0F, 20.0F});
+    const std::size_t second = anim::addState(graph, 1, glm::vec2{0.0F});
+
+    const AnimGraph again = read(graph);
+
+    EXPECT_EQ(graph.states.at(first).name, "state");
+    EXPECT_EQ(graph.states.at(second).name, "state 2");
+    const std::optional<std::size_t> added = again.findState("state");
+    ASSERT_TRUE(added);
+    EXPECT_EQ(again.states.at(*added).layer, 0U);
+    EXPECT_EQ(again.states.at(*added).place, std::optional{glm::vec2(10.0F, 20.0F)});
+    EXPECT_EQ(again.states.at(*again.findState("state 2")).layer, 1U);
+}
+
+TEST(AnimGraphEdit, RemovingAStateTakesItsTransitionsAndKeepsTheOthersRight) {
+    AnimGraph graph = walk();
+    ASSERT_TRUE(anim::removeState(graph, 0));
+
+    const AnimGraph again = read(graph);
+
+    ASSERT_EQ(again.states.size(), 3U);
+    ASSERT_EQ(again.transitions.size(), 1U);  // only rest -> wave is left
+    EXPECT_EQ(again.states.at(again.transitions.at(0).to).name, "wave");
+    EXPECT_FALSE(anim::removeState(graph, *graph.findState("walk")));  // the last of its layer
+}
+
+TEST(AnimGraphEdit, TheEntryStateIsTheFirstOfItsLayer) {
+    AnimGraph graph = walk();
+    anim::setEntryState(graph, *graph.findState("walk"));
+
+    const AnimGraph again = read(graph);
+
+    EXPECT_EQ(again.states.at(again.layers.at(0).states.front()).name, "walk");
+    EXPECT_EQ(again.states.at(0).name, "walk");
+}
+
+TEST(AnimGraphEdit, AStateBecomesABlendAndBack) {
+    AnimGraph graph = walk();
+    const std::size_t walking = *graph.findState("walk");
+    ASSERT_EQ(anim::makeBlend(graph, walking), "");
+    AnimGraph again = read(graph);
+    EXPECT_TRUE(again.states.at(walking).isBlend());
+    EXPECT_EQ(again.states.at(walking).motions.at(0).clip, "Walk");
+
+    anim::makeSingle(again, walking);
+    EXPECT_EQ(read(again).states.at(walking).clip, "Walk");
+
+    AnimGraph none = readAnimGraph("[state name=\"idle\"]", "a.animgraph");
+    EXPECT_FALSE(anim::makeBlend(none, 0).empty());
+}
+
+TEST(AnimGraphEdit, ATransitionIsAddedPassingAtTheEndAndMovedInPriority) {
+    AnimGraph graph = walk();
+    const std::size_t added = anim::addTransition(graph, *graph.findState("walk"), *graph.findState("idle"));
+    EXPECT_EQ(graph.transitions.at(added).exit, std::optional{1.0F});
+
+    EXPECT_EQ(anim::moveTransition(graph, added, true), added - 1);
+    EXPECT_EQ(anim::moveTransition(graph, 0, true), 0U);
+    const AnimGraph again = read(graph);
+    EXPECT_EQ(again.states.at(again.transitions.at(added - 1).to).name, "idle");
+    EXPECT_EQ(again.transitions.at(added - 1).from, again.findState("walk"));
+
+    anim::removeTransition(graph, added - 1);
+    EXPECT_EQ(read(graph).transitions.size(), 3U);
+}
+
+TEST(AnimGraphEdit, ConditionsFollowTheTypeOfTheirParameter) {
+    AnimGraph graph = walk();
+    ASSERT_TRUE(anim::addCondition(graph, 2));
+    EXPECT_EQ(graph.transitions.at(2).conditions.at(0).comparison, Comparison::kAbove);
+    anim::setConditionParameter(graph.transitions.at(2).conditions.at(0), graph, 1);
+    EXPECT_EQ(graph.transitions.at(2).conditions.at(0).comparison, Comparison::kSet);
+
+    anim::setParameterType(graph, 0, ParameterType::kBool);
+    EXPECT_EQ(graph.transitions.at(0).conditions.at(0).comparison, Comparison::kEquals);
+    static_cast<void>(read(graph));
+
+    anim::removeCondition(graph, 0, 0);  // left with none: it passes at the end of the clip
+    EXPECT_EQ(graph.transitions.at(0).exit, std::optional{1.0F});
+    static_cast<void>(read(graph));
+}
+
+TEST(AnimGraphEdit, RemovingAParameterTakesItsConditionsUnlessABlendFollowsIt) {
+    AnimGraph graph = walk();
+    EXPECT_EQ(anim::removeParameter(graph, 0), "");
+    AnimGraph again = read(graph);
+    ASSERT_EQ(again.parameters.size(), 1U);
+    EXPECT_EQ(again.transitions.at(1).conditions.at(0).parameter, 0U);  // jump moved down
+    EXPECT_EQ(again.transitions.at(0).exit, std::optional{1.0F});
+
+    AnimGraph blended = walk();
+    ASSERT_EQ(anim::makeBlend(blended, 1), "");
+    EXPECT_NE(anim::removeParameter(blended, 0), "");
+    EXPECT_EQ(anim::addParameter(blended, ParameterType::kInt), 2U);
+    EXPECT_EQ(blended.parameters.at(2).name, "parameter");
+}
+
+TEST(AnimGraphEdit, ALayerIsAddedWithAStateAndRemovedWithItsStates) {
+    AnimGraph graph = walk();
+    const std::size_t layer = anim::addLayer(graph);
+    AnimGraph again = read(graph);
+    ASSERT_EQ(again.layers.size(), 3U);
+    EXPECT_EQ(again.layers.at(layer).name, "layer");
+    EXPECT_EQ(again.layers.at(layer).states.size(), 1U);
+
+    anim::removeLayer(again, 1);
+    const AnimGraph removed = read(again);
+    ASSERT_EQ(removed.layers.size(), 2U);
+    EXPECT_EQ(removed.layers.at(1).name, "layer");
+    EXPECT_EQ(removed.states.size(), 3U);
+    EXPECT_EQ(removed.transitions.size(), 2U);
+}
+
+TEST(AnimGraphEdit, AnEditTheGameCannotReadIsRefusedWithWhy) {
+    AnimGraph graph = walk();
+    graph.states.at(1).name = "idle";
+
+    const anim::GraphCheck check = anim::checked(graph);
+
+    EXPECT_FALSE(check.graph);
+    EXPECT_NE(check.error.find("a state 'idle' is already declared"), std::string::npos) << check.error;
+}
+
+TEST(AnimGraphEdit, NodesAreFoundByTheirStatesAndLaidOutWhenTheyHaveNoPlace) {
+    AnimGraph graph = walk();
+    const std::uint32_t node = anim::nodeIdOf(graph.states.at(1));
+
+    EXPECT_EQ(anim::stateOfNode(graph, node), std::optional<std::size_t>{1});
+    EXPECT_FALSE(anim::stateOfNode(graph, anim::kAnyStateNode));
+    EXPECT_EQ(anim::placeOf(graph, 0), glm::vec2(0.0F));
+    EXPECT_EQ(anim::placeOf(graph, 1), glm::vec2(anim::kLayoutStep.x, 0.0F));
+    EXPECT_EQ(anim::placeOf(graph, 3), glm::vec2(anim::kLayoutStep.x, 0.0F));  // the second of its layer
+}
+
+TEST(AnimGraphEdit, AnEditIsUndoneAndAFileReadAgainStartsTheHistoryOver) {
+    aylo::editor::scene::KeyedHistory<aylo::core::asset::AssetId, AnimGraph> history;
+    const aylo::core::asset::AssetId id = aylo::core::asset::AssetId::fromPath("walk.animgraph");
+    const auto copy = [](const AnimGraph& graph) { return graph; };
+    AnimGraph graph = walk();
+    static_cast<void>(history.endStep(id, graph, 0, copy));
+    history.markSaved(id);
+
+    history.changed(id, "Add a state", 1);
+    static_cast<void>(anim::addState(graph, 0, glm::vec2{0.0F}));
+    graph = read(graph);
+    static_cast<void>(history.endStep(id, graph, 1, copy));  // the edit replaced it: version 1
+    EXPECT_FALSE(history.isAtSaved(id));
+    const std::optional<AnimGraph> before = history.undo(id, graph, copy, 2);
+    ASSERT_TRUE(before);
+    EXPECT_EQ(before->states.size(), 4U);
+    static_cast<void>(history.endStep(id, *before, 2, copy));
+    EXPECT_TRUE(history.isAtSaved(id));
+
+    EXPECT_TRUE(history.endStep(id, walk(), 3, copy));  // read again from its file, with no edit
+    EXPECT_FALSE(history.nextUndo(id));
+}
