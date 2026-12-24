@@ -617,6 +617,58 @@ sets them on the side that draws them, the client (`side = "client"`), or on bot
 place too (a hitbox on a hand). Several constraints on one animated entity run from the top of the skeleton down; on
 one bone, the IK before the look-at.
 
+### Hitboxes: know which bone was hit
+
+A headshot, a hit reaction on the arm that was struck: give the bones their own colliders. Spawn an entity with an
+`aylo.BoneHitbox` naming the animated entity and the bone, an `aylo.Transform3D`, and the [3D physics](physics.md#3d-bodies)
+components of a moving wall: an `aylo.Collider3D` and an `aylo.RigidBody` of type `"kinematic"`. The plugin puts it on
+its bone every frame, after the animation, the root motion and the constraints; the bone does not need to be exposed.
+
+```luau
+engine.ecs.system("game.SpawnHitboxes", {
+	phase = "Update",
+	side = "server",
+	query = { read = { "game.Hero" }, without = { "game.HasHitboxes" } },
+	run = function(ctx)
+		for hero in ctx.query do
+			ctx.commands:add(hero, "game.HasHitboxes", {})
+			ctx.commands:spawn({
+				["aylo.BoneHitbox"] = { animator = hero, bone = engine.assetId("head") },
+				["aylo.Transform3D"] = {},
+				-- a ball 10 cm up the head bone, on the hitbox layer only
+				["aylo.Collider3D"] = { shape = "sphere", radius = 0.12, offset = vector.create(0, 0.1, 0), layer = 4, mask = 0 },
+				["aylo.RigidBody"] = { type = "kinematic" },
+			})
+		end
+	end,
+})
+```
+
+A ray, a shape cast or an overlap that touches it gives the hitbox's entity; its `aylo.BoneHitbox` says whose bone it
+is:
+
+```luau
+local hit = engine.physics.raycast3D(ctx, muzzle, aim, 100, { mask = 4 })
+if hit then
+	local hitbox = ctx:get(hit.entity, "aylo.BoneHitbox")
+	if hitbox and hitbox.bone == engine.assetId("head") then
+		-- a headshot on hitbox.animator
+	end
+end
+```
+
+The system that reads it lists `components = { read = { "aylo.BoneHitbox" } }` and `calls = { "aylo.physics.raycast3D" }`.
+
+- The hitbox is placed at the bone's joint, turned as the bone, at scale `1`: size its collider in metres, whatever
+  the rig's scale, and move it along the bone with the collider's `offset` (in the bone's axes).
+- Put the hitboxes on a [layer](physics.md#layers) of their own, with `mask = 0`, so they push nothing and only
+  the queries that ask for that layer (`mask = 4` above) see them. Give the character's own capsule a mask without
+  it, or it would stand on its own hands.
+- The physics moves the bodies at the next fixed step: a query sees the hitboxes where the model was drawn the frame
+  before, which is where the player saw it.
+- The [debug view](physics.md#the-debug-view) draws them as any other collider.
+- Despawn the hitboxes with their character: a hitbox whose character is gone stays where it was.
+
 ## List the clips of a model
 
 ```luau
@@ -743,6 +795,17 @@ On the entity of an exposed bone. Both sides, not sent over the network.
 | `axis` | vector | `(0, 0, 1)` | The bone's own axis that points at it |
 | `maxAngle` | number | `math.pi` | Radians the bone may turn from where the animation points it |
 | `weight` | number | `1` | `0`: the animation alone; `1`: the constraint alone |
+
+### aylo.BoneHitbox
+
+On an entity of its own (not a child), with an `aylo.Transform3D` the plugin writes every frame. Both sides.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `animator` | entity | | The animated entity whose bone it follows |
+| `bone` | asset | | The bone's name, as `engine.assetId("head")` |
+
+A bone the skeleton lacks, or an animated entity with no pose yet, leaves the hitbox where it is.
 
 ### aylo.RootMotion
 

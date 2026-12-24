@@ -402,6 +402,19 @@ workflow, a character in one FBX and each animation in another (`Pose.AClipOfAno
   animated entity's world transform (its `Transform3D` combined with its parent's last `GlobalTransform3D`), runs the
   constraints in the skeleton's order (on one bone the IK first), and rewrites the joint matrices.
 
+## Bone hitboxes (ANIM-15)
+
+- **The component** (`BoneHitbox.hpp`): `BoneHitbox {animator, bone}`, both sides, on an entity of its own. 3D bodies
+  have no hierarchy (each is placed by its own `Transform3D`), so a hitbox is not the bone's entity nor its child, and
+  the bone need not be exposed. The game gives it a `Collider3D` and a kinematic `RigidBody`: the animation plugin
+  knows no physics, and the physics none of the animation.
+- **The system** `aylo.Animation.PlaceHitboxes` (PostUpdate, both sides), after Constrain and ApplyRootMotion,
+  before ExposeBones and Propagate: writes each hitbox's `Transform3D` from the animated entity's world transform this
+  frame times the bone's model-space matrix, its scale dropped (1), so colliders are sized in world units. The physics
+  moves the kinematic body there at the next fixed step, so queries in Update meet the pose drawn the frame before.
+- **Naming the bone**: a hit, a ray, a shape cast or an overlap gives the hitbox's entity, whose `BoneHitbox` names
+  the animated entity and the bone. The physics debug view draws hitboxes as any collider.
+
 ## Not in this plan
 
 Retargeting between different skeletons, morph targets (blend shapes), animation compression, GPU or compute
