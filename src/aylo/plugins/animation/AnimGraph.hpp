@@ -9,6 +9,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <glm/ext/vector_float2.hpp>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -81,6 +82,7 @@ struct GraphState {
     Triangulation triangulation;       ///< A 2D blend's triangles and edges, indices into motions.
     std::size_t layer = 0;             ///< The layer it belongs to, its index in AnimGraph::layers.
     bool rootMotion = false;           ///< Whether its root bone's motion moves the entity (base layer only).
+    std::optional<glm::vec2> place;    ///< Where the editor's Animator panel draws it; none: laid out there.
 
     /// @return Whether it blends several clips (it has an `x` parameter).
     [[nodiscard]] bool isBlend() const noexcept { return x.has_value(); }
@@ -168,5 +170,11 @@ struct AYLO_PLUGIN_ANIMATION_API AnimGraph {
 /// @brief Reads an animation graph from @p text, the content of the file @p path.
 /// @throws exceptions::AnimGraphException Naming @p path, the line and the column, when the text is not a graph.
 [[nodiscard]] AYLO_PLUGIN_ANIMATION_API AnimGraph readAnimGraph(std::string_view text, std::string_view path);
+
+/// @brief Writes @p graph as the text of a `.animgraph` file, which readAnimGraph() reads back to the same graph.
+/// @details Its sections come in this order: the header, the parameters, the states of each layer after its `[layer]`,
+/// the transitions in their order, then the clips. A value equal to its default is left out. Comments and the order
+/// of a hand-written file are not kept.
+[[nodiscard]] AYLO_PLUGIN_ANIMATION_API std::string writeAnimGraph(const AnimGraph& graph);
 
 }  // namespace aylo::plugins::animation
