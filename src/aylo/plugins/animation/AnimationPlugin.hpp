@@ -41,6 +41,8 @@ class AYLO_PLUGIN_ANIMATION_API AnimationPlugin : public ecs::Plugin {
     static constexpr std::string_view kExposeBonesSystem = "aylo.Animation.ExposeBones";
     /// PostUpdate, after the animators: moves each Transform3D by its root motion, when its animator applies it.
     static constexpr std::string_view kApplyRootMotionSystem = "aylo.Animation.ApplyRootMotion";
+    /// @brief The PostUpdate system turning the bones of the LookAt and TwoBoneIK constraints, after the root motion.
+    static constexpr std::string_view kConstrainSystem = "aylo.Animation.Constrain";
     /// PostUpdate, server side, after the animators: writes what each plays in its AnimatorSync.
     static constexpr std::string_view kSyncSystem = "aylo.Animation.Sync";
     /// PostUpdate, client side, before the animators: makes each follow the AnimatorSync the server wrote.
