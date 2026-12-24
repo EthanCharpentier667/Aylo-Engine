@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <format>
 #include <glm/ext/vector_float2.hpp>
+#include <glm/ext/vector_float3.hpp>
 #include <initializer_list>
 #include <memory>
 #include <optional>
@@ -30,6 +31,7 @@
 #include "core/asset/AssetId.hpp"
 #include "plugins/animation/Animator.hpp"
 #include "plugins/animation/BlendSpace.hpp"
+#include "plugins/animation/Bone.hpp"
 #include "plugins/animation/exceptions/AnimGraphException.hpp"
 
 namespace aylo::plugins::animation {
@@ -602,6 +604,111 @@ void readClip(const Section& section, AnimGraph& graph) {
     graph.clips.push_back(std::move(clip));
 }
 
+/// @return The joint named by the field `joint` of @p fields; a cone when it has none.
+RagdollJoint jointOf(const Fields& fields, std::string_view path) {
+    const std::optional<std::string> joint = fields.string("joint");
+    if (!joint || *joint == "cone") {
+        return RagdollJoint::kCone;
+    }
+    if (*joint == "hinge") {
+        return RagdollJoint::kHinge;
+    }
+    if (*joint == "fixed") {
+        return RagdollJoint::kFixed;
+    }
+    fail(path, *fields.find("joint"), R"('joint' is "cone", "hinge" or "fixed")");
+}
+
+/// @brief Fails when @p fields has one of @p names, which only a @p joint reads.
+void refuseFields(const Fields& fields, std::initializer_list<std::string_view> names, std::string_view joint,
+                  std::string_view path) {
+    for (const std::string_view name : names) {
+        if (const Token* given = fields.find(name)) {
+            fail(path, *given, std::format("'{}' is for a body whose joint is \"{}\"", name, joint));
+        }
+    }
+}
+
+/// @return The number named @p name in @p fields, or @p fallback; fails out of @p least to @p most.
+float numberBetween(const Fields& fields, std::string_view name, float fallback, float least, float most,
+                    std::string_view path) {
+    const float number = fields.number(name).value_or(fallback);
+    if (number < least || number > most) {
+        fail(path, *fields.find(name), std::format("'{}' is an angle in degrees, from {} to {}", name, least, most));
+    }
+    return number;
+}
+
+/// @return The number named @p name in @p fields, or @p fallback; fails when it is not above 0.
+float numberAboveZero(const Fields& fields, std::string_view name, float fallback, std::string_view path) {
+    const float number = fields.number(name).value_or(fallback);
+    if (number <= 0.0F) {
+        fail(path, *fields.find(name), std::format("'{}' is above 0", name));
+    }
+    return number;
+}
+
+/// @brief Reads the axis and the limits of a hinge from the fields of its body.
+void readHinge(const Fields& fields, const Token& where, GraphRagdollBody& body, std::string_view path) {
+    constexpr float kHalfTurn = 180.0F;
+    if (fields.find("min") == nullptr || fields.find("max") == nullptr) {
+        fail(path, where, "a hinge needs 'min' and 'max', its limits in degrees");
+    }
+    body.min = numberBetween(fields, "min", body.min, -kHalfTurn, 0.0F, path);
+    body.max = numberBetween(fields, "max", body.max, 0.0F, kHalfTurn, path);
+    if (fields.find("axisX") == nullptr && fields.find("axisY") == nullptr && fields.find("axisZ") == nullptr) {
+        return;
+    }
+    body.axis = {fields.number("axisX").value_or(0.0F), fields.number("axisY").value_or(0.0F),
+                 fields.number("axisZ").value_or(0.0F)};
+    if (body.axis == glm::vec3{0.0F}) {
+        fail(path, where, "the axis of a hinge has a length: give 'axisX', 'axisY' or 'axisZ'");
+    }
+}
+
+/// @brief Reads the `[ragdoll]` section into @p graph: its bodies.
+void readRagdoll(const Section& section, AnimGraph& graph) {
+    constexpr float kHalfTurn = 180.0F;
+    const Fields none{section.attributes, graph.path, "the ragdoll section", {}};
+    if (!graph.ragdoll.empty()) {
+        fail(graph.path, section.name, "a graph has one [ragdoll] section");
+    }
+    for (const Entry& entry : section.entries) {
+        if (entry.name.text != "body") {
+            fail(graph.path, entry.name,
+                 std::format("unknown entry '{}' of a ragdoll, expected 'body'", entry.name.text));
+        }
+        const Fields fields{
+            entry.fields,
+            graph.path,
+            "a body",
+            {"bone", "tip", "radius", "mass", "joint", "swing", "twist", "axisX", "axisY", "axisZ", "min", "max"}};
+        GraphRagdollBody body{.bone = fields.requiredString("bone", entry.name, "a body")};
+        body.boneId = boneId(body.bone);
+        if (std::ranges::contains(graph.ragdoll, body.boneId, &GraphRagdollBody::boneId)) {
+            fail(graph.path, *fields.find("bone"), std::format("the bone '{}' already has a body", body.bone));
+        }
+        body.tip = fields.string("tip").value_or("");
+        body.radius = numberAboveZero(fields, "radius", body.radius, graph.path);
+        body.mass = numberAboveZero(fields, "mass", body.mass, graph.path);
+        body.joint = jointOf(fields, graph.path);
+        if (body.joint != RagdollJoint::kCone) {
+            refuseFields(fields, {"swing", "twist"}, "cone", graph.path);
+        }
+        if (body.joint == RagdollJoint::kHinge) {
+            readHinge(fields, entry.name, body, graph.path);
+        } else {
+            refuseFields(fields, {"axisX", "axisY", "axisZ", "min", "max"}, "hinge", graph.path);
+        }
+        body.swing = numberBetween(fields, "swing", body.swing, 0.0F, kHalfTurn, graph.path);
+        body.twist = numberBetween(fields, "twist", body.twist, 0.0F, kHalfTurn, graph.path);
+        graph.ragdoll.push_back(std::move(body));
+    }
+    if (graph.ragdoll.empty()) {
+        fail(graph.path, section.name, "a ragdoll needs a body, as body = { bone=\"hips\" }");
+    }
+}
+
 /// @brief Reads a `[layer]` section into @p graph: the states after it are its own.
 void readLayer(const Section& section, AnimGraph& graph) {
     expectStates(graph, section.name);
@@ -966,6 +1073,43 @@ void writeClips(const AnimGraph& graph, std::string& text) {
         }
     }
 }
+
+/// @return `, key=value`, or nothing when @p value is the default one.
+std::string numberField(std::string_view key, float value, float byDefault) {
+    return value == byDefault ? std::string{} : std::format(", {}={}", key, value);
+}
+
+/// @brief Writes the `[ragdoll]` section of @p graph, when it has one.
+void writeRagdoll(const AnimGraph& graph, std::string& text) {
+    if (graph.ragdoll.empty()) {
+        return;
+    }
+    const GraphRagdollBody byDefault;
+    text += "\n[ragdoll]\n";
+    for (const GraphRagdollBody& body : graph.ragdoll) {
+        text += std::format("body = {{ bone={}", quotedString(body.bone));
+        text += body.tip.empty() ? std::string{} : std::format(", tip={}", quotedString(body.tip));
+        text += numberField("radius", body.radius, byDefault.radius);
+        text += numberField("mass", body.mass, byDefault.mass);
+        switch (body.joint) {
+            case RagdollJoint::kCone:
+                text += numberField("swing", body.swing, byDefault.swing);
+                text += numberField("twist", body.twist, byDefault.twist);
+                break;
+            case RagdollJoint::kHinge:
+                text += R"(, joint="hinge")";
+                if (body.axis != byDefault.axis) {
+                    text += std::format(", axisX={}, axisY={}, axisZ={}", body.axis.x, body.axis.y, body.axis.z);
+                }
+                text += std::format(", min={}, max={}", body.min, body.max);
+                break;
+            case RagdollJoint::kFixed:
+                text += R"(, joint="fixed")";
+                break;
+        }
+        text += " }\n";
+    }
+}
 }  // namespace
 
 std::optional<std::size_t> AnimGraph::findState(core::asset::AssetId id) const {
@@ -1029,9 +1173,12 @@ AnimGraph readAnimGraph(std::string_view text, std::string_view path) {
             readLayer(section, graph);
         } else if (kind == "clip") {
             readClip(section, graph);
+        } else if (kind == "ragdoll") {
+            readRagdoll(section, graph);
         } else if (kind != "transition") {
             fail(path, section.name,
-                 std::format("unknown section '{}', expected animgraph, parameter, state, layer, transition or clip",
+                 std::format("unknown section '{}', expected animgraph, parameter, state, layer, transition, clip or "
+                             "ragdoll",
                              kind));
         }
     }
@@ -1063,6 +1210,7 @@ std::string writeAnimGraph(const AnimGraph& graph) {
     writeLayers(graph, text);
     writeTransitions(graph, text);
     writeClips(graph, text);
+    writeRagdoll(graph, text);
     return text;
 }
 

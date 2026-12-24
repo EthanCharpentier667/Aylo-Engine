@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <glm/ext/vector_float2.hpp>
+#include <glm/ext/vector_float3.hpp>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -142,6 +143,29 @@ struct GraphClip {
     std::vector<GraphMarker> markers;  ///< In the file's order.
 };
 
+/// @brief What a body of a ragdoll may do, seen from the body it hangs from.
+enum class RagdollJoint : std::uint8_t {
+    kCone,   ///< Swing every way within a cone, and twist: a neck, a shoulder, a hip.
+    kHinge,  ///< Turn around one axis: a knee, an elbow.
+    kFixed,  ///< Nothing.
+};
+
+/// @brief One body of a ragdoll: the bone it moves, its capsule from the bone to its tip, and the joint that hangs it
+/// from the body of its nearest ancestor. The angles are in degrees, from the skeleton's rest pose.
+struct GraphRagdollBody {
+    std::string bone;                         ///< The bone it moves, unique in the section.
+    core::asset::AssetId boneId;              ///< boneId() of it.
+    std::string tip;                          ///< The bone its capsule reaches; empty: the bone's first child.
+    float radius = 0.06F;                     ///< Of the capsule, in metres.
+    float mass = 3.0F;                        ///< In kilograms.
+    RagdollJoint joint{RagdollJoint::kCone};  ///< How it hangs; unused by the root body.
+    float swing = 45.0F;                      ///< kCone: how far it leans from the rest pose, 0 to 180.
+    float twist = 20.0F;                      ///< kCone: how far it turns on itself, each way, 0 to 180.
+    glm::vec3 axis{1.0F, 0.0F, 0.0F};         ///< kHinge: what it turns around, in the bone's axes.
+    float min = 0.0F;                         ///< kHinge: the least angle, -180 to 0.
+    float max = 0.0F;                         ///< kHinge: the greatest angle, 0 to 180.
+};
+
 /// @brief An animation graph, read from a `.animgraph` file (docs/animation/format.md): parameters, states and the
 /// transitions between them, in layers. The first state is where an animator starts; the first state of each other
 /// layer is where it starts.
@@ -154,6 +178,7 @@ struct AYLO_PLUGIN_ANIMATION_API AnimGraph {
     std::vector<GraphTransition> transitions;  ///< In the file's order, which is their priority.
     std::vector<GraphLayer> layers;            ///< The base layer first, then the `[layer]` sections in order.
     std::vector<GraphClip> clips;              ///< The markers of clips, from the `[clip]` sections.
+    std::vector<GraphRagdollBody> ragdoll;     ///< The bodies of the `[ragdoll]` section; empty: none.
 
     /// @return The index of the state whose id is @p id, or none.
     [[nodiscard]] std::optional<std::size_t> findState(core::asset::AssetId id) const;
@@ -173,8 +198,8 @@ struct AYLO_PLUGIN_ANIMATION_API AnimGraph {
 
 /// @brief Writes @p graph as the text of a `.animgraph` file, which readAnimGraph() reads back to the same graph.
 /// @details Its sections come in this order: the header, the parameters, the states of each layer after its `[layer]`,
-/// the transitions in their order, then the clips. A value equal to its default is left out. Comments and the order
-/// of a hand-written file are not kept.
+/// the transitions in their order, the clips, then the ragdoll. A value equal to its default is left out. Comments and
+/// the order of a hand-written file are not kept.
 [[nodiscard]] AYLO_PLUGIN_ANIMATION_API std::string writeAnimGraph(const AnimGraph& graph);
 
 }  // namespace aylo::plugins::animation
