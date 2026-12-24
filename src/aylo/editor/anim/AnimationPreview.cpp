@@ -322,16 +322,18 @@ float graphParameter(const ecs::World& world, const AnimationPreview& preview,
 GraphCursor cursorOf(ecs::World& world, const AnimationPreview& preview, const animation::AnimGraph& graph,
                      std::size_t layer) {
     const animation::Animator* animator = animatorOf(world, preview);
-    if (animator == nullptr) {
-        return {};
-    }
-    const animation::LayerCursor at = layer == 0 ? animation::LayerCursor{.state = animator->state,
-                                                                          .time = animator->time,
-                                                                          .fromState = animator->fromState,
-                                                                          .fromTime = animator->fromTime,
-                                                                          .fade = animator->fade,
-                                                                          .fadeDuration = animator->fadeDuration}
-                                                 : animation::layerCursor(*animator, layer);
+    return animator != nullptr ? cursorOf(world, *animator, graph, layer) : GraphCursor{};
+}
+
+GraphCursor cursorOf(ecs::World& world, const animation::Animator& animator, const animation::AnimGraph& graph,
+                     std::size_t layer) {
+    const animation::LayerCursor at = layer == 0 ? animation::LayerCursor{.state = animator.state,
+                                                                          .time = animator.time,
+                                                                          .fromState = animator.fromState,
+                                                                          .fromTime = animator.fromTime,
+                                                                          .fade = animator.fade,
+                                                                          .fadeDuration = animator.fadeDuration}
+                                                 : animation::layerCursor(animator, layer);
     GraphCursor cursor{.state = graph.findState(at.state)};
     if (at.fadeDuration > 0.0F && at.fade < at.fadeDuration) {
         cursor.fromState = graph.findState(at.fromState);
@@ -344,7 +346,7 @@ GraphCursor cursorOf(ecs::World& world, const AnimationPreview& preview, const a
         cursor.part = std::clamp(at.time, 0.0F, 1.0F);
         return cursor;
     }
-    const float length = clipLength(world, *animator, state);
+    const float length = clipLength(world, animator, state);
     if (length > 0.0F) {
         cursor.part = std::clamp(at.time / length, 0.0F, 1.0F);
     }

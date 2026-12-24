@@ -93,8 +93,9 @@ architecture rules, and this file keeps the detail, which changes with every fea
   sees), `GameViewport` and `GuiMesh` (ImGui's draw data and textures as a `contract::renderer::Mesh`). `play/` holds
   `PlaySession` (Play, Pause, Step, Stop), `scene/` holds `SceneEdit` (the capsule changes, open, save, new files) and
   `Isolation` (a capsule shown alone, prefab mode), `anim/` holds `AnimationPreview` (a model or a capsule shown
-  alone and its clips played, a graph run on it, for the Animation and Animator panels) and `AnimGraphEdit` (the edits
-  of an animation graph and of its clips' markers, each checked by writing it and reading it back), `graph/` holds `NodeGraph` (a node graph's view, selection,
+  alone and its clips played, a graph run on it, for the Animation and Animator panels) `AnimGraphEdit` (the edits
+  of an animation graph and of its clips' markers, each checked by writing it and reading it back) and
+  `AnimationDebug` (a game animator's bones as lines, and the animator running a graph, while playing), `graph/` holds `NodeGraph` (a node graph's view, selection,
   gestures and geometry; drawn by `gui::drawNodeGraph()`), `console/` holds `ConsoleLog` and `OutputCapture` (the program's
   output, for the Console), `shell/` holds `TextEditor` (a file opened in an external editor), all without ImGui. `panels/` holds the Game, Scene, Actor (prefab mode), Animation, Animator, Hierarchy, Inspector (with `MaterialInspector`), Assets, Behaviours, Particles, Plugins, Server, Export, Console and Stats panels and the toolbar,
   `FieldEditor` (the widgets of a reflected value, assets dropped on fields) and `WorldView`. Dear ImGui (docking

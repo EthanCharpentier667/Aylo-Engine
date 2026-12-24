@@ -37,6 +37,7 @@
 #include "core/asset/AssetId.hpp"
 #include "editor/EditorState.hpp"
 #include "editor/anim/AnimGraphEdit.hpp"
+#include "editor/anim/AnimationDebug.hpp"
 #include "editor/anim/AnimationPreview.hpp"
 #include "editor/graph/NodeGraph.hpp"
 #include "editor/gui/NodeGraphWidget.hpp"
@@ -44,6 +45,8 @@
 #include "editor/gui/Theme.hpp"
 #include "plugins/animation/AnimGraph.hpp"
 #include "plugins/animation/AnimGraphAssets.hpp"
+#include "plugins/animation/Animator.hpp"
+#include "plugins/animation/StateMachine.hpp"
 
 namespace aylo::editor::panels {
 namespace {
@@ -66,6 +69,27 @@ int typeIndex(ParameterType type) { return static_cast<int>(std::ranges::find(kT
 const anim::AnimationPreview* previewOf(const EditorState& state) {
     return state.animationPreview && anim::isAlive(*state.world, *state.animationPreview) ? &*state.animationPreview
                                                                                           : nullptr;
+}
+
+/// @brief The animator whose run of the graph the panel shows: a game entity's while playing, or the preview's.
+struct Live {
+    const animation::Animator* animator{nullptr};  ///< Null: none runs the graph shown.
+    bool game{false};                              ///< Whether it is the game's: shown, not driven.
+};
+
+/// @return The animator running the graph of @p editor that the panel follows: while playing, the selected entity's;
+/// else the preview's, when it runs that graph.
+Live liveOf(const GraphEditor& editor) {
+    const EditorState& state = *editor.state;
+    if (state.play.isPlaying()) {
+        const animation::Animator* animator = anim::graphAnimatorOf(*state.world, state.selected);
+        return animator != nullptr && animator->graph == editor.id ? Live{.animator = animator, .game = true} : Live{};
+    }
+    const anim::AnimationPreview* preview = previewOf(state);
+    if (preview == nullptr || !anim::runsGraph(*state.world, *preview, editor.id)) {
+        return {};
+    }
+    return Live{.animator = state.world->getComponents().get<animation::Animator>(preview->animated)};
 }
 
 /// @brief Writes the graph @p graph to its file in the assets.
@@ -155,16 +179,42 @@ void drawHeader(const GraphEditor& editor, const std::string& path) {
         ImGui::SameLine();
         gui::textDisabled("(drop a model on the Animation panel to preview the graph on it)");
     }
+    if (liveOf(editor).game) {
+        gui::textTone(
+            "Following the selected entity: its states, transitions, parameters and layer weights as the "
+            "game runs them.",
+            gui::Tone::kOnline);
+    }
     if (!state.animatorMessage.empty()) {
         gui::textTone(state.animatorMessage, gui::Tone::kDanger);
     }
 }
 
+/// @brief The value @p value of @p parameter in a game's animator, shown and not changed.
+void showGameValue(const animation::GraphParameter& parameter, float value) {
+    switch (parameter.type) {
+        case ParameterType::kTrigger:
+            gui::textTone(value != 0.0F ? "set" : "unset", value != 0.0F ? gui::Tone::kWarning : gui::Tone::kMuted);
+            break;
+        case ParameterType::kBool:
+            gui::textTone(value != 0.0F ? "true" : "false", gui::Tone::kOnline);
+            break;
+        case ParameterType::kInt:
+        case ParameterType::kFloat:
+            gui::textTone(std::format("{:.3f}", value), gui::Tone::kOnline);
+            break;
+    }
+}
+
 /// @brief The value of @p parameter: its default, or while the preview runs the graph, its value there.
-void drawParameterValue(const GraphEditor& editor, std::size_t index, bool live) {
+void drawParameterValue(const GraphEditor& editor, std::size_t index, const Live& live) {
     const EditorState& state = *editor.state;
     const animation::GraphParameter& parameter = editor.current->parameters.at(index);
-    if (live) {
+    if (live.game) {
+        showGameValue(parameter, animation::parameterValue(*live.animator, parameter));
+        return;
+    }
+    if (live.animator != nullptr) {
         const anim::AnimationPreview& preview = *previewOf(state);
         float value = anim::graphParameter(*state.world, preview, parameter);
         bool changed = false;
@@ -226,8 +276,7 @@ void drawParameters(const GraphEditor& editor) {
         }
         ImGui::EndPopup();
     }
-    const anim::AnimationPreview* preview = previewOf(state);
-    const bool live = preview != nullptr && anim::runsGraph(*state.world, *preview, editor.id);
+    const Live live = liveOf(editor);
     for (std::size_t index = 0; index < editor.current->parameters.size(); ++index) {
         const animation::GraphParameter& parameter = editor.current->parameters.at(index);
         ImGui::PushID(static_cast<int>(index));
@@ -267,8 +316,14 @@ void drawLayerTabs(const GraphEditor& editor) {
         return;
     }
     state.animatorLayer = std::min(state.animatorLayer, editor.current->layers.size() - 1);
+    const Live live = liveOf(editor);
     for (std::size_t index = 0; index < editor.current->layers.size(); ++index) {
-        const std::string label = std::format("{}###layer{}", editor.current->layers.at(index).name, index);
+        const std::string& name = editor.current->layers.at(index).name;
+        const std::string label =
+            live.animator != nullptr
+                ? std::format("{} ({:.2f})###layer{}", name,
+                              animation::layerWeight(*live.animator, *editor.current, index), index)
+                : std::format("{}###layer{}", name, index);
         if (ImGui::BeginTabItem(label.c_str())) {
             if (state.animatorLayer != index) {
                 state.animatorLayer = index;
@@ -459,10 +514,10 @@ void drawContextMenus(const GraphEditor& editor, const LayerView& view) {
 /// @brief The node graph of the layer shown, and what its gestures ask.
 void drawLayerGraph(const GraphEditor& editor) {
     EditorState& state = *editor.state;
-    const anim::AnimationPreview* preview = previewOf(state);
-    const anim::GraphCursor cursor = preview != nullptr && anim::runsGraph(*state.world, *preview, editor.id)
-                                         ? anim::cursorOf(*state.world, *preview, *editor.current, state.animatorLayer)
-                                         : anim::GraphCursor{};
+    const Live live = liveOf(editor);
+    const anim::GraphCursor cursor =
+        live.animator != nullptr ? anim::cursorOf(*state.world, *live.animator, *editor.current, state.animatorLayer)
+                                 : anim::GraphCursor{};
     LayerView view = viewOf(*editor.current, state.animatorLayer, cursor);
     if (std::exchange(state.animatorFrame, false)) {
         const ImVec2 room = ImGui::GetContentRegionAvail();
@@ -912,6 +967,23 @@ void drawGraph(const GraphEditor& editor, const std::string& path) {
     }
     ImGui::EndChild();
 }
+
+/// @brief Shows the graph of the entity selected while playing, when it runs one, so the panel follows it.
+void followSelected(EditorState& state, animation::AnimGraphAssets& graphs) {
+    if (!state.play.isPlaying()) {
+        return;
+    }
+    const animation::Animator* animator = anim::graphAnimatorOf(*state.world, state.selected);
+    if (animator == nullptr || std::optional{animator->graph} == state.selectedGraph ||
+        graphs.read(animator->graph) == nullptr) {
+        return;
+    }
+    state.selectedGraph = animator->graph;
+    state.animatorGraph = graph::NodeGraph{};
+    state.animatorLayer = 0;
+    state.animatorFrame = true;
+    state.animatorMessage.clear();
+}
 }  // namespace
 
 /// @brief A text field showing @p text, which the user types into until Enter.
@@ -977,6 +1049,7 @@ void drawAnimatorPanel(EditorState& state) {
         ImGui::End();
         return;
     }
+    followSelected(state, *graphs);
     const animation::AnimGraphAssets::Entry* entry = state.selectedGraph ? graphs->read(*state.selectedGraph) : nullptr;
     if (entry == nullptr) {
         ImGui::TextUnformatted("Double-click a .animgraph in the Assets to edit it, or make one:");

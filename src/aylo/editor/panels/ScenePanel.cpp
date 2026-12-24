@@ -40,6 +40,7 @@
 #include "aylo/ecs/world/World.hpp"
 #include "core/asset/AssetFiles.hpp"
 #include "editor/EditorState.hpp"
+#include "editor/anim/AnimationDebug.hpp"
 #include "editor/gui/GuiMesh.hpp"
 #include "editor/gui/Text.hpp"
 #include "editor/scene/Gizmo.hpp"
@@ -679,6 +680,11 @@ void drawScenePanel(EditorState& state, contract::renderer::IRenderer& renderer)
         preview.lines = gridAround(camera);
         for (contract::renderer::Lines3D& gizmo : scene::lightGizmos(*state.world)) {
             preview.lines.push_back(std::move(gizmo));
+        }
+        if (state.play.isPlaying()) {  // the selected entity's skeleton, as its animator poses it
+            for (contract::renderer::Lines3D& bones : anim::boneLines(*state.world, state.selected)) {
+                preview.lines.push_back(std::move(bones));
+            }
         }
         preview.world2D = false;
         picture.view3D.emplace(*preview.view3D, glm::vec2{0.0F}, size);

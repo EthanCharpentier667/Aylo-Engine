@@ -23,6 +23,10 @@ namespace aylo::ecs {
 class World;
 }  // namespace aylo::ecs
 
+namespace aylo::plugins::animation {
+struct Animator;
+}  // namespace aylo::plugins::animation
+
 namespace aylo::editor::anim {
 
 /// @brief Where the Animation panel shows its model: far from anything a game places and from the prefab mode's
@@ -108,6 +112,11 @@ AYLO_EDITOR_API void setGraphParameter(ecs::World& world, const AnimationPreview
 /// @return The value of @p parameter in the preview's animator: what was set, or its default.
 [[nodiscard]] AYLO_EDITOR_API float graphParameter(const ecs::World& world, const AnimationPreview& preview,
                                                    const plugins::animation::GraphParameter& parameter);
+
+/// @return Where the layer @p layer of @p graph, which @p animator runs, is: the preview's, or a game entity's while
+/// it plays.
+[[nodiscard]] AYLO_EDITOR_API GraphCursor cursorOf(ecs::World& world, const plugins::animation::Animator& animator,
+                                                   const plugins::animation::AnimGraph& graph, std::size_t layer);
 
 /// @return Where the layer @p layer of @p graph, which the preview runs, is.
 [[nodiscard]] AYLO_EDITOR_API GraphCursor cursorOf(ecs::World& world, const AnimationPreview& preview,
