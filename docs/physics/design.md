@@ -26,6 +26,7 @@ that plan and where it differs.
 13. [Using it from gameplay](#13-using-it-from-gameplay)
 14. [Differences with the benchmark's plan](#14-differences-with-the-benchmarks-plan)
 15. [3D bodies](#15-3d-bodies)
+16. [Joints](#16-joints)
 
 ## 1. Scope
 
@@ -46,12 +47,13 @@ src/aylo/plugins/physics/          namespace aylo::plugins::physics
 ├── Collider.hpp, RigidBody.hpp     what gameplay writes
 ├── Velocity.hpp                    opt-in speed, read and written back
 ├── PhysicsHandle.hpp               internal: entity → body
+├── Joint.hpp, Joint3D.hpp          what links two bodies (section 16)
 ├── CollisionEvents.hpp             CollisionStarted/Ended, TriggerEntered/Exited
 ├── QueryFilter.hpp                 what a scene query sees
 ├── MoveAndSlide.hpp/.cpp           kinematic move for predicted systems
 ├── ComponentOptions.hpp            how Collider and RigidBody are registered (replicated)
 ├── exceptions/PhysicsExceptions.hpp
-├── detail/                         Jolt only: runtime, math, layers, body settings, contacts, query filters
+├── detail/                         Jolt only: runtime, math, layers, body settings, contacts, joints, query filters
 └── debug/                          namespace physics::debug: PhysicsDebug, PhysicsDebugSettings, PhysicsDebugPlugin
 ```
 
@@ -91,6 +93,7 @@ All are plain data, reflected with `AYLO_ECS_COMPONENT`, so they can be replicat
 | `PhysicsHandle` | the plugin | no | the Jolt body id, meaningful in its own world only |
 | `Collider3D` | gameplay | every change | the 3D family's collider: `kBox` size (vec3), `kSphere` radius, `kCapsule` radius + halfHeight, offset (vec3), and the same material and layer fields |
 | `Velocity3D` | gameplay and the plugin | no | linear (m/s) and angular (rad/s around each world axis) vec3; opt-in, as `Velocity` |
+| `Joint`, `Joint3D` | gameplay | no | links the entity's body to another one or to the world: [section 16](#16-joints) |
 
 - **An entity gets a body when it has a `Collider` and a `Transform`.** Without a `RigidBody` it is static.
 - **`Velocity` is opt-in.** Only entities that have one are synced: a `Velocity` gameplay changed is given to the body
@@ -106,12 +109,13 @@ app.addPlugins(aylo::ecs::MinimalPlugins{})  // Time: the fixed tick the physics
 ```
 
 `PhysicsPlugin` adds the `TransformPlugin`, registers the components and the four events, inserts the
-`PhysicsWorld` resource, and adds five systems to `FixedUpdate`, in this order:
+`PhysicsWorld` resource, and adds six systems to `FixedUpdate`, in this order:
 
 | System | Side | Does |
 |---|---|---|
 | `aylo.Physics.SyncBodies` | every side | one body per entity with a `Collider` and a `Transform`: creates, rebuilds (when `Collider` or `RigidBody` changed), destroys (despawned, component removed); keeps `PhysicsHandle` |
 | `aylo.Physics.SyncToPhysics` | every side | server: kinematic bodies move to their `Transform`, others follow a `Transform` gameplay moved (teleport), changed `Velocity`s reach the bodies. Client mode: every body is teleported to its `Transform` |
+| `aylo.Physics.SyncJoints` | server | one joint per entity with a `Joint` or a `Joint3D`, made where the two systems above put the bodies |
 | `aylo.Physics.Step` | server | applies the queued forces and impulses, steps the world by `Time::fixedDelta` |
 | `aylo.Physics.SyncFromPhysics` | server | writes the pose of the bodies that moved to `Transform`, the velocity of dynamic bodies to `Velocity` |
 | `aylo.Physics.Events` | server | sends the contacts of the step as ECS events |
@@ -120,6 +124,7 @@ app.addPlugins(aylo::ecs::MinimalPlugins{})  // Time: the fixed tick the physics
 public constants of `PhysicsPlugin`:
 
 - **moving things by `Transform` or `Velocity`:** after `kSyncBodiesSystem`, before `kSyncToPhysicsSystem`;
+- **changing a joint (its motor, its limits):** before `kSyncJointsSystem`;
 - **forces and impulses:** before `kStepSystem`;
 - **reading positions the physics wrote:** after `kSyncFromPhysicsSystem`;
 - **reacting to contacts:** after `kEventsSystem`.
@@ -152,7 +157,7 @@ engine.settings.physics.unitsPerMeter = 32
   system writing `Transform`. With no child body, nothing is computed. Static and kinematic children follow their
   parent. A dynamic child stays where the simulation put it when its parent moves, as a `Rigidbody` does in Unity: its
   `Transform` is written back relative to its parent every tick, parents first, and only a `Transform` gameplay changed
-  (`isLocalOutOfSync()`) teleports it. To make a body follow, use a kinematic one, or later a joint.
+  (`isLocalOutOfSync()`) teleports it. To make a body follow, use a kinematic one, or a [joint](#16-joints).
 - **Kinematic bodies** move to their `Transform` with `MoveKinematic` (they push dynamic bodies on their way), or at
   their `Velocity` on the ticks gameplay did not move them.
 
@@ -301,15 +306,17 @@ physics plugin too (so both sides register the same replicated components) plus 
 
 ## 11. Debug view
 
-`physics::debug::PhysicsDebugPlugin`, client side, after the `GraphicsPlugin`, draws collider outlines and velocity
-arrows as `Shape`s (one `kRect` / `kCircle` / `kCapsule` per outline, three `kLine` per arrow), after the sprites:
+`physics::debug::PhysicsDebugPlugin`, client side, after the `GraphicsPlugin`, draws collider outlines, velocity
+arrows and joints as `Shape`s (one `kRect` / `kCircle` / `kCapsule` per outline, three `kLine` per arrow, two per joint:
+from the body to its anchor, then to the other body), after the sprites:
 
 - **per entity**, with a `PhysicsDebug{shape, velocity, color}` component, like gizmos in Unity;
 - **for every collider**, with `PhysicsDebugSettings::drawAll`;
 - **F3** (`toggleKey`) flips `enabled`, ignoring OS auto-repeat.
 
-It draws from the components (`Collider`, `GlobalTransform`, `Velocity`), not from Jolt, so it shows where sprites are
-drawn and works without bodies. It is a separate plugin and component on purpose: the headless server has no
+It draws from the components (`Collider`, `GlobalTransform`, `Velocity`, `Joint`), not from Jolt, so it shows where
+sprites are drawn and works without bodies. Joints are not replicated, so they show in a standalone game and in the
+editor, not on a network client. It is a separate plugin and component on purpose: the headless server has no
 renderer, and toggling debug must never rebuild a body.
 
 From `project.luau`, `"physicsDebug"` in `engine.settings.plugins` adds it on the client side (a server skips it), with
@@ -406,7 +413,7 @@ both gets a 3D body (the 2D queries of the systems skip an entity with a `Collid
   `{ 0, -9.81, 0 }` by default, `setGravity3D`). Sleeping bodies get none, as with Jolt's own gravity.
 - **Separation.** The layer's 3D flag (section 7): 2D and 3D bodies never collide, a 2D query never sees a 3D body and
   `raycast3D` never sees a 2D one. A 2D function of the world called on a 3D body does nothing (and the other way round).
-- **Systems.** The same five systems, with the same names, sync both families. `CollisionStarted` gets `point3D` and
+- **Systems.** The same systems, with the same names, sync both families. `CollisionStarted` gets `point3D` and
   `normal3D` for 3D pairs (`point` and `normal` stay zero), the other events need nothing.
 - **Hierarchy.** A 3D body is placed by its own `Transform3D`, as a root: 3D bodies under a parent come later.
 - **Queries.** `raycast3D` and `raycastAll3D`, `shapeCast3D` (a `Collider3D` shape swept with a rotation, as a quaternion
@@ -433,4 +440,45 @@ both gets a 3D body (the 2D queries of the systems skip an entity with a `Collid
 - **From scripts.** `aylo.physics.raycast3D`, `shapeCast3D`, `overlap3D`, `moveAndSlide3D`, `applyForce3D`,
   `applyImpulse3D`, `applyTorque3D` and `setGravity3D`.
 
-The world's Jolt objects are in `detail/WorldImpl.hpp`, shared by `PhysicsWorld.cpp` (2D) and `PhysicsWorld3D.cpp`.
+The world's Jolt objects are in `detail/WorldImpl.hpp`, shared by `PhysicsWorld.cpp` (2D), `PhysicsWorld3D.cpp` and
+`PhysicsWorldJoints.cpp`.
+
+## 16. Joints
+
+A `Joint` (2D) or a `Joint3D` on an entity, the *owner*, links its body to the one of `connected`, or to a fixed point of
+the world when `connected` is null. A component and not an entity of its own: the common mechanisms (a door, a wheel, a
+chain, a ragdoll) are trees, where each body has one joint to the one before it, and the joint then lives and dies with
+its body. An entity owns one joint of its family and may be `connected` by any number of them.
+
+| `type` | Jolt constraint | Leaves free |
+|---|---|---|
+| `kFixed` | `FixedConstraint` | nothing |
+| `kHinge` | `HingeConstraint` | the rotation around the axis (the screen's, in 2D) |
+| `kDistance` | `DistanceConstraint` | everything but the distance between the two anchors |
+| `kSlider` | `SliderConstraint` | the translation along the axis |
+| `kCone` (3D) | `SwingTwistConstraint` | the rotations, a swing and a twist, within limits |
+
+- **Frames.** Jolt's body 1 is the connected body (`Body::sFixedToWorld` for the world), body 2 the owner, so a positive
+  angle or distance moves the owner. Frames are given in `LocalToBodyCOM`: an offset collider shifts the centre of mass.
+  In 2D the hinge axis is Jolt's -Z, so a positive angle is clockwise on screen, as everywhere. The 2D bodies' locked
+  axes (`Plane2D`, `fixedRotation`) need nothing special: Jolt leaves them out of the constraint.
+- **Zero.** The joint remembers where the owner was in the connected body's axes when it was made (`JointStore::Zero`).
+  The constraint is built again when a body is rebuilt or a limit changes, and keeps that zero: a half open door stays
+  half open. Changing the type, `connected`, an anchor or the axis takes a new zero, and so does a body that went away
+  and came back. Without limits, a distance joint keeps the length it had then.
+- **What a change costs.** `JointSpec` groups the fields: `Frame` (made again), `Limits` and `collide` (constraint built
+  again), `Drive` (motor and friction, set on the constraint as it is, so a motor steered every tick keeps the solver's
+  warm start). Any change wakes both bodies.
+- **Limits.** Put in order and in Jolt's ranges rather than refused, since scripts and the editor write them one field
+  at a time: angles in [-pi, 0] and [0, pi], a slider's on both sides of 0, a distance at least 0.
+- **Motors.** Velocity motors with a maximum force (0: none). `JointStore::steer()` caps the target speed before each
+  step so that it ends at the limit: a strong motor and a limit are otherwise two forces that Jolt balances, and the
+  door stops past its limit.
+- **Lifecycle.** `SyncJoints` runs a joint pass, as the body pass. `Impl::destroy()` takes the constraints off a body
+  before it goes, since they point to it. When `connected` is despawned, the ECS clears the reference, and null means the
+  world: the store sees that the entity it was tied to has no body any more, removes the joint, and the system removes
+  the component.
+- **`collide`.** Off by default: the two bodies overlap at a hinge more often than not. The pair is refused in
+  `ContactCollector::OnContactValidate` (and the contact cache of the owner invalidated, as Jolt does not ask again for a
+  contact that lasts), so it sends no contact event either.
+- **Network.** Not replicated: the server simulates, clients receive the poses.
