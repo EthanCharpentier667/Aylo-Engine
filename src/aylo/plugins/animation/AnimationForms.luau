@@ -151,18 +151,20 @@ local function parameterOf(form, name)
 	return engine.assetId(name)
 end
 
-local function setParameter(animator, id, value)
-	local names = animator.parameterNames or {}
-	local values = animator.parameterValues or {}
-	for index, name in names do
-		if name == id then
+-- Sets the value of `id` in two lists of `animator`, one place each: the field `namesField` and the field
+-- `valuesField`.
+local function setNamed(animator, namesField, valuesField, id, value)
+	local names = animator[namesField] or {}
+	local values = animator[valuesField] or {}
+	-- Lists of different lengths (a table written by hand) are cut to the shorter one, as the engine reads them.
+	local count = math.min(#names, #values)
+	for index = 1, count do
+		if names[index] == id then
 			values[index] = value
-			animator.parameterValues = values
+			animator[valuesField] = values
 			return
 		end
 	end
-	-- Lists of different lengths (a table written by hand) are cut to the shorter one, as the engine reads them.
-	local count = math.min(#names, #values)
 	local keptNames, keptValues = {}, {}
 	for index = 1, count do
 		keptNames[index] = names[index]
@@ -170,8 +172,23 @@ local function setParameter(animator, id, value)
 	end
 	table.insert(keptNames, id)
 	table.insert(keptValues, value)
-	animator.parameterNames = keptNames
-	animator.parameterValues = keptValues
+	animator[namesField] = keptNames
+	animator[valuesField] = keptValues
+end
+
+-- The value of `id` in the lists setNamed writes, or nil.
+local function getNamed(animator, namesField, valuesField, id)
+	local values = animator[valuesField] or {}
+	for index, name in animator[namesField] or {} do
+		if name == id then
+			return values[index]
+		end
+	end
+	return nil
+end
+
+local function setParameter(animator, id, value)
+	setNamed(animator, "parameterNames", "parameterValues", id, value)
 end
 
 engine.forms.describe("engine.animation.set", "(animator: any, name: string, value: number | boolean) -> ()")
@@ -199,14 +216,7 @@ engine.forms.describe("engine.animation.get", "(animator: any, name: string) -> 
 engine.animation.get = function(animator, name)
 	local form = "engine.animation.get"
 	animator = animatorOf(form, animator)
-	local id = parameterOf(form, name)
-	local values = animator.parameterValues or {}
-	for index, parameter in animator.parameterNames or {} do
-		if parameter == id then
-			return values[index]
-		end
-	end
-	return nil
+	return getNamed(animator, "parameterNames", "parameterValues", parameterOf(form, name))
 end
 
 -- engine.animation.setLayerWeight / layerWeight: the weight of a layer of an animator's graph, 0 to 1, kept in the
@@ -230,25 +240,7 @@ engine.animation.setLayerWeight = function(animator, layer, weight)
 	if type(weight) ~= "number" or weight < 0 or weight > 1 then
 		engine.forms.fail(form, "expected the weight third: a number from 0 to 1")
 	end
-	local names = animator.layerNames or {}
-	local weights = animator.layerWeights or {}
-	for index, name in names do
-		if name == id then
-			weights[index] = weight
-			animator.layerWeights = weights
-			return
-		end
-	end
-	local count = math.min(#names, #weights)
-	local keptNames, keptWeights = {}, {}
-	for index = 1, count do
-		keptNames[index] = names[index]
-		keptWeights[index] = weights[index]
-	end
-	table.insert(keptNames, id)
-	table.insert(keptWeights, weight)
-	animator.layerNames = keptNames
-	animator.layerWeights = keptWeights
+	setNamed(animator, "layerNames", "layerWeights", id, weight)
 end
 
 -- The weight a script gave the layer, or nil if it gave none (the graph's weight then applies).
@@ -256,14 +248,32 @@ engine.forms.describe("engine.animation.layerWeight", "(animator: any, layer: st
 engine.animation.layerWeight = function(animator, layer)
 	local form = "engine.animation.layerWeight"
 	animator = animatorOf(form, animator)
+	return getNamed(animator, "layerNames", "layerWeights", layerOf(form, layer))
+end
+
+-- engine.animation.setLayerSpeed / layerSpeed: what multiplies the speed of the states of a layer, the base one
+-- included ("base"), kept in the animator itself (the lists layerSpeedNames and layerSpeeds), so it replicates with it.
+-- The field `timeScale` slows down the whole animator, every layer at once.
+--
+--   engine.animation.setLayerSpeed(animator, "upper", 0.5)
+engine.forms.describe("engine.animation.setLayerSpeed", "(animator: any, layer: string, speed: number) -> ()")
+engine.animation.setLayerSpeed = function(animator, layer, speed)
+	local form = "engine.animation.setLayerSpeed"
+	animator = animatorOf(form, animator)
 	local id = layerOf(form, layer)
-	local weights = animator.layerWeights or {}
-	for index, name in animator.layerNames or {} do
-		if name == id then
-			return weights[index]
-		end
+	-- Not a number (0 / 0) is the one that differs from itself.
+	if type(speed) ~= "number" or speed ~= speed or math.abs(speed) == math.huge then
+		engine.forms.fail(form, "expected the speed third: a number")
 	end
-	return nil
+	setNamed(animator, "layerSpeedNames", "layerSpeeds", id, speed)
+end
+
+-- What multiplies the layer's speed: what a script gave it, or 1.
+engine.forms.describe("engine.animation.layerSpeed", "(animator: any, layer: string) -> number")
+engine.animation.layerSpeed = function(animator, layer)
+	local form = "engine.animation.layerSpeed"
+	animator = animatorOf(form, animator)
+	return getNamed(animator, "layerSpeedNames", "layerSpeeds", layerOf(form, layer)) or 1
 end
 
 -- engine.animation.bone(ctx, entity, name) -> the entity of the exposed bone `name` of `entity`'s aylo.Animator, or nil
