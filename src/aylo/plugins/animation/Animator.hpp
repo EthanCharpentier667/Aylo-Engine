@@ -28,6 +28,7 @@ struct Animations;
 namespace aylo::plugins::animation {
 
 class AnimationAssets;
+struct AnimGraph;
 
 /// @brief Plays a clip on the skeleton of its entity's model, with a crossfade from the clip it played before: the
 /// component ("aylo.Animator") the AnimationPlugin turns into an AnimatorPose each frame, on both sides.
@@ -55,9 +56,14 @@ struct Animator {
     float fromTime = 0.0F;                ///< Seconds into the clip faded out.
     float fade = 0.0F;                    ///< Seconds since the crossfade started.
     float fadeDuration = 0.0F;            ///< How long the crossfade lasts; 0: none under way.
+    core::asset::AssetId graph;           ///< Its .animgraph (AnimGraphAssets); none: no state machine.
+    core::asset::AssetId state;           ///< The graph's current state, the id of its name.
+    bool direct = false;                  ///< True: play() or crossfade() rule, the graph waits.
+    std::vector<core::asset::AssetId> parameterNames;  ///< The parameters scripts set, the ids of their names.
+    std::vector<float> parameterValues;  ///< Their values, in the same order; a bool or trigger is 0 or 1.
 };
 AYLO_ECS_COMPONENT(Animator, "aylo.Animator", skeleton, animations, clip, time, speed, loop, playing, fromAnimations,
-                   fromClip, fromTime, fade, fadeDuration);
+                   fromClip, fromTime, fade, fadeDuration, graph, state, direct, parameterNames, parameterValues);
 
 /// @brief A clip bound to the skeleton of an animator, kept between frames.
 struct BoundAnimatorClip {
@@ -102,7 +108,8 @@ struct AnimateResult {
 /// @details Nothing changes until the skeleton's file is loaded. A clip whose file is not loaded yet, or that its file
 /// does not have, leaves the bones at rest. A crossfade blends from the clip faded out to the current one over
 /// `fadeDuration` seconds of the frame's time, then forgets the clip faded out.
+/// With @p graph, and unless the animator is `direct`, the graph's state machine picks the clip first (stepGraph()).
 AYLO_PLUGIN_ANIMATION_API AnimateResult animate(Animator& animator, AnimatorPose& pose, AnimationAssets& assets,
-                                                float delta);
+                                                float delta, const AnimGraph* graph = nullptr);
 
 }  // namespace aylo::plugins::animation

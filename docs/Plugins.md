@@ -39,7 +39,7 @@ and the materials are in `plugin-shader`.
 | `text` | MSDF fonts, `TextRenderer` | `graphics`, `shader`, `transform` |
 | `particle` | Emitters and effects | `graphics`, `shader`, `transform` |
 | `mesh` | glTF, FBX and OBJ models (cgltf, ufbx and MikkTSpace for tangents, private): `MeshAssets`, `MeshRenderer`, `engine.assets.mesh`, drawn with their materials (lit when the frame has lights) or a `#pragma mesh` material, in the pose of their `AnimatorPose` (`docs/3d/design.md`, `docs/materials/plan.md`) | `graphics`, `shader`, `transform`, `animation` |
-| `animation` | Skeletons and clips of glTF and FBX models, both sides, no renderer: `AnimationAssets`, `engine.assets.animations`, `aylo.animation.clips`, `engine.animation.clips`; `Animator`, `AnimatorPose`, `AnimatorFinished` and `engine.animation.play`/`crossfade`/`stop`/`resume` (`docs/animation/design.md`) | |
+| `animation` | Skeletons and clips of glTF and FBX models, both sides, no renderer: `AnimationAssets`, `engine.assets.animations`, `aylo.animation.clips`, `engine.animation.clips`; `Animator`, `AnimatorPose`, `AnimatorFinished` and `engine.animation.play`/`crossfade`/`stop`/`resume`; `.animgraph` state machines: `AnimGraphAssets`, `engine.assets.animgraph`, `engine.animation.set`/`trigger`/`get`, hot reloaded (`docs/animation/design.md`, `docs/animation/format.md`) | |
 | `audio` | `AudioSource`, `PlaySound`, `AudioVolumes` | `transform` |
 | `physics` | Jolt, `Collider`, `Collider3D`, `RigidBody` | `transform` |
 | `physics-debug` | Draws the colliders | `graphics`, `input`, `transform` |

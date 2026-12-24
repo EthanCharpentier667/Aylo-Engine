@@ -11,8 +11,9 @@ engine.settings.plugins = { "aylo.Mesh", "aylo.Animation" }
 ```
 
 !!! note "What is there today"
-    You can play a clip on a model, crossfade to another, slow it down, stop it, and hear when it ends. The state
-    machines of `.animgraph` files, blend trees, layers, and the bones a script can follow come next, on this page.
+    You can play a clip on a model, crossfade to another, slow it down, stop it, hear when it ends, and let a state
+    machine of an `.animgraph` file pick the clips from values your scripts set. Blend trees, layers, and the bones a
+    script can follow come next, on this page.
 
 ## Play a clip
 
@@ -108,6 +109,134 @@ The plugin computes the pose on the server and on the clients, from the same val
 (`aylo.Animator = { skeleton = "characters/hero.glb", clip = "Idle" }`), which every side spawns. The server picking
 what plays for every client comes with the replication of the animator.
 
+## Drive it with a state machine
+
+Picking clips with `if`s in a system grows hard to follow once a character can walk, run, jump and attack. An
+**animation graph** moves that logic to a file: it lists the character's **states** (each plays one clip), the
+**transitions** between them, and the **parameters** they test. Your scripts only set the parameters (how fast the
+character goes, whether it is on the ground, that it just attacked) and the graph picks what plays.
+
+```text
+# assets/characters/hero.animgraph
+[animgraph fade=0.2]
+
+[parameter name="speed" type=float]
+[parameter name="grounded" type=bool default=true]
+[parameter name="attack" type=trigger]
+
+[state name="idle" clip="Idle"]
+[state name="walk" clip="Walk"]
+[state name="run" clip="Run" speed=1.2]
+[state name="attack" clip="Slash" loop=false]
+
+[transition from="idle" to="walk"]
+when = { parameter="speed", above=0.1 }
+
+[transition from="walk" to="idle"]
+when = { parameter="speed", below=0.1 }
+
+[transition from="walk" to="run"]
+when = { parameter="speed", above=4 }
+when = { parameter="grounded", equals=true }
+
+[transition from="run" to="walk"]
+when = { parameter="speed", below=4 }
+
+[transition from="*" to="attack" fade=0.05]
+when = { parameter="attack" }
+
+[transition from="attack" to="idle" exit=1]
+```
+
+Give the animator the graph instead of a clip, and feed the parameters from a system that writes it:
+
+```luau
+-- scripts/main.luau (both sides)
+local heroMesh = engine.assets.mesh("characters/hero.glb")
+local hero = engine.assets.animations("characters/hero.glb")
+local heroGraph = engine.assets.animgraph("characters/hero.animgraph")
+
+engine.ecs.system("game.SpawnHero", {
+	phase = "Startup",
+	side = "client",
+	run = function(ctx)
+		ctx.commands:spawn({
+			["aylo.Transform3D"] = {},
+			["aylo.MeshRenderer"] = { mesh = heroMesh },
+			["aylo.Animator"] = { skeleton = hero, graph = heroGraph },
+			["game.Hero"] = {},
+		})
+	end,
+})
+
+engine.ecs.system("game.FeedHeroGraph", {
+	phase = "Update",
+	side = "client",
+	query = { read = { "game.Hero" }, write = { "aylo.Animator" } },
+	run = function(ctx)
+		for _, hero, animator in ctx.query do
+			engine.animation.set(animator, "speed", hero.speed)
+			engine.animation.set(animator, "grounded", hero.onGround)
+			if hero.justAttacked then
+				engine.animation.trigger(animator, "attack")
+			end
+		end
+	end,
+})
+```
+
+The animator starts in the first state of the file. Every frame, the plugin passes the first transition, in the file's
+order, that leaves the current state and whose conditions all hold, and crossfades into its state's clip. In a capsule,
+name the file: `aylo.Animator = { skeleton = "characters/hero.glb", graph = "characters/hero.animgraph" }`.
+
+### Parameters
+
+| Type | Holds | Set it with |
+|---|---|---|
+| `float` | any number | `engine.animation.set(animator, "speed", 2.5)` |
+| `int` | a whole number | `engine.animation.set(animator, "weapon", 2)` |
+| `bool` | `true` or `false` | `engine.animation.set(animator, "grounded", true)` |
+| `trigger` | set or not | `engine.animation.trigger(animator, "attack")` |
+
+A parameter no script set has its `default` (`0` or `false` when the file gives none). A **trigger** stays set until a
+transition that tests it passes, then turns off by itself: one `trigger` call, one attack, even if a system calls it
+several frames in a row before the transition can pass.
+
+The values live in the animator (`parameterNames` and `parameterValues`), so a parameter set on one entity changes
+only that entity. `engine.animation.get(animator, name)` gives back what a script set, or `nil`.
+
+### Transitions
+
+A transition passes when:
+
+- the animator is in its `from` state, or `from = "*"` and it is in any state but `to`;
+- its `exit`, when it has one, is reached: the part of the clip already played, from `0` to `1` (`exit=1`: the clip's
+  end, for a clip with `loop=false`; on a looping clip, the end of the current loop);
+- each of its `when` lines holds.
+
+| `when` on a | Writes | Holds when |
+|---|---|---|
+| `trigger` | `when = { parameter="attack" }` | the trigger is set |
+| `bool` | `when = { parameter="grounded", equals=true }` (or `differs`) | the value is, or is not, the one given |
+| `float`, `int` | `when = { parameter="speed", above=4 }`, or `below`, `equals`, `differs` | the comparison is true |
+
+One transition passes a frame at most, and the order of the file decides between two that could pass: put a
+`from="*"` transition first so that it wins over the others.
+
+### Back to the direct functions
+
+`engine.animation.play`, `crossfade` and `stop` still work on an animator that has a graph: the graph waits while your
+script drives it (a cutscene, an emote). `engine.animation.resume(animator)` hands it back: the graph crossfades from
+the clip playing to its current state's clip, over the graph's `fade`, and goes on from there.
+
+### Edit while the game runs
+
+With hot reload on (a debug run), saving an `.animgraph` file reads it again. An animator in a state the new file
+still has stays in it and keeps its clip's time; one whose state is gone enters the first state. A file with a mistake
+is reported, and the animators keep the last graph that worked.
+
+The whole format (every section, key and default) is in the [Reference](#the-animgraph-file).
+
 ## List the clips of a model
 
 ```luau
@@ -169,8 +298,13 @@ bones) fits in both.
 | `playing` | boolean | `true` | `false`: the time stands still and the pose stays |
 | `fromAnimations`, `fromClip`, `fromTime` | asset, asset, number | none | The clip being faded out, during a crossfade |
 | `fade`, `fadeDuration` | number | `0` | Seconds since the crossfade started, and how long it lasts; `0`: no crossfade |
+| `graph` | asset | none | An `.animgraph` file that picks the clip; none: your scripts do |
+| `state` | asset | none | The graph's current state, as `engine.assetId("walk")` |
+| `direct` | boolean | `false` | `true`: `play`, `crossfade` or `stop` drive the animator and the graph waits until `resume` |
+| `parameterNames`, `parameterValues` | list of assets, list of numbers | empty | The graph's parameters a script set, as `engine.assetId(name)` and its value |
 
-Both sides. You rarely write the `from` and `fade` fields: `engine.animation.crossfade` does.
+Both sides. You rarely write the `from`, `fade`, `state`, `direct` and `parameter` fields: `engine.animation.crossfade`,
+`set`, `trigger` and the graph do.
 
 ### Functions
 
@@ -178,8 +312,11 @@ Both sides. You rarely write the `from` and `fade` fields: `engine.animation.cro
 |---|---|
 | `engine.animation.play(animator, clip, options?)` | Plays `clip` (its name) from its start. `options`: `animations` (the clip's file), `loop`, `speed`, `fade` (seconds of crossfade, `0` by default). A clip already playing goes on |
 | `engine.animation.crossfade(animator, clip, duration, options?)` | As `play`, blending from what played over `duration` seconds. `options`: `animations`, `loop`, `speed`. A crossfade under way is cut short: the new one starts from the clip that was playing |
-| `engine.animation.stop(animator)` | Freezes the animator in its pose (`playing = false`) |
-| `engine.animation.resume(animator)` | Plays on from where it stopped (`playing = true`) |
+| `engine.animation.stop(animator)` | Freezes the animator in its pose (`playing = false`); its graph waits |
+| `engine.animation.resume(animator)` | Plays on from where it stopped (`playing = true`), and hands the animator back to its graph if it has one |
+| `engine.animation.set(animator, name, value)` | Sets the graph parameter `name` to `value`, a number or a boolean (stored as `1` or `0`) |
+| `engine.animation.trigger(animator, name)` | Sets the trigger `name`, until a transition testing it passes |
+| `engine.animation.get(animator, name)` | The value a script gave the parameter `name` (a number), or `nil` |
 
 `animator` is an `aylo.Animator` from a query that writes it, or the table you give to `spawn`. These functions only
 write its fields: they need no `calls`.
@@ -200,11 +337,55 @@ its own event, `aylo.AnimationFinished`.
 |---|---|---|
 | `engine.assets.animations(path)` | animations id | a `.gltf`, `.glb` or `.fbx` file under `assets/`; the same id as `engine.assetId(path)`. Both sides |
 | `engine.animation.clips(ctx, animations)` | `{ string }` | the names of the clips of the file, in its order; an empty list for a file with none. `ctx` is a system's, or a Behaviour's `self` |
+| `engine.assets.animgraph(path)` | graph id | a `.animgraph` file under `assets/`; the same id as `engine.assetId(path)`. Both sides |
 
 | Call | Arguments | Result |
 |---|---|---|
 | `aylo.animation.load` | `path` | `animations`, the file's id; prefer the `engine.assets.animations` form |
+| `aylo.animation.loadGraph` | `path` | `graph`, the file's id; prefer the `engine.assets.animgraph` form |
 | `aylo.animation.clips` | `animations` | `names`, the clip names, and `error`, why the file could not be read (`""` when it was) |
+
+### The .animgraph file
+
+The file is text, in the style of [capsule files](capsule-format.md): sections in brackets with `key=value` pairs,
+strings in double quotes, `#` for comments. The sections may come in any order, except `[animgraph]`, which comes
+first when you write it. The first `[state]` is where an animator starts.
+
+`[animgraph]`, optional:
+
+| Key | Value | Default | Meaning |
+|---|---|---|---|
+| `format` | number | `1` | The version of the format; this engine reads `1` |
+| `fade` | seconds | `0.2` | The crossfade of a transition that gives none, and of `resume` |
+
+`[parameter]`:
+
+| Key | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | string | required | Its name, once in the file |
+| `type` | `float`, `int`, `bool` or `trigger` | required | What it holds |
+| `default` | number, or `true`/`false` | `0`, `false` | Its value until a script sets it; a trigger has none |
+
+`[state]`:
+
+| Key | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | string | required | Its name, once in the file |
+| `clip` | string | none | The clip it plays; none: the rest pose |
+| `animations` | string | the `skeleton`'s file | The file of the clip, under `assets/` (as `"characters/jump.fbx"`) |
+| `speed` | number | `1` | The animator's `speed` in this state |
+| `loop` | `true`/`false` | `true` | Whether the clip loops |
+
+`[transition]`, followed by its `when = { ... }` lines (see [Transitions](#transitions)):
+
+| Key | Value | Default | Meaning |
+|---|---|---|---|
+| `from` | string | required | The state it leaves, or `"*"` for any state but `to` |
+| `to` | string | required | The state it enters |
+| `fade` | seconds | the graph's `fade` | The crossfade into `to` |
+| `exit` | `0` to `1` | none | The part of the clip played before it may pass |
+
+A transition needs a `when` or an `exit`.
 
 ## Errors
 
@@ -215,11 +396,13 @@ its own event, `aylo.AnimationFinished`.
 | `engine.animation.clips: expected the animations second: their id, from engine.assets.animations` | The second argument is not an asset id. |
 | `engine.animation.clips: Animations 'characters/hero.glb': ...` | The file could not be read: missing, not a model, or broken. The rest of the message says why. |
 | `engine.animation.clips: no such animations: ask for them with engine.assets.animations` | The id was never asked for with the form. |
-
 | `engine.animation.play: expected an aylo.Animator first, from a query that writes it` | The first argument is not a component or a table. |
 | `engine.animation.play: expected the clip's name second` | The clip is not a name (a string) or an asset id. |
 | `engine.animation.play: unexpected 'louder', expected 'animations', 'loop', 'speed', 'fade'` | An option the function does not know. |
 | `engine.animation.crossfade: expected the fade's duration third: seconds, 0 or more` | The duration is missing or negative. |
+| `engine.assets.animgraph: expected the file's path first` | The form got something that is not a non-empty string. |
+| `engine.animation.set: expected the parameter's name second` | The name is not a non-empty string. |
+| `engine.animation.set: expected the value third: a number or a boolean` | The value is missing, or a string. |
 
 The plugin writes these on the error output, once per animator and clip, and leaves the bones at rest:
 
@@ -231,9 +414,30 @@ The plugin writes these on the error output, once per animator and clip, and lea
 The plugin also writes `[Animation] Animations '<path>': ...` on the error output when it reads a file it cannot use,
 at the frame after you ask for it, even if no script lists its clips.
 
+A graph file with a mistake is written on the error output as `[Animation] Animation graph '<path>': <path>:<line>:<column>:
+<what>`, and the animators that use it play no graph. Some of the mistakes:
+
+| Message | Cause |
+|---|---|
+| `unknown section 'stat', expected animgraph, parameter, state or transition` | A misspelled section. |
+| `unknown 'colour' of a state, expected 'name', 'clip', 'animations', 'speed', 'loop'` | A key the section does not take. |
+| `'clip' must be a string, in quotes` | `clip=Idle` instead of `clip="Idle"`. |
+| `unknown state 'run'` | A transition names a state the file does not declare. |
+| `unknown parameter 'sped'` | A `when` names a parameter the file does not declare. |
+| `the bool 'grounded' is tested with equals or differs` | `above` or `below` on a bool. |
+| `the trigger 'attack' takes no comparison: it is set or not` | A trigger tested with `equals` or another comparison. |
+| `a condition on 'speed' takes one of 'above', 'below', 'equals', 'differs'` | A `when` on a number with no comparison, or two. |
+| `a transition needs a 'when' or an 'exit', or it would pass at once` | A transition with neither. |
+| `'exit' is a part of the clip, from 0 to 1` | An `exit` below 0 or above 1. |
+| `a trigger has no default: it starts unset` | A `default` on a trigger. |
+| `an animation graph needs a [state]` | A file with no state. |
+
+While hot reload is on, a mistake in a saved file is reported the same way, and the last graph that worked is kept.
+
 ## See also
 
 - [2D and 3D](3d.md), for the models themselves.
 - [Capsules](capsules.md), to spawn an animated model on every side.
+- [Hot reload](hot-reload.md), to edit graphs while the game runs.
 - [Systems](systems.md), for `write` queries and reading events.
 - [Setup forms](setup-forms.md) and [Engine calls](engine-calls.md).

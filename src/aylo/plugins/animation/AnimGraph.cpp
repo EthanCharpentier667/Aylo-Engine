@@ -1,0 +1,575 @@
+/*
+** EPITECH PROJECT, 2026
+** aylo
+** File description:
+** AnimGraph
+*/
+
+#include "plugins/animation/AnimGraph.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <charconv>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <format>
+#include <initializer_list>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+#include "core/asset/AssetId.hpp"
+#include "plugins/animation/Animator.hpp"
+#include "plugins/animation/exceptions/AnimGraphException.hpp"
+
+namespace aylo::plugins::animation {
+namespace {
+using core::asset::AssetId;
+
+/// @brief What a token is.
+enum class TokenKind : std::uint8_t { kEnd, kPunctuation, kName, kString, kNumber };
+
+/// @brief A token of the file, where it starts.
+struct Token {
+    TokenKind kind{TokenKind::kEnd};
+    std::string text;      ///< The punctuation, the name, the number's characters or the string's value.
+    std::size_t line = 1;  ///< From 1.
+    std::size_t column = 1;
+};
+
+/// @return The character the escape `\` @p escaped stands for: a new line, a tab, or itself.
+char unescaped(char escaped) {
+    switch (escaped) {
+        case 'n':
+            return '\n';
+        case 't':
+            return '\t';
+        default:
+            return escaped;
+    }
+}
+
+/// @brief Throws an AnimGraphException about @p token of the file @p path.
+[[noreturn]] void fail(std::string_view path, const Token& token, std::string_view what) {
+    throw exceptions::AnimGraphException{std::format("{}:{}:{}: {}", path, token.line, token.column, what)};
+}
+
+/// @brief Cuts a file into tokens, as the capsule files are (docs/CapsuleFormat.md, lexical rules).
+class Lexer {
+  public:
+    Lexer(std::string_view text, std::string_view path) : _text{text}, _path{path} {}
+
+    /// @return Every token, the last of kind kEnd.
+    std::vector<Token> tokens() {
+        std::vector<Token> tokens{next()};
+        while (tokens.back().kind != TokenKind::kEnd) {
+            tokens.push_back(next());
+        }
+        return tokens;
+    }
+
+  private:
+    [[nodiscard]] bool atEnd() const { return _at >= _text.size(); }
+    [[nodiscard]] char peek() const { return _text.at(_at); }
+
+    char advance() {
+        const char read = _text.at(_at++);
+        if (read == '\n') {
+            ++_line;
+            _column = 1;
+        } else {
+            ++_column;
+        }
+        return read;
+    }
+
+    void skipBlanks() {
+        while (!atEnd()) {
+            if (peek() == '#') {
+                while (!atEnd() && peek() != '\n') {
+                    advance();
+                }
+            } else if (std::isspace(static_cast<unsigned char>(peek())) != 0) {
+                advance();
+            } else {
+                return;
+            }
+        }
+    }
+
+    Token next() {
+        skipBlanks();
+        Token token{.kind = TokenKind::kEnd, .text = {}, .line = _line, .column = _column};
+        if (atEnd()) {
+            return token;
+        }
+        const char first = peek();
+        if (std::string_view{"[]{}=,"}.contains(first)) {
+            token.kind = TokenKind::kPunctuation;
+            token.text = std::string(1, advance());
+        } else if (first == '"') {
+            token.kind = TokenKind::kString;
+            token.text = string(token);
+        } else if (std::isalpha(static_cast<unsigned char>(first)) != 0 || first == '_') {
+            token.kind = TokenKind::kName;
+            token.text = word(token, [](char letter) {
+                return std::isalnum(static_cast<unsigned char>(letter)) != 0 || letter == '_' || letter == '.';
+            });
+        } else if (std::isdigit(static_cast<unsigned char>(first)) != 0 || first == '-' || first == '+') {
+            token.kind = TokenKind::kNumber;
+            token.text = word(token, [](char letter) {
+                return std::isalnum(static_cast<unsigned char>(letter)) != 0 || letter == '.' || letter == '-' ||
+                       letter == '+';
+            });
+        } else {
+            fail(_path, token, std::format("unexpected character '{}'", first));
+        }
+        return token;
+    }
+
+    template <typename Keep>
+    std::string word(const Token& /*start*/, Keep keep) {
+        std::string text;
+        while (!atEnd() && keep(peek())) {
+            text += advance();
+        }
+        return text;
+    }
+
+    std::string string(const Token& start) {
+        advance();  // the opening quote
+        std::string text;
+        while (true) {
+            if (atEnd() || peek() == '\n') {
+                fail(_path, start, "a string ends on its line, with \"");
+            }
+            const char read = advance();
+            if (read == '"') {
+                return text;
+            }
+            if (read == '\\' && !atEnd() && peek() != '\n') {
+                text += unescaped(advance());
+            } else {
+                text += read;
+            }
+        }
+    }
+
+    std::string_view _text;
+    std::string_view _path;
+    std::size_t _at = 0;
+    std::size_t _line = 1;
+    std::size_t _column = 1;
+};
+
+/// @brief `name = value`, an attribute of a section or a field of an entry.
+struct Attribute {
+    Token name;
+    Token value;
+};
+
+/// @brief `name = { fields }`, under a section.
+struct Entry {
+    Token name;
+    std::vector<Attribute> fields;
+};
+
+/// @brief `[name attributes]` and its entries.
+struct Section {
+    Token name;
+    std::vector<Attribute> attributes;
+    std::vector<Entry> entries;
+};
+
+/// @brief Reads the sections of a file from its tokens.
+class Parser {
+  public:
+    Parser(std::vector<Token> tokens, std::string_view path) : _tokens{std::move(tokens)}, _path{path} {}
+
+    std::vector<Section> sections() {
+        std::vector<Section> sections;
+        while (current().kind != TokenKind::kEnd) {
+            sections.push_back(section());
+        }
+        return sections;
+    }
+
+  private:
+    [[nodiscard]] const Token& current() const { return _tokens.at(_at); }
+    [[nodiscard]] bool isPunctuation(std::string_view text) const {
+        return current().kind == TokenKind::kPunctuation && current().text == text;
+    }
+
+    Token take() { return _tokens.at(_at++); }
+
+    void expect(std::string_view text, std::string_view what) {
+        if (!isPunctuation(text)) {
+            fail(_path, current(), std::format("expected {}", what));
+        }
+        ++_at;
+    }
+
+    Token name(std::string_view what) {
+        if (current().kind != TokenKind::kName) {
+            fail(_path, current(), std::format("expected {}", what));
+        }
+        return take();
+    }
+
+    Attribute attribute(std::string_view what) {
+        Attribute read{.name = name(what), .value = {}};
+        expect("=", std::format("'=' after '{}'", read.name.text));
+        const TokenKind kind = current().kind;
+        if (kind != TokenKind::kName && kind != TokenKind::kString && kind != TokenKind::kNumber) {
+            fail(_path, current(), std::format("expected the value of '{}'", read.name.text));
+        }
+        read.value = take();
+        return read;
+    }
+
+    Entry entry() {
+        Entry read{.name = name("a section '[' or an entry name"), .fields = {}};
+        expect("=", std::format("'=' after '{}'", read.name.text));
+        expect("{", std::format("'{{' to open the fields of '{}'", read.name.text));
+        while (!isPunctuation("}")) {
+            read.fields.push_back(attribute("a field name"));
+            if (!isPunctuation(",")) {
+                break;
+            }
+            ++_at;
+        }
+        expect("}", std::format("',' or '}}' in the fields of '{}'", read.name.text));
+        return read;
+    }
+
+    Section section() {
+        expect("[", "a section, as [state name=\"idle\"]");
+        Section read{.name = name("the section's kind"), .attributes = {}, .entries = {}};
+        while (!isPunctuation("]")) {
+            read.attributes.push_back(attribute("an attribute or ']'"));
+        }
+        ++_at;
+        while (current().kind != TokenKind::kEnd && !isPunctuation("[")) {
+            read.entries.push_back(entry());
+        }
+        return read;
+    }
+
+    std::vector<Token> _tokens;
+    std::string_view _path;
+    std::size_t _at = 0;
+};
+
+/// @return @p names as `'a', 'b'`.
+std::string quoted(std::initializer_list<std::string_view> names) {
+    std::string text;
+    for (const std::string_view name : names) {
+        text += std::format("{}'{}'", text.empty() ? "" : ", ", name);
+    }
+    return text;
+}
+
+/// @brief The attributes of a section or the fields of an entry, read by name once each.
+class Fields {
+  public:
+    Fields(const std::vector<Attribute>& attributes, std::string_view path, std::string_view owner,
+           std::initializer_list<std::string_view> known)
+        : _attributes{&attributes}, _path{path} {
+        for (std::size_t index = 0; index < attributes.size(); ++index) {
+            const Token& name = attributes.at(index).name;
+            if (std::ranges::find(known, name.text) == known.end()) {
+                fail(path, name, std::format("unknown '{}' of {}, expected {}", name.text, owner, quoted(known)));
+            }
+            for (std::size_t before = 0; before < index; ++before) {
+                if (attributes.at(before).name.text == name.text) {
+                    fail(path, name, std::format("'{}' is given twice", name.text));
+                }
+            }
+        }
+    }
+
+    /// @return The value named @p name, or null.
+    [[nodiscard]] const Token* find(std::string_view name) const {
+        const auto found = std::ranges::find(
+            *_attributes, name, [](const Attribute& read) -> const std::string& { return read.name.text; });
+        return found != _attributes->end() ? &found->value : nullptr;
+    }
+
+    [[nodiscard]] std::optional<std::string> string(std::string_view name) const {
+        const Token* value = find(name);
+        if (value == nullptr) {
+            return std::nullopt;
+        }
+        if (value->kind != TokenKind::kString) {
+            fail(_path, *value, std::format("'{}' must be a string, in quotes", name));
+        }
+        return value->text;
+    }
+
+    [[nodiscard]] std::optional<float> number(std::string_view name) const {
+        const Token* value = find(name);
+        return value != nullptr ? std::optional{numberOf(*value, name)} : std::nullopt;
+    }
+
+    [[nodiscard]] std::optional<bool> boolean(std::string_view name) const {
+        const Token* value = find(name);
+        if (value == nullptr) {
+            return std::nullopt;
+        }
+        if (value->kind != TokenKind::kName || (value->text != "true" && value->text != "false")) {
+            fail(_path, *value, std::format("'{}' must be true or false", name));
+        }
+        return value->text == "true";
+    }
+
+    [[nodiscard]] float numberOf(const Token& value, std::string_view name) const {
+        float number = 0.0F;
+        const std::span<const char> all{value.text};
+        const std::span<const char> digits = value.text.starts_with('+') ? all.subspan(1) : all;
+        const char* end = std::to_address(digits.end());
+        const auto [stop, error] = std::from_chars(digits.data(), end, number);
+        if (value.kind != TokenKind::kNumber || error != std::errc{} || stop != end || !std::isfinite(number)) {
+            fail(_path, value, std::format("'{}' must be a number", name));
+        }
+        return number;
+    }
+
+    /// @return The value named @p name; fails at @p where when it is missing.
+    [[nodiscard]] std::string requiredString(std::string_view name, const Token& where, std::string_view owner) const {
+        std::optional<std::string> value = string(name);
+        if (!value || value->empty()) {
+            fail(_path, where, std::format("{} needs a {}", owner, name));
+        }
+        return std::move(*value);
+    }
+
+  private:
+    const std::vector<Attribute>* _attributes;  ///< Outlives this.
+    std::string_view _path;
+};
+
+/// @return The type named by @p token.
+ParameterType typeOf(const Token& token, std::string_view path) {
+    static constexpr std::pair<std::string_view, ParameterType> kTypes[] = {// NOLINT(*-avoid-c-arrays)
+                                                                            {"float", ParameterType::kFloat},
+                                                                            {"int", ParameterType::kInt},
+                                                                            {"bool", ParameterType::kBool},
+                                                                            {"trigger", ParameterType::kTrigger}};
+    for (const auto& [name, type] : kTypes) {
+        if (token.kind == TokenKind::kName && token.text == name) {
+            return type;
+        }
+    }
+    fail(path, token, "'type' must be float, int, bool or trigger");
+}
+
+/// @brief Reads a `[parameter]` section into @p graph.
+void readParameter(const Section& section, AnimGraph& graph) {
+    const Fields fields{section.attributes, graph.path, "a parameter", {"name", "type", "default"}};
+    GraphParameter parameter{.name = fields.requiredString("name", section.name, "a parameter"), .id = {}};
+    if (graph.findParameter(parameter.name)) {
+        fail(graph.path, section.name, std::format("a parameter '{}' is already declared", parameter.name));
+    }
+    parameter.id = AssetId::fromPath(std::filesystem::path{parameter.name});
+    const Token* type = fields.find("type");
+    if (type == nullptr) {
+        fail(graph.path, section.name, std::format("the parameter '{}' needs a type", parameter.name));
+    }
+    parameter.type = typeOf(*type, graph.path);
+    if (const Token* given = fields.find("default")) {
+        if (parameter.type == ParameterType::kTrigger) {
+            fail(graph.path, *given, "a trigger has no default: it starts unset");
+        }
+        if (parameter.type == ParameterType::kBool) {
+            parameter.defaultValue = fields.boolean("default").value_or(false) ? 1.0F : 0.0F;
+        } else {
+            parameter.defaultValue = fields.numberOf(*given, "default");
+            if (parameter.type == ParameterType::kInt && std::trunc(parameter.defaultValue) != parameter.defaultValue) {
+                fail(graph.path, *given, "the default of an int must be a whole number");
+            }
+        }
+    }
+    graph.parameters.push_back(std::move(parameter));
+}
+
+/// @brief Reads a `[state]` section into @p graph.
+void readState(const Section& section, AnimGraph& graph) {
+    const Fields fields{section.attributes, graph.path, "a state", {"name", "clip", "animations", "speed", "loop"}};
+    GraphState state{.name = fields.requiredString("name", section.name, "a state")};
+    if (graph.findState(state.name)) {
+        fail(graph.path, section.name, std::format("a state '{}' is already declared", state.name));
+    }
+    state.id = AssetId::fromPath(std::filesystem::path{state.name});
+    state.clip = fields.string("clip").value_or("");
+    state.clipId = state.clip.empty() ? AssetId{} : clipId(state.clip);
+    state.animationsPath = fields.string("animations").value_or("");
+    if (!state.animationsPath.empty()) {
+        state.animationsPath = std::filesystem::path{state.animationsPath}.lexically_normal().generic_string();
+        state.animations = AssetId::fromPath(std::filesystem::path{state.animationsPath});
+    }
+    state.speed = fields.number("speed").value_or(1.0F);
+    state.loop = fields.boolean("loop").value_or(true);
+    graph.states.push_back(std::move(state));
+}
+
+/// @return The index of the state named by the attribute @p name of @p fields.
+std::size_t stateNamed(const Fields& fields, std::string_view name, const Section& section, const AnimGraph& graph) {
+    const std::string state = fields.requiredString(name, section.name, "a transition");
+    const std::optional<std::size_t> found = graph.findState(state);
+    if (!found) {
+        fail(graph.path, *fields.find(name), std::format("unknown state '{}'", state));
+    }
+    return *found;
+}
+
+/// @return The condition of a `when` entry.
+GraphCondition conditionOf(const Entry& entry, const AnimGraph& graph) {
+    const Fields fields{entry.fields, graph.path, "a condition", {"parameter", "above", "below", "equals", "differs"}};
+    const std::string name = fields.requiredString("parameter", entry.name, "a condition");
+    const std::optional<std::size_t> parameter = graph.findParameter(name);
+    if (!parameter) {
+        fail(graph.path, *fields.find("parameter"), std::format("unknown parameter '{}'", name));
+    }
+    const ParameterType type = graph.parameters.at(*parameter).type;
+    GraphCondition condition{.parameter = *parameter, .comparison = Comparison::kSet, .value = 0.0F};
+    static constexpr std::pair<std::string_view, Comparison> kComparisons[] = {// NOLINT(*-avoid-c-arrays)
+                                                                               {"above", Comparison::kAbove},
+                                                                               {"below", Comparison::kBelow},
+                                                                               {"equals", Comparison::kEquals},
+                                                                               {"differs", Comparison::kDiffers}};
+    int given = 0;
+    for (const auto& [key, comparison] : kComparisons) {
+        const Token* value = fields.find(key);
+        if (value == nullptr) {
+            continue;
+        }
+        ++given;
+        condition.comparison = comparison;
+        if (type == ParameterType::kBool) {
+            if (comparison == Comparison::kAbove || comparison == Comparison::kBelow) {
+                fail(graph.path, *value, std::format("the bool '{}' is tested with equals or differs", name));
+            }
+            condition.value = fields.boolean(key).value_or(false) ? 1.0F : 0.0F;
+        } else {
+            condition.value = fields.numberOf(*value, key);
+        }
+    }
+    if (type == ParameterType::kTrigger && given != 0) {
+        fail(graph.path, entry.name, std::format("the trigger '{}' takes no comparison: it is set or not", name));
+    }
+    if (type != ParameterType::kTrigger && given != 1) {
+        fail(graph.path, entry.name,
+             std::format("a condition on '{}' takes one of 'above', 'below', 'equals', 'differs'", name));
+    }
+    return condition;
+}
+
+/// @brief Reads a `[transition]` section into @p graph, whose states and parameters are all read.
+void readTransition(const Section& section, AnimGraph& graph) {
+    const Fields fields{section.attributes, graph.path, "a transition", {"from", "to", "fade", "exit"}};
+    GraphTransition transition{.line = section.name.line};
+    if (fields.string("from") != std::optional<std::string>{"*"}) {
+        transition.from = stateNamed(fields, "from", section, graph);
+    }
+    transition.to = stateNamed(fields, "to", section, graph);
+    transition.fade = fields.number("fade").value_or(graph.fade);
+    transition.exit = fields.number("exit");
+    if (transition.fade < 0.0F) {
+        fail(graph.path, *fields.find("fade"), "'fade' is 0 or more");
+    }
+    if (transition.exit && (*transition.exit < 0.0F || *transition.exit > 1.0F)) {
+        fail(graph.path, *fields.find("exit"), "'exit' is a part of the clip, from 0 to 1");
+    }
+    for (const Entry& entry : section.entries) {
+        if (entry.name.text != "when") {
+            fail(graph.path, entry.name,
+                 std::format("unknown entry '{}' of a transition, expected 'when'", entry.name.text));
+        }
+        transition.conditions.push_back(conditionOf(entry, graph));
+    }
+    if (transition.conditions.empty() && !transition.exit) {
+        fail(graph.path, section.name, "a transition needs a 'when' or an 'exit', or it would pass at once");
+    }
+    graph.transitions.push_back(std::move(transition));
+}
+
+/// @brief Reads the `[animgraph]` section into @p graph.
+void readHeader(const Section& section, AnimGraph& graph) {
+    const Fields fields{section.attributes, graph.path, "the animgraph section", {"format", "fade"}};
+    if (const std::optional<float> format = fields.number("format"); format && *format != 1.0F) {
+        fail(graph.path, *fields.find("format"), "this engine reads format 1");
+    }
+    graph.fade = fields.number("fade").value_or(graph.fade);
+    if (graph.fade < 0.0F) {
+        fail(graph.path, *fields.find("fade"), "'fade' is 0 or more");
+    }
+}
+
+/// @brief Fails unless @p section, which takes no entries, has none.
+void expectNoEntries(const Section& section, std::string_view path) {
+    if (!section.entries.empty()) {
+        fail(path, section.entries.front().name,
+             std::format("a {} section takes no entries: only a transition has 'when'", section.name.text));
+    }
+}
+}  // namespace
+
+std::optional<std::size_t> AnimGraph::findState(core::asset::AssetId id) const {
+    const auto found = std::ranges::find(states, id, &GraphState::id);
+    return found != states.end() ? std::optional{static_cast<std::size_t>(found - states.begin())} : std::nullopt;
+}
+
+std::optional<std::size_t> AnimGraph::findState(std::string_view name) const {
+    const auto found = std::ranges::find(states, name, &GraphState::name);
+    return found != states.end() ? std::optional{static_cast<std::size_t>(found - states.begin())} : std::nullopt;
+}
+
+std::optional<std::size_t> AnimGraph::findParameter(std::string_view name) const {
+    const auto found = std::ranges::find(parameters, name, &GraphParameter::name);
+    return found != parameters.end() ? std::optional{static_cast<std::size_t>(found - parameters.begin())}
+                                     : std::nullopt;
+}
+
+AnimGraph readAnimGraph(std::string_view text, std::string_view path) {
+    AnimGraph graph{.path = std::string{path}};
+    const std::vector<Section> sections = Parser{Lexer{text, path}.tokens(), path}.sections();
+    // Two passes: a transition may come before the states and parameters it names.
+    for (std::size_t index = 0; index < sections.size(); ++index) {
+        const Section& section = sections.at(index);
+        const std::string& kind = section.name.text;
+        if (kind == "animgraph") {
+            if (index != 0) {
+                fail(path, section.name, "the [animgraph] section comes first");
+            }
+            expectNoEntries(section, path);
+            readHeader(section, graph);
+        } else if (kind == "parameter") {
+            expectNoEntries(section, path);
+            readParameter(section, graph);
+        } else if (kind == "state") {
+            expectNoEntries(section, path);
+            readState(section, graph);
+        } else if (kind != "transition") {
+            fail(path, section.name,
+                 std::format("unknown section '{}', expected animgraph, parameter, state or transition", kind));
+        }
+    }
+    if (graph.states.empty()) {
+        throw exceptions::AnimGraphException{std::format("{}: an animation graph needs a [state]", path)};
+    }
+    for (const Section& section : sections) {
+        if (section.name.text == "transition") {
+            readTransition(section, graph);
+        }
+    }
+    return graph;
+}
+
+}  // namespace aylo::plugins::animation

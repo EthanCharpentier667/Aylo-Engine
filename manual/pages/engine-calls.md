@@ -179,6 +179,7 @@ On both sides, with `aylo.Animation`. See [Animation](animation.md).
 |---|---|---|
 | `aylo.animation.load` | `path` (a `.gltf`, `.glb` or `.fbx`) | `animations`, the file's id; prefer the `engine.assets.animations` form |
 | `aylo.animation.clips` | `animations` | `names`, the names of its clips in the file's order, and `error`, why the file could not be read (`""` when it was); prefer `engine.animation.clips` |
+| `aylo.animation.loadGraph` | `path` (a `.animgraph`) | `graph`, the file's id; prefer the `engine.assets.animgraph` form |
 
 ### Shaders and particles
 

@@ -17,6 +17,7 @@ on the error output: what reloaded, which files, how long it took, and what chan
 | `assets/shaders/*` | A shader you loaded is compiled again; a typo keeps the last version on screen |
 | `assets/**/*.capsule`, `.scene`, `.actor` | With `aylo.Capsule`, the file is read again with the files that use it, and what was spawned from them is respawned **in place**; a mistake keeps the last version (see [Reading and writing capsule files](capsule-files.md#when-you-save-a-file)) |
 | `assets/**/*.particles` | With `aylo.Particle`, an [effect file](particles.md#effect-files) your game loaded is read again, and the emitters playing it start again with it; a mistake keeps the last version |
+| `assets/**/*.animgraph` | With `aylo.Animation`, an [animation graph](animation.md#drive-it-with-a-state-machine) your game loaded is read again; each animator stays in its state if the new graph still has it, else it enters the first one; a mistake keeps the last version |
 
 ## Scripts
 

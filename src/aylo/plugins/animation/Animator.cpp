@@ -9,8 +9,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <exception>
 #include <filesystem>
 #include <format>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -19,12 +22,17 @@
 #include "aylo/model/Clip.hpp"
 #include "aylo/model/Skeleton.hpp"
 #include "core/asset/AssetId.hpp"
+#include "plugins/animation/AnimGraph.hpp"
 #include "plugins/animation/AnimationAssets.hpp"
 #include "plugins/animation/Pose.hpp"
+#include "plugins/animation/StateMachine.hpp"
 
 namespace aylo::plugins::animation {
 namespace {
 using core::asset::AssetId;
+
+/// @brief How many clips an animator binds in one frame, at most.
+constexpr std::size_t kMostBoundClips = 4;
 
 /// @return The clip @p clip of the file @p file bound to @p pose's skeleton, kept in @p pose; null while the file is
 /// not loaded, or if it has no such clip (then a warning, once).
@@ -113,13 +121,26 @@ bool advance(Animator& animator, const BoundClip* clip, float delta) {
     return true;
 }
 
+/// @brief Asks @p assets for the file of the clip of @p state, so it is read: a graph names it by path.
+void askForFile(AnimationAssets& assets, const GraphState& state, AnimateResult& result) {
+    if (state.animationsPath.empty()) {
+        return;
+    }
+    try {
+        static_cast<void>(assets.load(state.animationsPath));
+    } catch (const std::exception& error) {
+        result.warnings.emplace_back(error.what());
+    }
+}
+
 /// @return The file a clip comes from: @p file, or the skeleton's when it is none.
 AssetId fileOf(AssetId file, AssetId skeleton) { return file != AssetId{} ? file : skeleton; }
 }  // namespace
 
 AssetId clipId(std::string_view name) { return AssetId::fromPath(std::filesystem::path{name}); }
 
-AnimateResult animate(Animator& animator, AnimatorPose& pose, AnimationAssets& assets, float delta) {
+AnimateResult animate(Animator& animator, AnimatorPose& pose, AnimationAssets& assets, float delta,
+                      const AnimGraph* graph) {
     AnimateResult result;
     const AnimationAssets::Entry* skeleton = assets.read(animator.skeleton);
     if (skeleton == nullptr || skeleton->state != AnimationState::kLoaded) {
@@ -129,8 +150,18 @@ AnimateResult animate(Animator& animator, AnimatorPose& pose, AnimationAssets& a
         pose = AnimatorPose{.skeleton = skeleton->animations};
     }
     const model::Skeleton& bones = pose.skeleton->skeleton;
+    // At most the clip of the last frame, the new one and the one faded out are bound at once: no reallocation moves
+    // the clips the pointers below see.
+    pose.clips.reserve(kMostBoundClips);
     const BoundClip* current =
         boundClip(pose, assets, fileOf(animator.animations, animator.skeleton), animator.clip, result);
+    if (graph != nullptr && !animator.direct) {
+        const std::optional<float> duration = current != nullptr ? std::optional{current->getDuration()} : std::nullopt;
+        if (const std::optional<std::size_t> entered = stepGraph(animator, *graph, duration)) {
+            askForFile(assets, graph->states.at(*entered), result);
+            current = boundClip(pose, assets, fileOf(animator.animations, animator.skeleton), animator.clip, result);
+        }
+    }
     result.finished = advance(animator, current, delta);
     sample(bones, current, animator.time, animator.loop, pose.local);
 
