@@ -8,6 +8,7 @@
 #pragma once
 
 #include <glm/ext/matrix_float4x4.hpp>
+#include <glm/ext/vector_float3.hpp>
 #include <memory>
 #include <span>
 #include <string>
@@ -84,11 +85,24 @@ struct Animator {
     /// True: on a server, the AnimationPlugin gives the entity an AnimatorSync, so the clients' animators follow this
     /// one (and the entity is replicated). False: each side animates it on its own.
     bool replicate = true;
+    /// True: the AnimationPlugin moves the entity's Transform3D by its root motion (aylo.RootMotion). False: a script
+    /// moves it, with moveAndSlide or a body, so it stops at walls.
+    bool applyRootMotion = true;
 };
 AYLO_ECS_COMPONENT(Animator, "aylo.Animator", skeleton, animations, clip, time, speed, loop, playing, fromAnimations,
                    fromClip, fromTime, fade, fadeDuration, graph, state, direct, parameterNames, parameterValues,
                    fromState, exposedBones, layerStates, layerTimes, layerFromStates, layerFromTimes, layerFades,
-                   layerFadeDurations, layerNames, layerWeights, replicate);
+                   layerFadeDurations, layerNames, layerWeights, replicate, applyRootMotion);
+
+/// @brief How far the root bone moved the entity in the last frame ("aylo.RootMotion", both sides, not replicated):
+/// written by the AnimationPlugin while its animator is in a state with `rootMotion`, zero otherwise.
+/// @details In the entity's own axes (the model's space), along the ground: the root's vertical motion and tilt stay in
+/// the pose. The pose keeps the root where the state started, so the model does not run away from its entity.
+struct RootMotion {
+    glm::vec3 translation{0.0F};  ///< Its move in the frame, in the entity's axes; y is always 0.
+    float yaw = 0.0F;             ///< Its turn in the frame around the entity's up axis (y), in radians.
+};
+AYLO_ECS_COMPONENT(RootMotion, "aylo.RootMotion", translation, yaw);
 
 /// @brief A clip bound to the skeleton of an animator, kept between frames.
 struct BoundAnimatorClip {
@@ -118,14 +132,18 @@ struct AnimatorPose {
     /// the ones already bound, and the pose still copies and moves without throwing, as a component must. A copy of
     /// the pose shares them: a bound clip never changes.
     std::vector<std::shared_ptr<const BoundAnimatorClip>> clips;
-    Pose from;                   ///< Scratch: the pose of the clip faded out.
-    Pose motion;                 ///< Scratch: the pose of one clip of a blend.
-    Pose layer;                  ///< Scratch: the pose of a layer.
-    Pose layerFrom;              ///< Scratch: the pose of a layer's state faded out.
-    Pose reference;              ///< Scratch: the first key of an additive layer's clips.
-    std::vector<float> mask;     ///< Scratch: a layer's weight on each bone.
-    std::vector<float> lengths;  ///< How long each layer's time runs (a clip's seconds, 1 for a blend); 0: nothing.
-    float syncAge = 0.0F;        ///< On a server: seconds since the AnimatorSync's times were written.
+    Pose from;                       ///< Scratch: the pose of the clip faded out.
+    Pose motion;                     ///< Scratch: the pose of one clip of a blend.
+    Pose layer;                      ///< Scratch: the pose of a layer.
+    Pose layerFrom;                  ///< Scratch: the pose of a layer's state faded out.
+    Pose reference;                  ///< Scratch: the first key of an additive layer's clips.
+    std::vector<float> mask;         ///< Scratch: a layer's weight on each bone.
+    std::vector<float> lengths;      ///< How long each layer's time runs (a clip's seconds, 1 for a blend); 0: nothing.
+    float syncAge = 0.0F;            ///< On a server: seconds since the AnimatorSync's times were written.
+    bool rootKnown = false;          ///< Whether rootLast is the root's pose of the frame before, in rootState.
+    BoneTransform rootLast;          ///< The root bone's local pose the frame before, before it was pinned.
+    core::asset::AssetId rootState;  ///< The state rootLast was in.
+    std::vector<std::string> rootWarned;        ///< The root names reported missing, once each.
     std::vector<float> followedTimes;           ///< On a client: the times of the last AnimatorSync followed.
     std::vector<core::asset::AssetId> boneIds;  ///< boneId() of each bone's name, in the skeleton's order.
     std::vector<ExposedBone> exposed;           ///< The bones of `exposedBones` that have their entity.
@@ -168,6 +186,8 @@ struct MarkerHit {
 struct AnimateResult {
     bool finished = false;              ///< A clip that does not loop reached its end in this call.
     std::vector<MarkerHit> markers;     ///< The markers passed, in order: the base layer's, then each other layer's.
+    RootMotion rootMotion;              ///< How far the root moved the entity in this call.
+    bool movesRoot = false;             ///< Whether the animator is in a state with root motion.
     std::vector<std::string> warnings;  ///< Clips not found or bones missing, each said once per animator.
 };
 

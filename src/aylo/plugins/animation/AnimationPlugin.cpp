@@ -13,6 +13,9 @@
 #include <filesystem>
 #include <format>
 #include <glm/ext/quaternion_float.hpp>
+#include <glm/ext/quaternion_geometric.hpp>
+#include <glm/ext/quaternion_trigonometric.hpp>
+#include <glm/ext/vector_float3.hpp>
 #include <glm/ext/vector_float4.hpp>
 #include <iostream>
 #include <memory>
@@ -128,10 +131,11 @@ std::string_view phaseName(MarkerPhase phase) {
 /// @brief PostUpdate: advances each Animator and computes its pose, added to its entity the first time.
 void animateModels(ecs::ResMut<AnimationAssets> assets, ecs::ResMut<AnimGraphAssets> graphs, ecs::Res<ecs::Time> time,
                    ecs::Res<AnimationSides> sides, ecs::Commands& commands,
-                   ecs::Query<Animator, ecs::Optional<AnimatorPose>> animators, ecs::Query<const Bone> bones,
-                   ecs::EventWriter<AnimatorFinished> finished, ecs::EventWriter<AnimationMarker> markers) {
+                   ecs::Query<Animator, ecs::Optional<AnimatorPose>, ecs::Optional<RootMotion>> animators,
+                   ecs::Query<const Bone> bones, ecs::EventWriter<AnimatorFinished> finished,
+                   ecs::EventWriter<AnimationMarker> markers) {
     const std::unordered_map<ecs::Entity, std::vector<BoneOverride>> overrides = overridesOf(bones);
-    for (auto [entity, animator, pose] : animators) {
+    for (auto [entity, animator, pose, rootMotion] : animators) {
         AnimatorPose added;
         AnimatorPose& target = pose ? *pose : added;
         const auto turned = overrides.find(entity);
@@ -148,12 +152,32 @@ void animateModels(ecs::ResMut<AnimationAssets> assets, ecs::ResMut<AnimGraphAss
                     .entity = entity, .clip = hit.clip, .name = hit.name, .phase = phaseName(hit.phase)});
             }
         }
+        if (rootMotion) {
+            *rootMotion = result.rootMotion;
+        } else if (result.movesRoot) {
+            commands.add(entity, result.rootMotion);
+        }
         if (result.finished) {
             finished.send(AnimatorFinished{.entity = entity, .clip = animator.get().clip});
         }
         if (!pose && added.skeleton != nullptr) {
             commands.add(entity, std::move(added));
         }
+    }
+}
+
+/// @brief PostUpdate: moves the Transform3D of each entity whose animator applies its root motion, in the entity's
+/// own axes and scale.
+void applyRootMotion(ecs::Query<const Animator, const RootMotion, transform::Transform3D> moved) {
+    for (auto [entity, animator, motion, transform] : moved) {
+        if (!animator.applyRootMotion || (motion.translation == glm::vec3{0.0F} && motion.yaw == 0.0F)) {
+            continue;
+        }
+        const glm::vec4& rotation = transform->rotation;
+        const glm::quat turn{rotation.w, rotation.x, rotation.y, rotation.z};
+        transform->position += turn * (motion.translation * transform->scale);
+        const glm::quat turned = glm::normalize(turn * glm::angleAxis(motion.yaw, glm::vec3{0.0F, 1.0F, 0.0F}));
+        transform->rotation = glm::vec4{turned.x, turned.y, turned.z, turned.w};
     }
 }
 
@@ -275,6 +299,7 @@ void AnimationPlugin::build(ecs::App& app) {
     static_cast<void>(app.getWorld().getComponents().registerType<Animator>());
     static_cast<void>(app.getWorld().getComponents().registerType<AnimatorPose>());
     static_cast<void>(app.getWorld().getComponents().registerType<Bone>());
+    static_cast<void>(app.getWorld().getComponents().registerType<RootMotion>());
     static_cast<void>(app.getWorld().getComponents().registerType<AnimatorSync>(
         {.presence = ecs::Presence::kBoth, .replication = ecs::ReplicationMode::kEveryChange}));
     static_cast<void>(app.getWorld().getEvents().registerType<AnimatorFinished>());
@@ -286,6 +311,14 @@ void AnimationPlugin::build(ecs::App& app) {
     app.addSystem(ecs::Phase::kPreUpdate, std::string{kReadSystem}, &readAnimations);
     app.addSystem(ecs::Phase::kPreUpdate, std::string{kReadGraphsSystem}, &readGraphs);
     app.addSystem(ecs::Phase::kPostUpdate, std::string{kAnimateSystem}, &animateModels)
+        .before(std::string{transform::TransformPlugin::kPropagateSystem})
+        .setSide(ecs::Side::kBoth);
+    // Before the bones are placed and the transforms propagated, after they are recorded and blended, as the bones.
+    app.addSystem(ecs::Phase::kPostUpdate, std::string{kApplyRootMotionSystem}, &applyRootMotion)
+        .after(std::string{kAnimateSystem})
+        .after(std::string{transform::TransformPlugin::kInsertSystem})
+        .after(std::string{transform::TransformPlugin::kInterpolateSystem})
+        .before(std::string{kExposeBonesSystem})
         .before(std::string{transform::TransformPlugin::kPropagateSystem})
         .setSide(ecs::Side::kBoth);
     // A bone's entity has no TransformInterpolation: it is placed after the transforms are recorded and blended.
