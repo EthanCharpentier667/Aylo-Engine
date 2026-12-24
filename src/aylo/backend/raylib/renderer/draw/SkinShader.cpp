@@ -14,7 +14,6 @@
 #include <glm/ext/matrix_float4x4.hpp>
 #include <glm/ext/vector_float4.hpp>
 #include <iostream>
-#include <print>
 #include <span>
 #include <string>
 #include <vector>
@@ -94,12 +93,12 @@ bool SkinShader::isAvailable() {
         _tried = true;
         const int version = rlGetVersion();
         if (version != RL_OPENGL_33 && version != RL_OPENGL_43) {
-            std::println(std::cerr, "[Renderer] Skinned meshes need OpenGL 3.3: they are drawn in their bind pose");
+            std::cerr << "[Renderer] Skinned meshes need OpenGL 3.3: they are drawn in their bind pose\n";
             return false;
         }
         const ::Shader shader = LoadShaderFromMemory(vertexShader().c_str(), kFragmentShader);
         if (shader.id == rlGetShaderIdDefault()) {  // raylib falls back to its default shader when one fails
-            std::println(std::cerr, "[Renderer] The skinning shader did not compile: skinned meshes stay in bind pose");
+            std::cerr << "[Renderer] The skinning shader did not compile: skinned meshes stay in bind pose\n";
             return false;
         }
         _shader = shader;

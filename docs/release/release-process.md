@@ -37,6 +37,10 @@ composite action, `.github/actions/setup-clang`: the version is the default of i
 number is written, so what the CI checks is what ships. macOS (Apple Clang) and Windows (MSVC) use the compiler of the
 `macos-latest` and `windows-latest` images, in both workflows.
 
+`g++-13` brings libstdc++ 13, older than the one of `ubuntu-latest`: it has no `<print>`, `<generator>` or
+`std::ranges::to`, for instance. The CI therefore builds and tests on `ubuntu-22.04` too, so code that needs a newer
+library fails on the pull request and not on the tag.
+
 ## Cut a version
 
 1. On a branch, raise the version in `xmake.lua` (`set_version`). Until the script API settles the version is `0.x`;
