@@ -88,6 +88,21 @@ TEST(AnimatorSync, SaysWhatEachLayerPlaysAndWhatScriptsSet) {
     EXPECT_FALSE(aylo::plugins::animation::sameButTimes(sync, later));
 }
 
+TEST(AnimatorSync, AClientFollowsTheSpeedsTheServerSet) {
+    Pair pair;
+    const AnimatorSync before = syncOf(pair.server);
+    aylo::plugins::animation::setLayerSpeed(pair.server, id("upper"), 0.5F);
+    const AnimatorSync layer = syncOf(pair.server);
+    EXPECT_FALSE(aylo::plugins::animation::sameButTimes(before, layer));
+    pair.server.timeScale = 0.25F;
+    EXPECT_FALSE(aylo::plugins::animation::sameButTimes(layer, syncOf(pair.server)));
+
+    pair.follow(false);
+
+    EXPECT_FLOAT_EQ(pair.client.timeScale, 0.25F);
+    EXPECT_FLOAT_EQ(aylo::plugins::animation::layerSpeed(pair.client, pair.graph, 1), 0.5F);
+}
+
 TEST(AnimatorSync, AClientEntersTheServersStateWithItsFadeAndTime) {
     Pair pair;
     aylo::plugins::animation::enterState(pair.server, pair.graph, 1, 0.2F);

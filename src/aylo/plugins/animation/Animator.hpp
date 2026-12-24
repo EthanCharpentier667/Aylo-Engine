@@ -56,7 +56,8 @@ struct Animator {
     core::asset::AssetId clip;        ///< clipId() of the clip's name; none: the rest pose.
     float time = 0.0F;    ///< Seconds into the clip; a looping clip keeps it within its duration. In a blend state of a
                           ///< graph, the part of the cycle played, 0 to 1.
-    float speed = 1.0F;   ///< Multiplies the time: 2 plays twice as fast, 0 freezes, below 0 backward.
+    float speed = 1.0F;   ///< Multiplies the time of the base layer: 2 plays twice as fast, 0 freezes, below 0
+                          ///< backward. A state of the graph writes its own when it is entered.
     bool loop = true;     ///< Whether the clip starts again at its end.
     bool playing = true;  ///< False: the time stands still, the pose stays.
     core::asset::AssetId fromAnimations;  ///< The file of the clip faded out; none: the skeleton's.
@@ -82,6 +83,12 @@ struct Animator {
     std::vector<float> layerFadeDurations;              ///< How long each layer's crossfade lasts; 0: none under way.
     std::vector<core::asset::AssetId> layerNames;  ///< The layers whose weight a script set, the ids of their names.
     std::vector<float> layerWeights;               ///< Their weights, 0 to 1, in the same order.
+    /// The layers whose speed a script set, the ids of their names; the base one counts.
+    std::vector<core::asset::AssetId> layerSpeedNames;
+    std::vector<float> layerSpeeds;  ///< What multiplies the speed of each one's states, in the same order.
+    /// Multiplies the time of the whole animator, every layer and crossfade: 0.5 is slow motion, 0 (or less) freezes
+    /// the pose, and the graph passes no transition until it moves again. The graph never writes it.
+    float timeScale = 1.0F;
     /// True: on a server, the AnimationPlugin gives the entity an AnimatorSync, so the clients' animators follow this
     /// one (and the entity is replicated). False: each side animates it on its own.
     bool replicate = true;
@@ -92,7 +99,8 @@ struct Animator {
 AYLO_ECS_COMPONENT(Animator, "aylo.Animator", skeleton, animations, clip, time, speed, loop, playing, fromAnimations,
                    fromClip, fromTime, fade, fadeDuration, graph, state, direct, parameterNames, parameterValues,
                    fromState, exposedBones, layerStates, layerTimes, layerFromStates, layerFromTimes, layerFades,
-                   layerFadeDurations, layerNames, layerWeights, replicate, applyRootMotion);
+                   layerFadeDurations, layerNames, layerWeights, layerSpeedNames, layerSpeeds, timeScale, replicate,
+                   applyRootMotion);
 
 /// @brief How far the root bone moved the entity in the last frame ("aylo.RootMotion", both sides, not replicated):
 /// written by the AnimationPlugin while its animator is in a state with `rootMotion`, zero otherwise.
@@ -192,7 +200,8 @@ struct AnimateResult {
 };
 
 /// @brief Advances @p animator by @p delta seconds and computes its pose into @p pose.
-/// @details Nothing changes until the skeleton's file is loaded. A clip whose file is not loaded yet, or that its file
+/// @details The seconds are first multiplied by the animator's `timeScale`, so every layer and crossfade slows down
+/// alike. Nothing changes until the skeleton's file is loaded. A clip whose file is not loaded yet, or that its file
 /// does not have, leaves the bones at rest. In a blend state of @p graph, the clips of its motions play together,
 /// weighted by the graph's parameters, their cycles kept in step (`time` is then the part of the cycle played). A
 /// crossfade blends from the clip faded out to the current one over

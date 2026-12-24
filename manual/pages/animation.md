@@ -111,13 +111,13 @@ The plugin computes the pose on the server and on the clients, so both get the s
 "Idle" }`), which every side spawns, or add it on each side.
 
 **The server decides what plays.** On a server, the plugin gives each animated entity an `aylo.AnimatorSync`, which is
-replicated: the clip, the state of each layer of the graph, its time, and the parameters and layer weights your scripts
-set. Each client's animator follows it. So your server scripts call `engine.animation.set`, `trigger`, `play` or
-`setLayerWeight`, and every client shows the same thing, even a trigger that came and went between two snapshots: the
-client enters the state the server entered. A client runs the same graph between snapshots, so the motion stays
-smooth; it jumps to the server's time only when it is more than a fifth of a second off (`0.15` of a blend's cycle).
-No bone pose crosses the network. The sync is sent when something in it changes, and its times once a second: about
-a hundred bytes then, nothing in between.
+replicated: the clip, the state of each layer of the graph, its time, and the parameters, layer weights and speeds your
+scripts set. Each client's animator follows it. So your server scripts call `engine.animation.set`, `trigger`, `play`,
+`setLayerWeight` or `setLayerSpeed`, or write `timeScale`, and every client shows the same thing, even a trigger that
+came and went between two snapshots: the client enters the state the server entered. A client runs the same graph
+between snapshots, so the motion stays smooth; it jumps to the server's time only when it is more than a fifth of a
+second off (`0.15` of a blend's cycle). No bone pose crosses the network. The sync is sent when something in it changes,
+and its times once a second: about a hundred bytes then, nothing in between.
 
 A client never writes `aylo.AnimatorSync`. A client script may still drive its own animators (a menu's model, an
 effect) when they are not replicated: give them `replicate = false`, which keeps an animated entity of the server
@@ -345,6 +345,44 @@ from a neutral pose, since its first key is what is taken away.
 
 Layers work while a script drives the base layer with `play` or `crossfade`, too: the base layer waits, the others go
 on.
+
+### Slow motion and freezes
+
+`aylo.Animator` has a `timeScale` that multiplies the time of the whole character: the legs, every layer and the
+crossfades under way. `0.25` is slow motion, `1` the normal pace, `0` a freeze.
+
+```luau
+-- server: ice freezes a character, then lets it go
+engine.ecs.component("game.Frozen", { fields = { left = "f32" }, presence = "serverOnly" })
+
+engine.ecs.system("game.Freeze", {
+	phase = "Update",
+	query = { write = { "game.Frozen", "aylo.Animator" } },
+	run = function(ctx)
+		for _, frozen, animator in ctx.query do
+			frozen.left = math.max(frozen.left - ctx.time.delta, 0)
+			animator.timeScale = if frozen.left > 0 then 0 else 1
+		end
+	end,
+})
+```
+
+A frozen character holds its pose: its graph changes no state, and a trigger set meanwhile waits until it moves again.
+`timeScale` is about the animation only: [root motion](#walk-with-the-feet-root-motion) stops with it, but an entity
+your script or physics moves goes on.
+
+To change the pace of **one layer**, give its name to `setLayerSpeed`. The number multiplies the `speed` of whatever
+state the layer plays, and stays when it changes state:
+
+```luau
+engine.animation.setLayerSpeed(animator, "upper", 2) -- a haste effect: it reloads twice as fast
+```
+
+The layer's markers and its transitions with an `exit` follow, since they depend on where its clip is. Crossfades keep
+their duration. The layer of the states before the first `[layer]` is named `"base"`.
+
+Do not use the animator's `speed` for this in a character with a graph: it drives the base layer only, and the graph
+writes it each time that layer changes state.
 
 ### Footsteps and hit windows: markers
 
@@ -856,9 +894,10 @@ bones) fits in both.
 | `animations` | asset | none | The file of the clip; none: the `skeleton`'s file |
 | `clip` | asset | none | The clip's name (`"Walk"`); none: the rest pose |
 | `time` | number | `0` | Seconds into the clip; a looping clip keeps it within the clip's length. In a [blend state](#blend-clips-by-a-parameter), the part of the cycle played, `0` to `1` |
-| `speed` | number | `1` | Multiplies the time: `2` twice as fast, `0` frozen, below `0` backward |
+| `speed` | number | `1` | Multiplies the time of the clip, so of the **base layer only**: `2` twice as fast, `0` frozen, below `0` backward. A graph writes it with the `speed` of each state the base layer enters. For every layer at once, use `timeScale` |
+| `timeScale` | number | `1` | Multiplies the time of the whole animator, every layer and crossfade included: `0.5` twice as slow, `0` or less frozen (the graph changes no state). See [Slow motion and freezes](#slow-motion-and-freezes) |
 | `loop` | boolean | `true` | Whether the clip starts again at its end; `false` stops on its last key |
-| `playing` | boolean | `true` | `false`: the time stands still and the pose stays |
+| `playing` | boolean | `true` | `false`: the time of the base layer stands still; the layers above it go on |
 | `fromAnimations`, `fromClip`, `fromTime` | asset, asset, number | none | The clip being faded out, during a crossfade |
 | `fade`, `fadeDuration` | number | `0` | Seconds since the crossfade started, and how long it lasts; `0`: no crossfade |
 | `graph` | asset | none | An `.animgraph` file that picks the clip; none: your scripts do |
@@ -869,12 +908,13 @@ bones) fits in both.
 | `layerStates`, `layerTimes` | list of assets, list of numbers | empty | Each [layer](#layers-shoot-while-running) above the base, in the file's order: its current state and the seconds into its clip |
 | `layerFromStates`, `layerFromTimes`, `layerFades`, `layerFadeDurations` | lists | empty | Each layer's crossfade under way, as `fromState`, `fromTime`, `fade` and `fadeDuration` for the base layer |
 | `layerNames`, `layerWeights` | list of assets, list of numbers | empty | The layers whose weight a script set, as `engine.assetId(name)`, and their weight, `0` to `1` |
+| `layerSpeedNames`, `layerSpeeds` | list of assets, list of numbers | empty | The layers whose speed a script set, as `engine.assetId(name)`, and what multiplies the speed of their states |
 | `replicate` | boolean | `true` | On a server, whether the entity gets an `aylo.AnimatorSync` that the clients' animators follow (and so is replicated). See [Which side](#which-side) |
 | `applyRootMotion` | boolean | `true` | Whether the plugin moves the entity's `aylo.Transform3D` by its [root motion](#walk-with-the-feet-root-motion); `false`: your script does, from `aylo.RootMotion` |
 | `exposedBones` | list of assets | empty | The bones that get an entity, as `engine.assetId("hand_r")`; in a capsule, `exposedBones = ["hand_r"]`. See [Attach things to bones](#attach-things-to-bones) |
 
 Both sides. You rarely write the `from`, `fade`, `state`, `direct`, `parameter` and `layer` fields:
-`engine.animation.crossfade`, `set`, `trigger`, `setLayerWeight` and the graph do.
+`engine.animation.crossfade`, `set`, `trigger`, `setLayerWeight`, `setLayerSpeed` and the graph do.
 
 ### Functions
 
@@ -882,13 +922,15 @@ Both sides. You rarely write the `from`, `fade`, `state`, `direct`, `parameter` 
 |---|---|
 | `engine.animation.play(animator, clip, options?)` | Plays `clip` (its name) from its start. `options`: `animations` (the clip's file), `loop`, `speed`, `fade` (seconds of crossfade, `0` by default). A clip already playing goes on |
 | `engine.animation.crossfade(animator, clip, duration, options?)` | As `play`, blending from what played over `duration` seconds. `options`: `animations`, `loop`, `speed`. A crossfade under way is cut short: the new one starts from the clip that was playing |
-| `engine.animation.stop(animator)` | Freezes the animator in its pose (`playing = false`); its graph waits |
+| `engine.animation.stop(animator)` | Stops the base layer in its pose (`playing = false`); its graph waits. The layers above it go on: to freeze the whole character, set `timeScale` to `0` |
 | `engine.animation.resume(animator)` | Plays on from where it stopped (`playing = true`), and hands the animator back to its graph if it has one |
 | `engine.animation.set(animator, name, value)` | Sets the graph parameter `name` to `value`, a number or a boolean (stored as `1` or `0`) |
 | `engine.animation.trigger(animator, name)` | Sets the trigger `name`, until a transition testing it passes |
 | `engine.animation.get(animator, name)` | The value a script gave the parameter `name` (a number), or `nil` |
 | `engine.animation.setLayerWeight(animator, layer, weight)` | Sets the weight of the layer named `layer`, from `0` to `1` |
 | `engine.animation.layerWeight(animator, layer)` | The weight a script gave the layer `layer`, or `nil` (the file's `weight` applies) |
+| `engine.animation.setLayerSpeed(animator, layer, speed)` | Multiplies the speed of the states of the layer named `layer` (`"base"` for the first one): `0.5` twice as slow, `0` stopped, below `0` backward |
+| `engine.animation.layerSpeed(animator, layer)` | What multiplies the speed of the layer `layer`: the number a script gave, or `1` |
 
 `animator` is an `aylo.Animator` from a query that writes it, or the table you give to `spawn`. These functions only
 write its fields: they need no `calls`.
@@ -989,7 +1031,8 @@ Written by the server, replicated to the clients, never written by a script. Rea
 | `states` | list of assets | The base layer's state, then each other layer's |
 | `times` | list of numbers | The time of each, when the server wrote it (once a second, or when a state changes) |
 | `fades` | list of numbers | The crossfade each had left then, in seconds |
-| `parameterNames`, `parameterValues`, `layerNames`, `layerWeights` | lists | As in `aylo.Animator` |
+| `parameterNames`, `parameterValues`, `layerNames`, `layerWeights`, `layerSpeedNames`, `layerSpeeds` | lists | As in `aylo.Animator` |
+| `timeScale` | number | As in `aylo.Animator` |
 
 ### aylo.AnimationMarker
 
@@ -1059,7 +1102,7 @@ animator starts.
 | `name` | string | required | Its name, once in the file |
 | `clip` | string | none | The clip it plays; none: the rest pose. Not with `x` |
 | `animations` | string | the `skeleton`'s file | The file of the clip, under `assets/` (as `"characters/jump.fbx"`). Not with `x` |
-| `speed` | number | `1` | The animator's `speed` in this state |
+| `speed` | number | `1` | The animator's `speed` in this state; in a [layer](#layers-shoot-while-running) above the base, how fast its clip plays |
 | `loop` | `true`/`false` | `true` | Whether the clip (a blend's cycle) loops |
 | `x` | string | none | A `float` or `int` parameter: the state blends its `motion` lines by it |
 | `y` | string | none | With `x`, a second parameter: the motions are points on a plane |
@@ -1148,6 +1191,8 @@ A transition needs a `when` or an `exit`.
 | `engine.animation.set: expected the value third: a number or a boolean` | The value is missing, or a string. |
 | `engine.animation.setLayerWeight: expected the layer's name second` | The name is not a non-empty string. |
 | `engine.animation.setLayerWeight: expected the weight third: a number from 0 to 1` | The weight is missing, or out of `0` to `1`. |
+| `engine.animation.setLayerSpeed: expected the layer's name second` | The name is not a non-empty string. |
+| `engine.animation.setLayerSpeed: expected the speed third: a number` | The speed is missing, infinite or not a number (`0 / 0`). |
 | `engine.animation.bone: expected the animated entity second` | The second argument is not an entity. |
 | `engine.animation.bone: expected the bone's name third` | The name is not a non-empty string. |
 

@@ -221,3 +221,37 @@ TEST(AnimStateMachine, ALayerWeighsWhatTheScriptSetOrTheGraphsWeight) {
     EXPECT_EQ(animator.layerNames.size(), 1U);
     EXPECT_FLOAT_EQ(aylo::plugins::animation::layerWeight(animator, graph, 1), 1.0F);
 }
+
+TEST(AnimStateMachine, ALayerPlaysAtTheSpeedTheScriptSetOrItsOwn) {
+    const AnimGraph graph = readAnimGraph(R"([state name="run"]
+[layer name="upper"]
+[state name="none"]
+)",
+                                          "hero.animgraph");
+    Animator animator;
+    EXPECT_FLOAT_EQ(aylo::plugins::animation::layerSpeed(animator, graph, 1), 1.0F);
+    aylo::plugins::animation::setLayerSpeed(animator, AssetId::fromPath("upper"), 0.5F);
+    aylo::plugins::animation::setLayerSpeed(animator, AssetId::fromPath("base"), 2.0F);
+    aylo::plugins::animation::setLayerSpeed(animator, AssetId::fromPath("upper"), -1.0F);
+    EXPECT_EQ(animator.layerSpeedNames.size(), 2U);
+    EXPECT_FLOAT_EQ(aylo::plugins::animation::layerSpeed(animator, graph, 0), 2.0F);
+    EXPECT_FLOAT_EQ(aylo::plugins::animation::layerSpeed(animator, graph, 1), -1.0F);
+    EXPECT_TRUE(animator.layerNames.empty()) << "a speed gives the layer no weight";
+}
+
+TEST(AnimStateMachine, AFrozenAnimatorKeepsItsTriggersForLater) {
+    const AnimGraph graph = readAnimGraph(R"([parameter name="jump" type=trigger]
+[state name="idle"]
+[state name="jump"]
+[transition from="idle" to="jump"]
+when = { parameter="jump" }
+)",
+                                          "hero.animgraph");
+    Animator animator{.timeScale = 0.0F};
+    EXPECT_EQ(aylo::plugins::animation::stepGraph(animator, graph, 1.0F), std::optional<std::size_t>{0})
+        << "it still enters its first state";
+    aylo::plugins::animation::setParameter(animator, AssetId::fromPath("jump"), 1.0F);
+    EXPECT_FALSE(aylo::plugins::animation::stepGraph(animator, graph, 1.0F));
+    animator.timeScale = 1.0F;
+    EXPECT_EQ(aylo::plugins::animation::stepGraph(animator, graph, 1.0F), std::optional<std::size_t>{1});
+}

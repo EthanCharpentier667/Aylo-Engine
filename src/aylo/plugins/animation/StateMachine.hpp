@@ -56,6 +56,14 @@ AYLO_PLUGIN_ANIMATION_API void storeLayerCursor(Animator& animator, std::size_t 
 /// @brief Sets the weight of the layer whose name has the id @p name to @p weight in @p animator.
 AYLO_PLUGIN_ANIMATION_API void setLayerWeight(Animator& animator, core::asset::AssetId name, float weight);
 
+/// @return What multiplies the speed of the states of the layer @p layer of @p graph in @p animator (0: the base one):
+/// what a script set, or 1.
+[[nodiscard]] AYLO_PLUGIN_ANIMATION_API float layerSpeed(const Animator& animator, const AnimGraph& graph,
+                                                         std::size_t layer);
+
+/// @brief Sets what multiplies the speed of the layer whose name has the id @p name to @p speed in @p animator.
+AYLO_PLUGIN_ANIMATION_API void setLayerSpeed(Animator& animator, core::asset::AssetId name, float speed);
+
 /// @brief One step of the layer @p layer (1 or more) of @p graph, at @p cursor, whose state lasts @p duration (none:
 /// not known yet), as stepGraph() does for the base layer.
 /// @return The state entered in this step, or none.
@@ -67,7 +75,8 @@ AYLO_PLUGIN_ANIMATION_API std::optional<std::size_t> stepLayer(Animator& animato
 /// @details It enters the first state when the animator is in none the graph knows (a new animator, or a state a
 /// reload removed); it goes back to its state's clip, faded over AnimGraph::fade, when the animator plays another
 /// (after resume, or a reload that changed the clip); else it passes the first transition, in the file's order, whose
-/// exit time is reached and whose conditions all hold, and consumes the triggers it tested. One transition at most.
+/// exit time is reached and whose conditions all hold, and consumes the triggers it tested. One transition at most, and
+/// none while the animator's `timeScale` freezes it: its triggers wait.
 /// @return The state entered in this step, or none.
 AYLO_PLUGIN_ANIMATION_API std::optional<std::size_t> stepGraph(Animator& animator, const AnimGraph& graph,
                                                                std::optional<float> duration);

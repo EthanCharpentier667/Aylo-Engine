@@ -167,13 +167,18 @@ std::vector<float> weightsOf(const Animator& animator, const AnimGraph& graph, c
     return blendWeights2D(points, state.triangulation, {x, parameterValue(animator, graph.parameters.at(*state.y))});
 }
 
-/// @brief Moves the time of @p animator by @p delta, stopping what does not loop at its ends.
+/// @return How fast the base layer of @p animator plays: its `speed`, times what a script set for that layer.
+float baseSpeed(const Animator& animator, const AnimGraph* graph) {
+    return graph != nullptr ? animator.speed * layerSpeed(animator, *graph, 0) : animator.speed;
+}
+
+/// @brief Moves the time of @p animator by @p delta at @p speed, stopping what does not loop at its ends.
 /// @return Whether it stopped at an end in this call.
-bool advance(Animator& animator, const Playing& playing, float delta) {
+bool advance(Animator& animator, const Playing& playing, float speed, float delta) {
     if (!animator.playing) {
         return false;
     }
-    animator.time += delta * animator.speed * playing.rate();
+    animator.time += delta * speed * playing.rate();
     if (playing.motions.empty()) {
         return false;
     }
@@ -182,9 +187,9 @@ bool advance(Animator& animator, const Playing& playing, float delta) {
         animator.time = wrapped(animator.time, length);  // keeps the time small, so precise, however long it plays
         return false;
     }
-    if (animator.speed > 0.0F && animator.time >= length) {
+    if (speed > 0.0F && animator.time >= length) {
         animator.time = length;
-    } else if (animator.speed < 0.0F && animator.time <= 0.0F) {
+    } else if (speed < 0.0F && animator.time <= 0.0F) {
         animator.time = 0.0F;
     } else {
         return false;
@@ -305,10 +310,10 @@ void passMarkers(const AnimGraph* graph, const Playing& playing, float before, f
     }
 }
 
-/// @brief Moves @p time, a layer's, by @p delta in the state @p state playing @p playing; what does not loop stops at
-/// its ends.
-void advanceLayer(float& time, const Playing& playing, const GraphState& state, float delta) {
-    time += delta * state.speed * playing.rate();
+/// @brief Moves @p time, a layer's, by @p delta in the state @p state playing @p playing, its speed multiplied by
+/// @p speed; what does not loop stops at its ends.
+void advanceLayer(float& time, const Playing& playing, const GraphState& state, float speed, float delta) {
+    time += delta * speed * state.speed * playing.rate();
     if (playing.motions.empty()) {
         return;
     }
@@ -386,8 +391,9 @@ void applyLayer(Animator& animator, AnimatorPose& pose, AnimationAssets& assets,
     }
     const GraphState& state = *layerState(graph, layer, cursor.state);
     const Playing current = bindState(pose, assets, animator, graph, &state, used, result);
-    passMarkers(&graph, current, cursor.time, delta * state.speed * current.rate(), state.loop, result);
-    advanceLayer(cursor.time, current, state, delta);
+    const float speed = layerSpeed(animator, graph, layer);
+    passMarkers(&graph, current, cursor.time, delta * speed * state.speed * current.rate(), state.loop, result);
+    advanceLayer(cursor.time, current, state, speed, delta);
     pose.lengths.at(layer) = current.length();
     layerPose(bones, read.mode, state, current, cursor.time, pose.local, pose.layer, pose.motion, pose.reference);
     if (cursor.fadeDuration > 0.0F) {
@@ -400,7 +406,7 @@ void applyLayer(Animator& animator, AnimatorPose& pose, AnimationAssets& assets,
             cursor.fromTime = 0.0F;
         } else {
             const Playing fromPlaying = bindState(pose, assets, animator, graph, from, used, result);
-            advanceLayer(cursor.fromTime, fromPlaying, *from, delta);
+            advanceLayer(cursor.fromTime, fromPlaying, *from, speed, delta);
             layerPose(bones, read.mode, *from, fromPlaying, cursor.fromTime, pose.local, pose.layerFrom, pose.motion,
                       pose.reference);
             blendPoses(pose.layerFrom, pose.layer, cursor.fade / cursor.fadeDuration, pose.layer);
@@ -507,7 +513,7 @@ void extractRootMotion(const Animator& animator, AnimatorPose& pose, const AnimG
     const bool entered = !pose.rootKnown || pose.rootState != animator.state;
     const Placed last =
         entered ? start : Placed{.position = pose.rootLast.translation, .rotation = pose.rootLast.rotation};
-    const bool forward = animator.speed >= 0.0F;
+    const bool forward = baseSpeed(animator, graph) >= 0.0F;
     const bool wrapped = !entered && animator.loop && (forward ? animator.time < before : animator.time > before);
     glm::vec3 moved = now.position - last.position;
     // Headings are from where the clip starts, whichever way the bone's axes point there.
@@ -584,6 +590,7 @@ AnimateResult animate(Animator& animator, AnimatorPose& pose, AnimationAssets& a
             pose.boneIds.push_back(boneId(bone.name));
         }
     }
+    delta *= std::max(0.0F, animator.timeScale);
     const model::Skeleton& bones = pose.skeleton->skeleton;
     std::vector<const BoundAnimatorClip*> used;
     std::vector<const BoundAnimatorClip*> unused;
@@ -599,11 +606,12 @@ AnimateResult animate(Animator& animator, AnimatorPose& pose, AnimationAssets& a
         }
     }
     current = playingNow(used);
+    const float speed = baseSpeed(animator, graph);  // after the step: a state entered writes its own
     if (animator.playing) {
-        passMarkers(graph, current, animator.time, delta * animator.speed * current.rate(), animator.loop, result);
+        passMarkers(graph, current, animator.time, delta * speed * current.rate(), animator.loop, result);
     }
     const float before = animator.time;
-    result.finished = advance(animator, current, delta);
+    result.finished = advance(animator, current, speed, delta);
     pose.lengths.assign(graph != nullptr ? graph->layers.size() : 1, 0.0F);
     pose.lengths.front() = current.length();
     sample(bones, current, animator.time, animator.loop, pose.local, pose.motion);
@@ -612,7 +620,7 @@ AnimateResult animate(Animator& animator, AnimatorPose& pose, AnimationAssets& a
         const Playing from = bindPlaying(pose, assets, animator, animator.fromAnimations, animator.fromClip, graph,
                                          blendOf(graph, animator.fromState, animator.fromClip), used, result);
         animator.fade += delta;
-        animator.fromTime += animator.playing ? delta * animator.speed * from.rate() : 0.0F;
+        animator.fromTime += animator.playing ? delta * speed * from.rate() : 0.0F;
         if (animator.fade >= animator.fadeDuration) {
             animator.fade = 0.0F;
             animator.fadeDuration = 0.0F;

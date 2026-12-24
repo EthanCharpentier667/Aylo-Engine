@@ -18,14 +18,26 @@
 
 namespace aylo::plugins::animation {
 namespace {
-/// @return The index of @p name in the animator's parameters, or none.
-std::optional<std::size_t> slotOf(const Animator& animator, core::asset::AssetId name) {
-    const auto found = std::ranges::find(animator.parameterNames, name);
-    if (found == animator.parameterNames.end()) {
-        return std::nullopt;
+/// @return The value of @p values at the place of @p name in @p names, or @p fallback when it has none.
+float namedValue(const std::vector<core::asset::AssetId>& names, const std::vector<float>& values,
+                 core::asset::AssetId name, float fallback) {
+    const auto slot = static_cast<std::size_t>(std::ranges::find(names, name) - names.begin());
+    return slot < names.size() && slot < values.size() ? values.at(slot) : fallback;
+}
+
+/// @brief Sets the value of @p name to @p value in the lists @p names and @p values, one place each; lists of
+/// different lengths are cut to the shorter one first when the name is new.
+void setNamedValue(std::vector<core::asset::AssetId>& names, std::vector<float>& values, core::asset::AssetId name,
+                   float value) {
+    const auto slot = static_cast<std::size_t>(std::ranges::find(names, name) - names.begin());
+    if (slot < names.size() && slot < values.size()) {
+        values.at(slot) = value;
+        return;
     }
-    const auto slot = static_cast<std::size_t>(found - animator.parameterNames.begin());
-    return slot < animator.parameterValues.size() ? std::optional{slot} : std::nullopt;
+    names.resize(std::min(names.size(), values.size()));
+    values.resize(names.size());
+    names.push_back(name);
+    values.push_back(value);
 }
 
 /// @return Whether @p condition holds on @p animator.
@@ -68,9 +80,12 @@ float progressOf(float time, std::optional<float> duration) {
 }
 
 /// @return The first transition of @p graph into the layer @p layer that may pass now from @p state, @p progress
-/// into it; its triggers are consumed.
+/// into it; its triggers are consumed. None while the animator is frozen.
 std::optional<std::size_t> passing(Animator& animator, const AnimGraph& graph, std::size_t layer, std::size_t state,
                                    float progress) {
+    if (animator.timeScale <= 0.0F) {
+        return std::nullopt;
+    }
     for (const GraphTransition& transition : graph.transitions) {
         if (graph.states.at(transition.to).layer != layer || !passes(animator, graph, transition, state, progress)) {
             continue;
@@ -101,19 +116,11 @@ void storeSlot(std::vector<T>& values, std::size_t size, std::size_t slot, T val
 }  // namespace
 
 float parameterValue(const Animator& animator, const GraphParameter& parameter) {
-    const std::optional<std::size_t> slot = slotOf(animator, parameter.id);
-    return slot ? animator.parameterValues.at(*slot) : parameter.defaultValue;
+    return namedValue(animator.parameterNames, animator.parameterValues, parameter.id, parameter.defaultValue);
 }
 
 void setParameter(Animator& animator, core::asset::AssetId name, float value) {
-    if (const std::optional<std::size_t> slot = slotOf(animator, name)) {
-        animator.parameterValues.at(*slot) = value;
-        return;
-    }
-    animator.parameterNames.resize(std::min(animator.parameterNames.size(), animator.parameterValues.size()));
-    animator.parameterValues.resize(animator.parameterNames.size());
-    animator.parameterNames.push_back(name);
-    animator.parameterValues.push_back(value);
+    setNamedValue(animator.parameterNames, animator.parameterValues, name, value);
 }
 
 void enterState(Animator& animator, const AnimGraph& graph, std::size_t state, float fade) {
@@ -164,23 +171,19 @@ void storeLayerCursor(Animator& animator, std::size_t layer, std::size_t layers,
 
 float layerWeight(const Animator& animator, const AnimGraph& graph, std::size_t layer) {
     const GraphLayer& read = graph.layers.at(layer);
-    const auto found = std::ranges::find(animator.layerNames, read.id);
-    const auto slot = static_cast<std::size_t>(found - animator.layerNames.begin());
-    const float weight = slot < animator.layerWeights.size() ? animator.layerWeights.at(slot) : read.weight;
-    return std::clamp(weight, 0.0F, 1.0F);
+    return std::clamp(namedValue(animator.layerNames, animator.layerWeights, read.id, read.weight), 0.0F, 1.0F);
 }
 
 void setLayerWeight(Animator& animator, core::asset::AssetId name, float weight) {
-    const auto found = std::ranges::find(animator.layerNames, name);
-    const auto slot = static_cast<std::size_t>(found - animator.layerNames.begin());
-    if (slot < animator.layerWeights.size()) {
-        animator.layerWeights.at(slot) = weight;
-        return;
-    }
-    animator.layerNames.resize(std::min(animator.layerNames.size(), animator.layerWeights.size()));
-    animator.layerWeights.resize(animator.layerNames.size());
-    animator.layerNames.push_back(name);
-    animator.layerWeights.push_back(weight);
+    setNamedValue(animator.layerNames, animator.layerWeights, name, weight);
+}
+
+float layerSpeed(const Animator& animator, const AnimGraph& graph, std::size_t layer) {
+    return namedValue(animator.layerSpeedNames, animator.layerSpeeds, graph.layers.at(layer).id, 1.0F);
+}
+
+void setLayerSpeed(Animator& animator, core::asset::AssetId name, float speed) {
+    setNamedValue(animator.layerSpeedNames, animator.layerSpeeds, name, speed);
 }
 
 std::optional<std::size_t> stepLayer(Animator& animator, const AnimGraph& graph, std::size_t layer, LayerCursor& cursor,

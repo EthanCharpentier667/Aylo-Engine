@@ -419,6 +419,98 @@ TEST(Animator, AnAdditiveLayerAddsWhatItsClipDoesOverItsFirstKey) {
     expectSameJoints(pose.joints, files.expected(files.glb, files.glb, 0, 0.35F));
 }
 
+TEST(Animator, ALayerFollowsItsOwnSpeedWithItsMarkersAndTransitions) {
+    Files files;
+    // The upper layer's state already plays at 2: a script's speed multiplies it.
+    const aylo::plugins::animation::AnimGraph graph =
+        aylo::plugins::animation::readAnimGraph(R"([state name="legs" clip="Bend"]
+[layer name="upper"]
+mask = { bone="Tip" }
+[state name="swing" clip="Bend" speed=2 loop=false]
+[state name="done"]
+[transition from="swing" to="done" exit=1]
+[clip name="Bend"]
+marker = { name="hit", at=0.5 }
+)",
+                                                "speeds.animgraph");
+    Animator animator{.skeleton = files.glb};
+    AnimatorPose pose;
+    const float duration = files.durationOf(files.glb);
+    aylo::plugins::animation::setLayerSpeed(animator, AssetId::fromPath("upper"), 0.25F);
+
+    // Over 0.6 of the clip, the legs pass the marker and the upper layer, half as fast, does not.
+    auto result = animate(animator, pose, files.assets, 0.6F * duration, &graph);
+    EXPECT_NEAR(animator.time, 0.6F * duration, 1e-5F);
+    ASSERT_EQ(animator.layerTimes.size(), 1U);
+    EXPECT_NEAR(animator.layerTimes.at(0), 0.3F * duration, 1e-5F);
+    EXPECT_EQ(result.markers.size(), 1U);
+
+    // The base layer has a speed too, which its states do not write over.
+    aylo::plugins::animation::setLayerSpeed(animator, AssetId::fromPath("base"), 0.0F);
+    result = animate(animator, pose, files.assets, 0.6F * duration, &graph);
+    EXPECT_NEAR(animator.time, 0.6F * duration, 1e-5F);
+    EXPECT_NEAR(animator.layerTimes.at(0), 0.6F * duration, 1e-5F);
+    EXPECT_EQ(result.markers.size(), 1U) << "the upper layer's";
+
+    // Its exit time comes when its own time gets there.
+    animate(animator, pose, files.assets, 0.6F * duration, &graph);
+    EXPECT_EQ(animator.layerStates.at(0), AssetId::fromPath("swing"));
+    aylo::plugins::animation::setLayerSpeed(animator, AssetId::fromPath("upper"), 1.0F);
+    animate(animator, pose, files.assets, 0.6F * duration, &graph);
+    animate(animator, pose, files.assets, 0.0F, &graph);
+    EXPECT_EQ(animator.layerStates.at(0), AssetId::fromPath("done"));
+}
+
+TEST(Animator, TheTimeScaleSlowsEveryLayerAndCrossfadeAndFreezesThePose) {
+    Files files;
+    const aylo::plugins::animation::AnimGraph graph =
+        aylo::plugins::animation::readAnimGraph(R"([parameter name="go" type=trigger]
+[parameter name="swing" type=trigger]
+[state name="still" clip="Bend" speed=0]
+[state name="legs" clip="Bend"]
+[transition from="still" to="legs" fade=0.4]
+when = { parameter="go" }
+[layer name="upper"]
+mask = { bone="Tip" }
+[state name="aim" clip="Bend"]
+[state name="swing" clip="Bend"]
+[transition from="aim" to="swing" fade=0.4]
+when = { parameter="swing" }
+)",
+                                                "scale.animgraph");
+    // Half the scale over twice the time is the same animation, every value of it.
+    Animator plain{.skeleton = files.glb};
+    Animator slowed{.skeleton = files.glb, .timeScale = 0.5F};
+    AnimatorPose plainPose;
+    AnimatorPose slowedPose;
+    for (int frame = 0; frame < 6; ++frame) {
+        if (frame == 2) {
+            for (Animator* animator : {&plain, &slowed}) {
+                aylo::plugins::animation::setParameter(*animator, AssetId::fromPath("go"), 1.0F);
+                aylo::plugins::animation::setParameter(*animator, AssetId::fromPath("swing"), 1.0F);
+            }
+        }
+        animate(plain, plainPose, files.assets, 0.05F, &graph);
+        animate(slowed, slowedPose, files.assets, 0.1F, &graph);
+    }
+    EXPECT_FLOAT_EQ(slowed.time, plain.time);
+    EXPECT_FLOAT_EQ(slowed.fade, plain.fade);
+    EXPECT_GT(slowed.fade, 0.0F);
+    EXPECT_FLOAT_EQ(slowed.layerTimes.at(0), plain.layerTimes.at(0));
+    EXPECT_FLOAT_EQ(slowed.layerFades.at(0), plain.layerFades.at(0));
+    EXPECT_GT(slowed.layerFades.at(0), 0.0F);
+    expectSameJoints(slowedPose.joints, plainPose.joints);
+
+    // Frozen, in the middle of the crossfades: nothing moves. Below 0 is frozen too, not backward.
+    for (const float scale : {0.0F, -1.0F}) {
+        slowed.timeScale = scale;
+        animate(slowed, slowedPose, files.assets, 0.1F, &graph);
+        EXPECT_FLOAT_EQ(slowed.time, plain.time);
+        EXPECT_FLOAT_EQ(slowed.layerTimes.at(0), plain.layerTimes.at(0));
+        expectSameJoints(slowedPose.joints, plainPose.joints);
+    }
+}
+
 TEST(Animator, SaysTheMarkersOfItsClipItPasses) {
     Files files;
     const aylo::plugins::animation::AnimGraph graph =

@@ -590,6 +590,83 @@ TEST(ScriptAnimation, TheLayerFormsNameTheirMistakes) {
               "");
 }
 
+TEST(ScriptAnimation, AScriptSlowsALayerAndFreezesTheWholeCharacter) {
+    ServerScripts server;
+    server.app.addPlugin(aylo::ecs::TimePlugin::manual(std::chrono::milliseconds{10}));
+    server.assets.write("hero.animgraph", std::string_view{R"([state name="run" clip="Bend"]
+[layer name="upper"]
+mask = { subtree="Tip" }
+[state name="aim" clip="Bend"]
+)"});
+    ASSERT_EQ(server.run(R"(
+        local bar = engine.assets.animations("models/bar.glb")
+        local graph = engine.assets.animgraph("hero.animgraph")
+        probe.frame = 0
+        engine.ecs.system("test.Spawn", {
+            phase = "Startup",
+            run = function(ctx)
+                local animator = { skeleton = bar, graph = graph }
+                engine.animation.setLayerSpeed(animator, "upper", 0.5)
+                ctx.commands:spawn({ ["aylo.Animator"] = animator })
+            end,
+        })
+        engine.ecs.system("test.Freeze", {
+            phase = "Update",
+            query = { write = { "aylo.Animator" } },
+            run = function(ctx)
+                probe.frame += 1
+                for _, animator in ctx.query do
+                    if probe.frame == 20 then
+                        probe.legs, probe.arms = animator.time, animator.layerTimes[1]
+                        probe.speed = engine.animation.layerSpeed(animator, "upper")
+                        animator.timeScale = 0
+                    end
+                    probe.lastLegs, probe.lastArms = animator.time, animator.layerTimes and animator.layerTimes[1]
+                end
+            end,
+        })
+    )"),
+              "");
+    for (int frame = 0; frame < 30; ++frame) {
+        server.app.runFrame();
+    }
+    EXPECT_EQ(server.run(R"(
+        assert(probe.speed == 0.5, tostring(probe.speed))
+        assert(probe.legs > 0.1, tostring(probe.legs))
+        assert(math.abs(probe.arms - probe.legs / 2) < 1e-4, probe.arms .. " for " .. probe.legs)
+        assert(probe.lastLegs == probe.legs and probe.lastArms == probe.arms, "it moved while frozen")
+    )"),
+              "");
+}
+
+TEST(ScriptAnimation, TheLayerSpeedFormsNameTheirMistakes) {
+    ServerScripts server;
+    EXPECT_NE(server.run("engine.animation.setLayerSpeed({}, '', 1)")
+                  .find("engine.animation.setLayerSpeed: expected the layer's name second"),
+              std::string::npos);
+    for (const char* call :
+         {"engine.animation.setLayerSpeed({}, 'upper')", "engine.animation.setLayerSpeed({}, 'upper', 0 / 0)",
+          "engine.animation.setLayerSpeed({}, 'upper', math.huge)"}) {
+        EXPECT_NE(server.run(call).find("engine.animation.setLayerSpeed: expected the speed third: a number"),
+                  std::string::npos)
+            << call;
+    }
+    EXPECT_NE(server.run("engine.animation.layerSpeed(nil, 'upper')")
+                  .find("engine.animation.layerSpeed: expected an aylo.Animator"),
+              std::string::npos);
+    EXPECT_EQ(server.run(R"(
+        local animator = {}
+        assert(engine.animation.layerSpeed(animator, "upper") == 1)
+        engine.animation.setLayerSpeed(animator, "upper", 0.5)
+        engine.animation.setLayerSpeed(animator, "base", -1)
+        engine.animation.setLayerSpeed(animator, "upper", 2)
+        assert(#animator.layerSpeedNames == 2 and animator.layerSpeedNames[1] == engine.assetId("upper"))
+        assert(animator.layerSpeeds[1] == 2 and engine.animation.layerSpeed(animator, "base") == -1)
+        assert(animator.layerNames == nil, "a speed gives the layer no weight")
+    )"),
+              "");
+}
+
 TEST(ScriptAnimation, AServerSyncsTheAnimatorsItReplicatesOnly) {
     ServerScripts server;
     server.app.addPlugin(aylo::ecs::TimePlugin::manual(std::chrono::milliseconds{50}));

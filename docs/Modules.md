@@ -192,7 +192,7 @@ architecture rules, and this file keeps the detail, which changes with every fea
       the layers above the base, `stepLayer()`, run by `animate()`, and the layers' weights) `BlendSpace.hpp` (the weights of blend trees and triangulated blend spaces) and `Bone.hpp` (the `Bone` component of
       the exposed bones' entities, spawned and placed by the PostUpdate system `aylo.Animation.ExposeBones`, found by
       `aylo.animation.bone`); the forms `engine.animation.set`, `trigger` and `get` write the animator's parameters, `setLayerWeight` and
-      `layerWeight` its layers' weights. `Markers.hpp`: the markers of clips a frame passes (`crossMarkers()`), sent as the `AnimationMarker` event on the
+      `layerWeight` its layers' weights, `setLayerSpeed` and `layerSpeed` their speeds. `Markers.hpp`: the markers of clips a frame passes (`crossMarkers()`), sent as the `AnimationMarker` event on the
       sides of `AnimationSides`. `AnimatorSync.hpp`: the replicated `AnimatorSync` the server writes (PostUpdate
       system `aylo.Animation.Sync`) and each client's animator follows (`aylo.Animation.Follow`). Root motion: the
       `RootMotion` component the Animate system writes from a `rootMotion` state, applied to the `Transform3D` by
