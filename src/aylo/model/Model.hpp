@@ -16,7 +16,7 @@
 
 #include "aylo/contract/renderer/drawing/StaticMesh.hpp"
 
-namespace aylo::plugins::mesh::detail {
+namespace aylo::model {
 
 /// @brief An image a model uses: a file next to it, or bytes inside it (a `.glb`, a data URI, an FBX's embedded image).
 struct ModelImage {
@@ -45,4 +45,4 @@ struct Model {
     std::vector<std::string> partNames;  ///< Per part: the name of its material in the file, or empty without one.
 };
 
-}  // namespace aylo::plugins::mesh::detail
+}  // namespace aylo::model

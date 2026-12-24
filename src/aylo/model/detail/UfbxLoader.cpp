@@ -29,16 +29,16 @@
 #include <utility>
 #include <vector>
 
-#include "Model.hpp"
 #include "Tangents.hpp"
 #include "aylo/contract/renderer/drawing/StaticMesh.hpp"
+#include "aylo/model/Model.hpp"
 #include "core/asset/exceptions/AssetExceptions.hpp"
 #include "core/vfs/FileSource.hpp"
 
 // ufbx gives its vectors, material values and strings as unions of their views (`x`/`v[0]`...), the documented way to
 // read them.
 // NOLINTBEGIN(cppcoreguidelines-pro-type-union-access)
-namespace aylo::plugins::mesh::detail {
+namespace aylo::model::detail {
 namespace {
 
 /// @return @p text as a string view.
@@ -328,5 +328,5 @@ Model loadUfbx(std::string_view path, const core::vfs::FileSource& source) {
     return builder.take();
 }
 
-}  // namespace aylo::plugins::mesh::detail
+}  // namespace aylo::model::detail
 // NOLINTEND(cppcoreguidelines-pro-type-union-access)

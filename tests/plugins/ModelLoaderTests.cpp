@@ -16,15 +16,15 @@
 
 #include "TestModels.hpp"
 #include "aylo/contract/renderer/drawing/StaticMesh.hpp"
+#include "aylo/model/Model.hpp"
+#include "aylo/model/ModelLoader.hpp"
+#include "aylo/model/detail/UfbxLoader.hpp"
 #include "core/asset/exceptions/AssetExceptions.hpp"
 #include "core/vfs/DirectorySource.hpp"
-#include "plugins/mesh/detail/Model.hpp"
-#include "plugins/mesh/detail/ModelLoader.hpp"
-#include "plugins/mesh/detail/UfbxLoader.hpp"
 
 namespace {
 using aylo::core::asset::exceptions::AssetLoadException;
-using aylo::plugins::mesh::detail::Model;
+using aylo::model::Model;
 using aylo::test::plugins::AssetsFolder;
 
 /// @return The vertex of @p model at @p x, @p y (z 0), or the end.
@@ -40,7 +40,7 @@ TEST(UfbxLoader, ReadsAnObjQuadAsTwoTrianglesWithItsMtlAndImage) {
     assets.writeQuad();
     const aylo::core::vfs::DirectorySource source{assets.root()};
 
-    const Model model = aylo::plugins::mesh::detail::loadUfbx("models/quad.obj", source);
+    const Model model = aylo::model::detail::loadUfbx("models/quad.obj", source);
 
     EXPECT_EQ(model.mesh.vertices.size(), 4U);  // the corners the two triangles share are one vertex
     EXPECT_EQ(model.mesh.indices.size(), 6U);
@@ -62,7 +62,7 @@ TEST(UfbxLoader, AnObjWithoutItsMtlLoadsWithoutColour) {
     assets.write("models/quad.obj", aylo::test::plugins::kQuadObj);
     const aylo::core::vfs::DirectorySource source{assets.root()};
 
-    const Model model = aylo::plugins::mesh::detail::loadUfbx("models/quad.obj", source);
+    const Model model = aylo::model::detail::loadUfbx("models/quad.obj", source);
 
     EXPECT_EQ(model.mesh.indices.size(), 6U);
     ASSERT_EQ(model.mesh.parts.size(), 1U);
@@ -75,7 +75,7 @@ TEST(UfbxLoader, ConvertsAnFbxInCentimetresToMetres) {
     assets.write("models/tri.fbx", aylo::test::plugins::kCentimetreFbx);
     const aylo::core::vfs::DirectorySource source{assets.root()};
 
-    const Model model = aylo::plugins::mesh::detail::loadUfbx("models/tri.fbx", source);
+    const Model model = aylo::model::detail::loadUfbx("models/tri.fbx", source);
 
     ASSERT_EQ(model.mesh.indices.size(), 3U);
     // 100 cm along X, its node 5 cm up: 1 m and 0.05 m.
@@ -92,13 +92,12 @@ TEST(UfbxLoader, NamesTheFileAndWhyItFails) {
     const aylo::core::vfs::DirectorySource source{assets.root()};
 
     try {
-        static_cast<void>(aylo::plugins::mesh::detail::loadUfbx("models/broken.fbx", source));
+        static_cast<void>(aylo::model::detail::loadUfbx("models/broken.fbx", source));
         FAIL() << "expected an AssetLoadException";
     } catch (const AssetLoadException& error) {
         EXPECT_NE(std::string{error.what()}.find("models/broken.fbx"), std::string::npos) << error.what();
     }
-    EXPECT_THROW(static_cast<void>(aylo::plugins::mesh::detail::loadUfbx("models/missing.obj", source)),
-                 AssetLoadException);
+    EXPECT_THROW(static_cast<void>(aylo::model::detail::loadUfbx("models/missing.obj", source)), AssetLoadException);
 }
 
 TEST(ModelLoader, PicksTheLoaderByExtension) {
@@ -108,11 +107,11 @@ TEST(ModelLoader, PicksTheLoaderByExtension) {
     assets.write("models/QUAD.OBJ", aylo::test::plugins::kQuadObj);
     const aylo::core::vfs::DirectorySource source{assets.root()};
 
-    EXPECT_EQ(aylo::plugins::mesh::detail::loadModel("models/tri.gltf", source).mesh.indices.size(), 3U);
-    EXPECT_EQ(aylo::plugins::mesh::detail::loadModel("models/quad.obj", source).mesh.indices.size(), 6U);
-    EXPECT_EQ(aylo::plugins::mesh::detail::loadModel("models/QUAD.OBJ", source).mesh.indices.size(), 6U);
-    EXPECT_TRUE(aylo::plugins::mesh::detail::isModelFile("models/Crate.FBX"));
-    EXPECT_FALSE(aylo::plugins::mesh::detail::isModelFile("models/crate.stl"));
+    EXPECT_EQ(aylo::model::loadModel("models/tri.gltf", source).mesh.indices.size(), 3U);
+    EXPECT_EQ(aylo::model::loadModel("models/quad.obj", source).mesh.indices.size(), 6U);
+    EXPECT_EQ(aylo::model::loadModel("models/QUAD.OBJ", source).mesh.indices.size(), 6U);
+    EXPECT_TRUE(aylo::model::isModelFile("models/Crate.FBX"));
+    EXPECT_FALSE(aylo::model::isModelFile("models/crate.stl"));
 }
 
 TEST(ModelLoader, AFormatItDoesNotReadNamesTheFormatsItReads) {
@@ -121,7 +120,7 @@ TEST(ModelLoader, AFormatItDoesNotReadNamesTheFormatsItReads) {
     const aylo::core::vfs::DirectorySource source{assets.root()};
 
     try {
-        static_cast<void>(aylo::plugins::mesh::detail::loadModel("models/crate.stl", source));
+        static_cast<void>(aylo::model::loadModel("models/crate.stl", source));
         FAIL() << "expected an AssetLoadException";
     } catch (const AssetLoadException& error) {
         const std::string message = error.what();
@@ -134,20 +133,18 @@ TEST(ModelLoader, KeepsTheNameOfEachPartsMaterial) {
     aylo::test::plugins::AssetsFolder assets;
     assets.writeTwoParts();
     const aylo::core::vfs::DirectorySource source{assets.root()};
-    const aylo::plugins::mesh::detail::Model model =
-        aylo::plugins::mesh::detail::loadModel("models/parts.gltf", source);
+    const aylo::model::Model model = aylo::model::loadModel("models/parts.gltf", source);
     ASSERT_EQ(model.mesh.parts.size(), 2U);
     EXPECT_EQ(model.partNames, (std::vector<std::string>{"Body", "Glass"}));
 }
 
 TEST(ModelLoader, ReadsAGltfMaterialWithEveryMapAndTheVertexData) {
     using aylo::contract::renderer::AlphaMode;
-    using aylo::plugins::mesh::detail::PartMap;
+    using aylo::model::PartMap;
     aylo::test::plugins::AssetsFolder assets;
     assets.writePanel();
     const aylo::core::vfs::DirectorySource source{assets.root()};
-    const aylo::plugins::mesh::detail::Model model =
-        aylo::plugins::mesh::detail::loadModel("models/panel.gltf", source);
+    const aylo::model::Model model = aylo::model::loadModel("models/panel.gltf", source);
     ASSERT_EQ(model.mesh.parts.size(), 2U);
     const aylo::contract::renderer::StaticMeshPart& panel = model.mesh.parts.at(0);
     EXPECT_EQ(panel.alphaMode, AlphaMode::kMask);
@@ -181,7 +178,7 @@ TEST(ModelLoader, AModelWithoutTheNewDataKeepsNone) {
     aylo::test::plugins::AssetsFolder assets;
     assets.writeTriangle();
     const aylo::core::vfs::DirectorySource source{assets.root()};
-    const aylo::plugins::mesh::detail::Model model = aylo::plugins::mesh::detail::loadModel("models/tri.gltf", source);
+    const aylo::model::Model model = aylo::model::loadModel("models/tri.gltf", source);
     EXPECT_TRUE(model.mesh.tangents.empty());
     EXPECT_TRUE(model.mesh.colors.empty());
     EXPECT_TRUE(model.mesh.uv2.empty());

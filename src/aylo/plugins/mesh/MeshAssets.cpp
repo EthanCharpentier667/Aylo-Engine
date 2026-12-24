@@ -17,10 +17,10 @@
 #include <vector>
 
 #include "aylo/contract/renderer/drawing/StaticMesh.hpp"
+#include "aylo/model/Model.hpp"  // IWYU pragma: keep
 #include "core/asset/AssetId.hpp"
 #include "core/asset/exceptions/AssetExceptions.hpp"
 #include "core/vfs/FileSource.hpp"
-#include "plugins/mesh/detail/Model.hpp"  // IWYU pragma: keep
 
 namespace aylo::plugins::mesh {
 

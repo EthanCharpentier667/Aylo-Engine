@@ -24,7 +24,7 @@ namespace aylo::plugins::mesh {
 ///
 /// @details Two systems, on the client:
 /// - Render "aylo.Mesh.Read", before the GraphicsPlugin loads the textures: reads each queued model file
-///   (detail::loadModel()) and asks TextureAssets for the textures of its parts (appended to, ecs::ResAppend).
+///   (model::loadModel()) and asks TextureAssets for the textures of its parts (appended to, ecs::ResAppend).
 /// - Render "aylo.Mesh.Draw", after the GraphicsPlugin's 3D lines and before its 2D camera: creates each mesh whose
 ///   textures are loaded (or failed: the part is then drawn without one) with IRenderer::createStaticMesh(), then
 ///   draws each MeshRenderer whose mesh is loaded at its GlobalTransform3D.

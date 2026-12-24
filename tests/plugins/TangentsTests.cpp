@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "aylo/contract/renderer/drawing/StaticMesh.hpp"
-#include "plugins/mesh/detail/Tangents.hpp"
+#include "aylo/model/detail/Tangents.hpp"
 
 using aylo::contract::renderer::StaticMeshDesc;
 using aylo::contract::renderer::StaticMeshVertex;
@@ -29,21 +29,21 @@ StaticMeshDesc square(float uAlongX) {
 
 TEST(Tangents, PointAlongUAndKeepTheSignOfAMirroredTexture) {
     StaticMeshDesc mesh = square(1.0F);
-    aylo::plugins::mesh::detail::generateMissingTangents(mesh, std::vector<bool>(4, false));
+    aylo::model::detail::generateMissingTangents(mesh, std::vector<bool>(4, false));
     ASSERT_EQ(mesh.tangents.size(), 4U);
     for (const glm::vec4& tangent : mesh.tangents) {
         EXPECT_NEAR(tangent.x, 1.0F, 1e-4F);
         EXPECT_NEAR(tangent.w, 1.0F, 1e-4F);
     }
     StaticMeshDesc mirrored = square(-1.0F);
-    aylo::plugins::mesh::detail::generateMissingTangents(mirrored, std::vector<bool>(4, false));
+    aylo::model::detail::generateMissingTangents(mirrored, std::vector<bool>(4, false));
     EXPECT_NEAR(mirrored.tangents.at(0).x, -1.0F, 1e-4F);
 }
 
 TEST(Tangents, KeepTheOnesTheFileGave) {
     StaticMeshDesc mesh = square(1.0F);
     mesh.tangents = std::vector<glm::vec4>(4, glm::vec4{0.0F, 1.0F, 0.0F, 1.0F});
-    aylo::plugins::mesh::detail::generateMissingTangents(mesh, {true, true, false, true});
+    aylo::model::detail::generateMissingTangents(mesh, {true, true, false, true});
     EXPECT_NEAR(mesh.tangents.at(0).y, 1.0F, 1e-4F);
     EXPECT_NEAR(mesh.tangents.at(2).x, 1.0F, 1e-4F);  // the one missing, made
 }
