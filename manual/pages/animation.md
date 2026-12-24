@@ -672,6 +672,110 @@ The system that reads it lists `components = { read = { "aylo.BoneHitbox" } }` a
 - The [debug view](physics.md#the-debug-view) draws them as any other collider.
 - Despawn the hitboxes with their character: a hitbox whose character is gone stays where it was.
 
+## Fall down: ragdolls
+
+When a character dies, let the physics take its body: it falls on the stairs, over a wall, the way the blow sent it.
+Add the ragdoll plugin on both sides; it brings the animation and the [physics](physics.md#3d-bodies) with it:
+
+```luau
+-- project.luau
+engine.settings.plugins = { "aylo.Mesh", "aylo.Animation", "aylo.Physics", "aylo.Ragdoll" }
+```
+
+Then say which bones have a body, in the character's `.animgraph`:
+
+```text
+[ragdoll]
+body = { bone="hips", tip="chest", radius=0.11, mass=10 }
+body = { bone="chest", tip="head", radius=0.13, mass=20, swing=30 }
+body = { bone="head", radius=0.1, mass=5, swing=40, twist=40 }
+body = { bone="upperarm_l", mass=2, swing=80, twist=30 }
+body = { bone="forearm_l", mass=1.5, joint="hinge", min=-130, max=0 }
+body = { bone="thigh_l", radius=0.07, mass=7, swing=60 }
+body = { bone="calf_l", mass=4, joint="hinge", min=0, max=130 }
+# and the same on the right
+```
+
+Give the character an `aylo.Ragdoll`, off, and turn it on from the server when it dies:
+
+```luau
+engine.ecs.component("game.Health", { fields = { value = "f32" } })
+
+engine.ecs.system("game.Die", {
+	phase = "Update",
+	side = "server",
+	query = { read = { "game.Health", "aylo.Ragdoll" } },
+	run = function(ctx)
+		for hero, health, ragdoll in ctx.query do
+			if health.value <= 0 and not ragdoll.active then
+				ctx.commands:patch(hero, "aylo.Ragdoll", {
+					active = true,
+					velocity = vector.create(0, 2, -4), -- the blow, on top of its own speed
+				})
+			end
+		end
+	end,
+})
+```
+
+To get it up again, set `active` back to `false`: the bones go from where they lie to the animation in `blend` seconds.
+Start a clip that begins on the ground in the same frame, and the character stands up from its fall:
+
+```luau
+ctx.commands:patch(hero, "aylo.Ragdoll", { active = false, blend = 0.4 })
+engine.animation.play(animator, "GetUp", { loop = false }) -- animator: an aylo.Animator the query writes
+```
+
+**Describe the bodies.** Each `body` is a capsule from its bone to its `tip` (by default the bone's first child, so
+name one for the hips and the chest, which have several), hung from the body of the nearest bone above it in the list.
+The first bone from the top, the hips, holds the rest. Ten to fifteen bodies make a person; leave the fingers, the
+shoulders and the twist bones out, they follow. The `joint` says what the body may do:
+
+| `joint` | The body may | For | Its keys |
+|---|---|---|---|
+| `"cone"` (the default) | lean up to `swing` degrees every way, and turn on itself up to `twist` degrees each way | the spine, the neck, a shoulder, a hip | `swing` (`45`), `twist` (`20`) |
+| `"hinge"` | turn around one axis of the bone, from `min` to `max` degrees | a knee, an elbow | `min`, `max` (required), `axisX`, `axisY`, `axisZ` (`1`, `0`, `0`) |
+| `"fixed"` | nothing | a helmet, a tail's stump | |
+
+Angles count from the model's **rest pose**, the one it has with no clip: in a T-pose the arms are out to the side, so
+a shoulder needs a `swing` of 80 or more to let them hang. If a knee bends the wrong way, swap the signs of `min` and
+`max`; if it bends sideways, try another axis. The [debug view](physics.md#the-debug-view) shows the capsules and the joints.
+
+**While it is down:**
+
+- The entity's `aylo.Transform3D` follows the hips along the ground, so your camera and your distances still work. Do not
+  move the character: skip your movement system while `ragdoll.active`.
+- The entity's own `aylo.Collider3D` is taken off, and given back when it gets up: a query `with = { "aylo.Collider3D" }`
+  no longer finds the character. The bodies take its `layer` and `mask`.
+- Its [hitboxes](#hitboxes-know-which-bone-was-hit), exposed bones and what you attached to them follow the fallen bones.
+  The animator goes on underneath: its markers are still sent.
+- When it gets up, the entity faces where the hips face.
+
+**Push one body.** On the server, each body is an entity with an `aylo.RagdollPart` that names its character and its
+bone, and the usual `aylo.Transform3D`, `aylo.Collider3D`, `aylo.RigidBody` and `aylo.Velocity3D`. They exist from the
+frame after `active` was set:
+
+```luau
+engine.ecs.system("game.ShootTheHead", {
+	phase = "FixedUpdate",
+	query = { read = { "aylo.RagdollPart" }, with = { "aylo.Collider3D" } },
+	calls = { "aylo.physics.applyImpulse3D" },
+	after = { "aylo.Physics.SyncBodies" },
+	before = { "aylo.Physics.SyncToPhysics" },
+	run = function(ctx)
+		for part, body in ctx.query do
+			if body.bone == engine.assetId("head") then
+				engine.physics.applyImpulse3D(ctx, part, vector.create(0, 0, -1))
+			end
+		end
+	end,
+})
+```
+
+**On the network**, the server simulates and the clients draw what it sends (about 200 bytes for a person, nothing once
+the body is still). Only the server writes `aylo.Ragdoll`. The bodies of one character do not collide with each other, and a
+ragdoll moves as a whole: you cannot make one arm fall alone.
+
 ## List the clips of a model
 
 ```luau
@@ -810,6 +914,37 @@ On an entity of its own (not a child), with an `aylo.Transform3D` the plugin wri
 
 A bone the skeleton lacks, or an animated entity with no pose yet, leaves the hitbox where it is.
 
+### aylo.Ragdoll
+
+With the `aylo.Ragdoll` plugin, on an entity with an `aylo.Animator` whose graph has a `[ragdoll]` section. Both sides,
+replicated: written by the server only.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `active` | boolean | `false` | Whether the physics moves the bones; the animation does otherwise |
+| `blend` | number | `0.3` | Seconds from the fallen pose back to the animation, once `active` is `false` again; `0`: at once |
+| `velocity` | vector | `(0, 0, 0)` | Metres per second added to every body when it starts, on top of the entity's own speed |
+
+Removing the component ends the ragdoll at once, without a blend.
+
+### aylo.RagdollPart
+
+On the entity of each body of an active ragdoll. Server only, spawned and despawned by the plugin.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `animator` | entity | The character |
+| `bone` | asset | The bone it moves, as `engine.assetId("head")` |
+
+### aylo.RagdollPose
+
+Written by the server, replicated to the clients, never written by a script.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `position` | vector | Where the hips' bone is, in the world |
+| `rotations` | list of quaternions | How each bone of the `[ragdoll]` section is turned in the world, in its order; empty when there is no ragdoll |
+
 ### aylo.RootMotion
 
 | Field | Type | Default | Meaning |
@@ -946,6 +1081,20 @@ A layer with no `mask` line moves every bone. A name the skeleton does not have 
 
 `side` is `"server"`, `"client"` or `"both"` (the default).
 
+`[ragdoll]`, once at most, with no key, followed by its `body = { ... }` lines, at least one (see
+[ragdolls](#fall-down-ragdolls)):
+
+| Key | Value | Default | Meaning |
+|---|---|---|---|
+| `bone` | string | required | The bone the body moves, once in the section |
+| `tip` | string | the bone's first child | The bone its capsule reaches |
+| `radius` | number above `0` | `0.06` | The capsule's radius, in metres; scaled with the entity |
+| `mass` | number above `0` | `3` | In kilograms |
+| `joint` | `"cone"`, `"hinge"` or `"fixed"` | `"cone"` | How it hangs from the body above it; not used by the topmost one |
+| `swing`, `twist` | degrees, `0` to `180` | `45`, `20` | With `"cone"` only |
+| `min`, `max` | degrees, `-180` to `0` and `0` to `180` | required | With `"hinge"` only |
+| `axisX`, `axisY`, `axisZ` | numbers, not all `0` | `1`, `0`, `0` | With `"hinge"` only: the axis it turns around, in the bone's own axes; when you give one, those you leave out are `0` |
+
 `[transition]`, followed by its `when = { ... }` lines (see [Transitions](#transitions)):
 
 | Key | Value | Default | Meaning |
@@ -989,6 +1138,13 @@ The plugin writes these on the error output, once per animator and clip, and lea
 - `[Animation] An animator exposes a bone its skeleton does not have`: a name of `exposedBones` the model lacks; that
   bone gets no entity, and `engine.animation.bone` gives `nil` for it.
 
+The ragdoll plugin writes these, once per character:
+
+- `[Ragdoll] <path>: a ragdoll needs a [ragdoll] section naming its bones`: `active` was set on a character whose graph
+  has none (or none of whose bones exist); it stays animated.
+- `[Ragdoll] <path>: the skeleton has no bone '<name>' for a ragdoll's body`: a misspelled `bone`; that body is left out.
+  `the tip of the ragdoll's body` says the same of a `tip`, and the bone's first child is used.
+
 The plugin also writes `[Animation] Animations '<path>': ...` on the error output when it reads a file it cannot use,
 at the frame after you ask for it, even if no script lists its clips.
 
@@ -997,7 +1153,7 @@ A graph file with a mistake is written on the error output as `[Animation] Anima
 
 | Message | Cause |
 |---|---|
-| `unknown section 'stat', expected animgraph, parameter, state, layer, transition or clip` | A misspelled section. |
+| `unknown section 'stat', expected animgraph, parameter, state, layer, transition, clip or ragdoll` | A misspelled section. |
 | `unknown 'colour' of a state, expected 'name', 'clip', 'animations', 'speed', 'loop', 'x', 'y', 'rootMotion', 'editorX', 'editorY'` | A key the section does not take. |
 | `'clip' must be a string, in quotes` | `clip=Idle` instead of `clip="Idle"`. |
 | `only a state of the base layer moves the entity (rootMotion)` | `rootMotion=true` on a state after a `[layer]`. |
@@ -1022,6 +1178,14 @@ A graph file with a mistake is written on the error output as `[Animation] Anima
 | `an interval ends after it begins: 'to' is above 'from'` | An interval backward or empty. |
 | `'side' is "server", "client" or "both"` | Another side. |
 | `the clip 'Walk' already has a [clip] section` | Two sections for one clip of one file. |
+| `a ragdoll needs a body, as body = { bone="hips" }` | A `[ragdoll]` section with no `body` line. |
+| `a graph has one [ragdoll] section` | Two of them. |
+| `the bone 'hips' already has a body` | Two `body` lines for one bone. |
+| `'joint' is "cone", "hinge" or "fixed"` | Another joint. |
+| `'swing' is for a body whose joint is "cone"` | A key of another joint: `swing` or `twist` on a hinge, `min`, `max` or an axis on a cone. |
+| `a hinge needs 'min' and 'max', its limits in degrees` | A hinge without one of them. |
+| `'min' is an angle in degrees, from -180 to 0` | A limit on the wrong side of the rest pose, or too far. |
+| `'radius' is above 0` | A `radius` or a `mass` of `0` or less. |
 | `the base layer needs a [state] before the first [layer]` | A `[layer]` before any state. |
 | `the layer 'upper' needs a [state] before the next [layer]` | A layer with no state of its own. |
 | `a transition goes between two states of the same layer` | `from` and `to` in different layers. |
@@ -1033,6 +1197,7 @@ While hot reload is on, a mistake in a saved file is reported the same way, and 
 ## See also
 
 - [2D and 3D](3d.md), for the models themselves.
+- [Physics](physics.md#3d-bodies), for the bodies of the hitboxes and ragdolls.
 - [Editor](editor.md#animation), to play a model's clips in the Animation panel.
 - [Capsules](capsules.md), to spawn an animated model on every side.
 - [Hot reload](hot-reload.md), to edit graphs while the game runs.
