@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -33,6 +34,7 @@ class AYLO_PLUGIN_ANIMATION_API AnimGraphAssets {
         AnimationState state{AnimationState::kQueued};  ///< Where it is in its loading.
         std::shared_ptr<const AnimGraph> graph;  ///< The graph, once read; the last good one after a failed reload.
         std::string error;                       ///< Why it could not be read.
+        std::uint32_t version = 0;               ///< How many times replace() or reload() gave it a new graph.
     };
 
     AnimGraphAssets() = default;
@@ -61,6 +63,11 @@ class AYLO_PLUGIN_ANIMATION_API AnimGraphAssets {
     /// @return Whether it was asked for.
     /// @throws exceptions::AnimGraphException Or core::vfs errors, when the file cannot be read.
     bool reload(const std::filesystem::path& path);
+
+    /// @brief Puts @p graph in place of the graph of @p id, as an editor does while it edits the file: the animators
+    /// running it follow at once, and the file is left as it is.
+    /// @return Whether @p id was asked for.
+    bool replace(core::asset::AssetId id, AnimGraph graph);
 
   private:
     std::shared_ptr<const core::vfs::FileSource> _source;      ///< Where files are read.
