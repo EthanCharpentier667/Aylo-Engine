@@ -25,7 +25,7 @@ namespace aylo::plugins::physics::debug {
 ///     .add(aylo::plugins::physics::debug::PhysicsDebug{});
 /// @endcode
 struct PhysicsDebug {
-    bool shape = true;                                        ///< Draws the Collider's outline.
+    bool shape = true;                                        ///< Draws the Collider's outline and the Joint.
     bool velocity = true;                                     ///< Draws the Velocity as an arrow.
     contract::renderer::Color color{0.2F, 1.0F, 0.4F, 1.0F};  ///< The outline's and arrow's colour.
 };

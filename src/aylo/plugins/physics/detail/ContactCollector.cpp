@@ -8,10 +8,12 @@
 #include "plugins/physics/detail/ContactCollector.hpp"
 
 #include <Jolt/Jolt.h>  // IWYU pragma: keep
+#include <Jolt/Math/Real.h>
 #include <Jolt/Physics/Body/Body.h>
 #include <Jolt/Physics/Body/BodyID.h>
 #include <Jolt/Physics/Body/BodyInterface.h>
 #include <Jolt/Physics/Body/MotionType.h>
+#include <Jolt/Physics/Collision/CollideShape.h>
 #include <Jolt/Physics/Collision/ContactListener.h>
 #include <Jolt/Physics/Collision/Shape/SubShapeIDPair.h>
 
@@ -48,6 +50,14 @@ bool keyHolds(std::uint64_t key, JPH::BodyID body) noexcept {
     return (key >> kHalfBits) == id || (key & kLowHalf) == id;
 }
 }  // namespace
+
+JPH::ValidateResult ContactCollector::OnContactValidate(const JPH::Body& first, const JPH::Body& second,
+                                                        JPH::RVec3Arg /*baseOffset*/,
+                                                        const JPH::CollideShapeResult& /*result*/) {
+    return _ignored.contains(keyOf(first.GetID(), second.GetID()))
+               ? JPH::ValidateResult::RejectAllContactsForThisBodyPair
+               : JPH::ValidateResult::AcceptAllContactsForThisBodyPair;
+}
 
 void ContactCollector::OnContactAdded(const JPH::Body& first, const JPH::Body& second,
                                       const JPH::ContactManifold& manifold, JPH::ContactSettings& /*settings*/) {
@@ -106,6 +116,14 @@ std::vector<ContactCollector::ContactEvent> ContactCollector::take() { return st
 
 void ContactCollector::forget(JPH::BodyID body) {
     std::erase_if(_pairs, [body](const auto& entry) { return keyHolds(entry.first, body); });
+}
+
+void ContactCollector::ignorePair(JPH::BodyID first, JPH::BodyID second) { _ignored.insert(keyOf(first, second)); }
+
+void ContactCollector::heedPair(JPH::BodyID first, JPH::BodyID second) {
+    if (const auto found = _ignored.find(keyOf(first, second)); found != _ignored.end()) {
+        _ignored.erase(found);
+    }
 }
 
 }  // namespace aylo::plugins::physics::detail

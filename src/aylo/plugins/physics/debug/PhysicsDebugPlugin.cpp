@@ -35,6 +35,8 @@
 #include "plugins/physics/Collider.hpp"
 #include "plugins/physics/Collider3D.hpp"
 #include "plugins/physics/ComponentOptions.hpp"
+#include "plugins/physics/Joint.hpp"
+#include "plugins/physics/Joint3D.hpp"
 #include "plugins/physics/Velocity.hpp"
 #include "plugins/physics/Velocity3D.hpp"
 #include "plugins/physics/debug/PhysicsDebug.hpp"
@@ -71,6 +73,45 @@ using Colliders3D = ecs::Query<const Collider3D, const transform::GlobalTransfor
 /// @brief The 3D velocities the debug view may draw.
 using Moving3D = ecs::Query<const Velocity3D, const transform::GlobalTransform3D, ecs::Optional<const PhysicsDebug>>;
 
+/// @brief The 2D joints the debug view may draw.
+using Joints = ecs::Query<const Joint, const transform::GlobalTransform2D, ecs::Optional<const PhysicsDebug>>;
+/// @brief The 3D joints the debug view may draw.
+using Joints3D = ecs::Query<const Joint3D, const transform::GlobalTransform3D, ecs::Optional<const PhysicsDebug>>;
+
+/// @brief Draws the chosen entities' joints, up to the other body.
+void drawJoints(contract::renderer::IRenderer& renderer, const PhysicsDebugSettings& settings, Joints& joints,
+                ecs::Query<const transform::GlobalTransform2D>& places, Joints3D& joints3D,
+                ecs::Query<const transform::GlobalTransform3D>& places3D) {
+    for (auto [entity, joint, transform, debug] : joints) {
+        const contract::renderer::Color* color = colorOf(debug, debug != nullptr && debug->shape, settings);
+        if (color == nullptr) {
+            continue;
+        }
+        const transform::GlobalTransform2D* connected = nullptr;
+        if (auto found = places.get(joint.connected)) {
+            connected = &std::get<1>(*found);
+        }
+        for (const contract::renderer::Shape& stroke :
+             debugJoint(joint, transform, connected, *color, settings.outlineThickness)) {
+            renderer.draw(stroke);
+        }
+    }
+    if (!renderer.supports3D()) {
+        return;
+    }
+    for (auto [entity, joint, transform, debug] : joints3D) {
+        const contract::renderer::Color* color = colorOf(debug, debug != nullptr && debug->shape, settings);
+        if (color == nullptr) {
+            continue;
+        }
+        const transform::GlobalTransform3D* connected = nullptr;
+        if (auto found = places3D.get(joint.connected)) {
+            connected = &std::get<1>(*found);
+        }
+        renderer.drawLines3D(debugJoint3D(joint, transform, connected, *color));
+    }
+}
+
 /// @brief Draws the chosen 3D entities' collider wireframes and velocity arrows, as 3D lines (a renderer that draws no
 /// 3D gets none).
 void drawDebug3D(contract::renderer::IRenderer& renderer, const PhysicsDebugSettings& settings, Colliders3D& colliders,
@@ -94,18 +135,21 @@ void drawDebug3D(contract::renderer::IRenderer& renderer, const PhysicsDebugSett
     }
 }
 
-/// @brief Render, after the sprites: draws the chosen entities' collider outlines and velocity arrows, 2D and 3D.
+/// @brief Render, after the sprites: draws the chosen entities' collider outlines, velocity arrows and joints, 2D and
+/// 3D.
 /// @details The 3D lines are drawn in the 3D world, under the 2D one, whenever in the frame they are given.
 void drawDebug(
     ecs::NonSendMut<plugins::graphics::Backend> backend, ecs::Res<PhysicsDebugSettings> settings,
     ecs::Query<const Collider, const transform::GlobalTransform2D, ecs::Optional<const PhysicsDebug>> colliders,
     ecs::Query<const Velocity, const transform::GlobalTransform2D, ecs::Optional<const PhysicsDebug>> moving,
-    Colliders3D colliders3D, Moving3D moving3D) {
+    Colliders3D colliders3D, Moving3D moving3D, Joints joints, Joints3D joints3D,
+    ecs::Query<const transform::GlobalTransform2D> places, ecs::Query<const transform::GlobalTransform3D> places3D) {
     if (!settings->enabled || backend->renderer == nullptr) {
         return;
     }
     contract::renderer::IRenderer& renderer = *backend->renderer;
     drawDebug3D(renderer, *settings, colliders3D, moving3D);
+    drawJoints(renderer, *settings, joints, places, joints3D, places3D);
     for (auto [entity, collider, transform, debug] : colliders) {
         if (const contract::renderer::Color* color = colorOf(debug, debug != nullptr && debug->shape, *settings)) {
             renderer.draw(debugColliderShape(collider, transform, *color, settings->outlineThickness));
@@ -139,6 +183,8 @@ void PhysicsDebugPlugin::build(ecs::App& app) {
     static_cast<void>(app.getWorld().getComponents().registerType<Velocity>());
     static_cast<void>(app.getWorld().getComponents().registerType<Collider3D>(kColliderOptions));
     static_cast<void>(app.getWorld().getComponents().registerType<Velocity3D>());
+    static_cast<void>(app.getWorld().getComponents().registerType<Joint>());
+    static_cast<void>(app.getWorld().getComponents().registerType<Joint3D>());
     static_cast<void>(app.getWorld().getComponents().registerType<PhysicsDebug>());
     static_cast<void>(app.getWorld().getEvents().registerType<contract::platform::event::KeyPressed>());
     ecs::Resources& resources = app.getWorld().getResources();

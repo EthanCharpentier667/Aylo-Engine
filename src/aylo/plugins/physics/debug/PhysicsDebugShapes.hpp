@@ -16,6 +16,8 @@
 #include "aylo/contract/renderer/drawing/Shape.hpp"
 #include "plugins/physics/Collider.hpp"
 #include "plugins/physics/Collider3D.hpp"
+#include "plugins/physics/Joint.hpp"
+#include "plugins/physics/Joint3D.hpp"
 #include "plugins/physics/debug/Export.hpp"
 #include "plugins/transform/Transform.hpp"
 
@@ -42,5 +44,18 @@ namespace aylo::plugins::physics::debug {
 /// world: its shaft and two strokes of its head. No points for a speed too small to draw.
 [[nodiscard]] AYLO_PLUGIN_PHYSICS_DEBUG_API contract::renderer::Lines3D debugVelocityArrow3D(
     const glm::vec3& from, const glm::vec3& velocity, float scale, contract::renderer::Color color);
+
+/// @return A joint as lines: from the entity to its anchor, then to the other body, or to connectedAnchor for a
+/// distance joint. For a joint to the world, the other end is the anchor itself, except a distance joint's.
+/// @param owner Where the entity with the Joint is.
+/// @param connected Where the other one is; nullptr for a joint to the world.
+[[nodiscard]] AYLO_PLUGIN_PHYSICS_DEBUG_API std::vector<contract::renderer::Shape> debugJoint(
+    const Joint& joint, const transform::GlobalTransform2D& owner, const transform::GlobalTransform2D* connected,
+    contract::renderer::Color color, float thickness);
+
+/// @return A 3D joint as lines, as debugJoint(), with a stroke along the axis of a hinge, a slider or a cone.
+[[nodiscard]] AYLO_PLUGIN_PHYSICS_DEBUG_API contract::renderer::Lines3D debugJoint3D(
+    const Joint3D& joint, const transform::GlobalTransform3D& owner, const transform::GlobalTransform3D* connected,
+    contract::renderer::Color color);
 
 }  // namespace aylo::plugins::physics::debug

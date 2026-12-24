@@ -194,6 +194,7 @@ void PhysicsWorld::setGravity(glm::vec2 gravity) noexcept {
 void PhysicsWorld::step(float deltaSeconds) {
     _impl->applyPushes();
     _impl->applyGravity3D();
+    _impl->joints.steer(deltaSeconds);
     const JPH::EPhysicsUpdateError errors =
         _impl->system.Update(deltaSeconds, kCollisionSteps, &_impl->tempAllocator, &_impl->jobSystem);
     _impl->contacts.settle(_impl->system.GetBodyInterfaceNoLock());

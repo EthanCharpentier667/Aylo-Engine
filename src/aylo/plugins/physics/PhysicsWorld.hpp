@@ -21,6 +21,8 @@
 #include "plugins/physics/Collider.hpp"
 #include "plugins/physics/Collider3D.hpp"
 #include "plugins/physics/Export.hpp"
+#include "plugins/physics/Joint.hpp"
+#include "plugins/physics/Joint3D.hpp"
 #include "plugins/physics/PhysicsHandle.hpp"
 #include "plugins/physics/PhysicsSettings.hpp"
 #include "plugins/physics/QueryFilter.hpp"
@@ -191,6 +193,25 @@ class AYLO_PLUGIN_PHYSICS_API PhysicsWorld {
     /// @brief Ends the body pass: destroys the bodies it did not see.
     /// @return The entities whose body was destroyed.
     std::vector<ecs::Entity> endBodyPass();
+
+    /// @return The joints that hold two bodies, or a body and the world, 2D and 3D: a joint whose body is missing does
+    /// not count.
+    [[nodiscard]] std::size_t getJointCount() const noexcept;
+    /// @brief Starts a joint pass: the joints that are not set before endJointPass() are removed.
+    /// @details As the body pass, this is how joints follow the entities that lost theirs; run it after the bodies are
+    /// created and placed, since a joint is made where they are.
+    void beginJointPass() noexcept;
+    /// @brief Makes the joint of an entity's 2D body what the component says.
+    /// @details Does nothing when nothing changed. Until both bodies exist the joint waits; when one goes away, the
+    /// joint is removed at once and waits again. Limits out of order or out of range are put right, and an axis
+    /// without a length is the default one. A joint of an entity to itself holds nothing.
+    /// @return False when the entity it was connected to is gone and the ECS cleared the reference: the joint is
+    /// removed instead of being tied to the world, and its component is to be removed too.
+    [[nodiscard]] bool setJoint(ecs::Entity owner, const Joint& joint);
+    /// @brief Makes the joint of an entity's 3D body what the component says, as setJoint().
+    [[nodiscard]] bool setJoint3D(ecs::Entity owner, const Joint3D& joint);
+    /// @brief Ends the joint pass: removes the joints it did not set.
+    void endJointPass();
 
     /// @brief Moves a kinematic body to the entity's Transform2D during the next step.
     /// @details Gives the body the velocity that reaches the Transform2D in deltaSeconds, so it pushes the dynamic

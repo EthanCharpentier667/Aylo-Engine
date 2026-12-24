@@ -137,7 +137,7 @@ it.
 
 ### Naming another node
 
-An `entity` field (in a [Behaviour](behaviours.md) or a component of yours) can name another node of the same file: a
+An `entity` field (in a [Behaviour](behaviours.md), a component of yours or a [joint](physics.md#joints)) can name another node of the same file: a
 door and the switch that opens it, a turret and what it aims at. Write the node's path, as in its `[node]` header. The
 node can come later in the file:
 
