@@ -318,6 +318,17 @@ is edited in place in `AnimGraphAssets`, so the animators running it follow at o
   (`setGraphParameter()`, as `engine.animation.set` does). A clip played in the Animation panel sets `direct` again,
   which stops it.
 
+## The events timeline
+
+The Animation panel draws, under its controls, the markers of the clip it plays (ANIM-20, `panels/EventsTimeline.cpp`):
+the `[clip]` section of that clip that names no file (`anim::clipSectionOf()`), in the graph the Animator panel edits
+(`graphEditorOf()`). It edits through the same path as the Animator (`panels/GraphEditor.hpp`: `applyGraph()`,
+`editGraph()`, `saveGraph()`), so a change is checked, applied in place, undone as a step of `graphHistory` and saved
+with the graph. `anim::addMarker()` makes the section when the clip has none, `removeMarker()` drops it once empty,
+`moveMarker()` keeps a marker within the clip and an interval's length. The strip is an invisible button: a press on a
+marker selects it (`EditorState::selectedMarker`) and a drag moves it, one step while the button is held; a press
+elsewhere scrubs the clip; a double-click adds a marker.
+
 ## Console
 
 `console::OutputCapture` points the process's standard output and error (file descriptors 1 and 2) at a pipe a thread
@@ -375,6 +386,7 @@ background it would fail out of sight.
 | Console | `panels/ConsolePanel.cpp` | The program's output: filters by kind (info, warnings, errors) and by text, Clear, right-click to copy a line, follows new lines unless scrolled up |
 | Particles | `panels/ParticlesPanel.cpp` | The effects of `ParticleEffectAssets`: edit the spawning, each particle and the forces, preview at the middle of the view, New, Save, Save as (`.particles` files), Copy as Luau |
 | Animation | `panels/AnimationPanel.cpp` | A model or a capsule dropped from the Assets panel, shown alone (`anim::previewModel()`, `previewCapsule()`) and seen through the renderer's preview from its own orbit camera (`EditorState::animationCamera`, a `scene::SceneCamera`) over a one-metre grid; the clips of its skeleton on the left, Play / Pause, a time slider (which pauses), the speed and the loop. See [Animation preview](#animation-preview) |
+| Animation's timeline | `panels/EventsTimeline.cpp` | The markers and intervals of the clip played, in the graph the Animator edits: placed, moved, renamed, sided, saved. See [The events timeline](#the-events-timeline) |
 | Animator | `panels/AnimatorPanel.cpp` | The `.animgraph` opened, as a node graph per layer: the parameters on the left (their values while previewing), the inspector of the state, transition or layer on the right, Save and New, the Preview switch. See [The Animator panel](#the-animator-panel) |
 | Stats | `panels/StatsPanel.cpp` | `io.Framerate`, the plot of the last frame times, `getFrameStats()` |
 | Export | `panels/ExportPanel.cpp` | File > Export...: the output folder, the name, one pack or the folder (`shipping::ExportPanelState`, in the session), then `shipping::runExport()` with the session's `exporter`, and its result (the libraries kept and why, the size, the warnings, or the error). `aylo-editor` sets the exporter to `engine::exporting::exportGame()` on its game folder and the runtime next to it (the zip's `runtime/`, else its own folder); the editor library knows no engine. It runs on the frame, which waits for it |

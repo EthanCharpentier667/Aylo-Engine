@@ -245,6 +245,8 @@ struct AYLO_EDITOR_API EditorState {
     std::size_t animatorLayer{0};                          ///< The layer of the graph it shows.
     glm::vec2 animatorMenuAt{0.0F};                        ///< Where its canvas menu was opened, in the graph.
     bool animatorFrame{true};                              ///< Whether it fits the layer in its view next frame.
+    std::optional<std::size_t> selectedMarker;             ///< The marker the events timeline edits, of its clip.
+    bool markerDrag{false};                                ///< Whether the timeline's drag moves that marker.
     std::string animatorMessage;                           ///< Why its last edit was refused; "": none was.
     std::array<char, 256> graphPath{};                     ///< The path the Animator panel's New asks for.
     bool openGraphPopup{false};                            ///< Whether that popup opens at the end of the panel.

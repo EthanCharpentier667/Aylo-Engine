@@ -318,4 +318,42 @@ void removeLayer(AnimGraph& graph, std::size_t layer) {
     }
 }
 
+std::optional<std::size_t> clipSectionOf(const AnimGraph& graph, std::string_view clip) {
+    const auto found = std::ranges::find_if(graph.clips, [clip](const animation::GraphClip& section) {
+        return section.clip == clip && section.animationsPath.empty();
+    });
+    return found != graph.clips.end() ? std::optional{static_cast<std::size_t>(found - graph.clips.begin())}
+                                      : std::nullopt;
+}
+
+std::pair<std::size_t, std::size_t> addMarker(AnimGraph& graph, std::string_view clip, float at,
+                                              std::optional<float> to) {
+    std::optional<std::size_t> section = clipSectionOf(graph, clip);
+    if (!section) {
+        graph.clips.push_back(animation::GraphClip{.clip = std::string{clip}, .clipId = animation::clipId(clip)});
+        section = graph.clips.size() - 1;
+    }
+    animation::GraphClip& markers = graph.clips.at(*section);
+    const float from = std::clamp(at, 0.0F, 1.0F);
+    markers.markers.push_back(animation::GraphMarker{
+        .name = "event", .from = from, .to = to ? std::optional{std::clamp(*to, from, 1.0F)} : std::nullopt});
+    return {*section, markers.markers.size() - 1};
+}
+
+void removeMarker(AnimGraph& graph, std::size_t section, std::size_t marker) {
+    std::vector<animation::GraphMarker>& markers = graph.clips.at(section).markers;
+    markers.erase(std::next(markers.begin(), static_cast<std::ptrdiff_t>(marker)));
+    if (markers.empty()) {
+        graph.clips.erase(std::next(graph.clips.begin(), static_cast<std::ptrdiff_t>(section)));
+    }
+}
+
+void moveMarker(animation::GraphMarker& marker, float by) {
+    const float length = marker.to ? *marker.to - marker.from : 0.0F;
+    marker.from = std::clamp(marker.from + by, 0.0F, 1.0F - length);
+    if (marker.to) {
+        marker.to = marker.from + length;
+    }
+}
+
 }  // namespace aylo::editor::anim

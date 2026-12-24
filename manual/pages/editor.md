@@ -369,6 +369,26 @@ empty the panel.
 | Play it once | Untick **loop**: it stops on its last key |
 | Look around | Right mouse (or Alt + left) turns around the model, the middle mouse moves the view, the wheel comes closer, F frames the model again |
 
+### Events on a clip
+
+Under the controls, a timeline of the clip playing holds its [markers and intervals](animation.md#footsteps-and-hit-windows-markers):
+what a game hears as `aylo.AnimationMarker` events (a footstep, a hit window). They are kept in the graph the
+[Animator panel](#animator) has open, in its `[clip]` section for that clip, so open the graph your game uses there
+first. The yellow line is where the clip is; a marker's color says who hears it: green both sides, red the server, blue
+the clients.
+
+| To | Do |
+|---|---|
+| Add a marker | Double-click the timeline where it goes, or **+ Marker** at the yellow line |
+| Add an interval | **+ Interval**: from the yellow line, a fifth of the clip long |
+| Move one | Drag it along the timeline; an interval keeps its length |
+| Rename it, give it its side | Click it: its name (Enter to apply), who hears it, and where it is (from 0, the clip's start, to 1, its end) appear next to the buttons |
+| Delete it | Click it, **Delete** |
+| See one instant | Click or drag on the timeline where there is no marker: the clip pauses there |
+| Save | **Save graph** writes the graph's file, as the Animator panel's **Save** does |
+
+Ctrl+Z takes a change back. The markers apply at once to the graph your scene runs.
+
 An actor plays its own animator: its mesh, its materials and its [exposed bones](animation.md#attach-things-to-bones)
 are there. Its graph waits while the panel plays a clip. The model is shown alone, far from your scene: nothing of your
 game is in view, and nothing in your game sees it. Play closes the panel's model; it plays while you edit only.

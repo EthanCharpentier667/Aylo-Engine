@@ -466,7 +466,8 @@ With hot reload on (a debug run), saving an `.animgraph` file reads it again. An
 still has stays in it and keeps its clip's time; one whose state is gone enters the first state. A file with a mistake
 is reported, and the animators keep the last graph that worked.
 
-The editor's [Animator panel](editor.md#animator) edits a graph as boxes and arrows, and previews it on a model.
+The editor's [Animator panel](editor.md#animator) edits a graph as boxes and arrows, and previews it on a model; the
+Animation panel's [timeline](editor.md#events-on-a-clip) places the markers of a clip.
 
 The whole format (every section, key and default) is in the [Reference](#the-animgraph-file).
 
