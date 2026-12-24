@@ -405,6 +405,55 @@ A frame that passes several markers, even around the loop more than once, sends 
 state, the markers of the clip with the most weight are sent, so a walk and a run blended do not both step. The clip
 being faded out sends none, and neither does a clip a script plays on an animator without a graph.
 
+### Walk with the feet: root motion
+
+Some clips carry the character: a walk that steps forward, a lunge, a turn on the spot. Played as they are, the model
+walks away from its entity and snaps back when the clip loops. Mark the state `rootMotion=true` and the plugin takes
+that motion out of the clip and moves the entity instead: the model stays on its entity, and the entity goes where the
+feet go.
+
+```text
+[state name="lunge" clip="Lunge" rootMotion=true]
+[state name="turnLeft" clip="TurnLeft" rootMotion=true]
+```
+
+Each frame, the plugin measures how far the clip's root bone moved on the ground (`x` and `z`) and how much it turned
+around the up axis, and writes it in the component `aylo.RootMotion` of the entity: `translation`, a vector in the
+entity's own axes, and `yaw`, in radians. Then, unless the animator's `applyRootMotion` is `false`, it moves the
+entity's `aylo.Transform3D` by it, turned by the entity's rotation and scaled by its scale. The root's height (a jump, a
+crouch) stays in the pose.
+
+The root is the first bone the clip moves, its hips in most rigs. If your rig has another, name it in the
+`[animgraph]` section: `root="Hips"`.
+
+To stop at walls, let your script move the entity: set `applyRootMotion = false` and give the motion to
+[`engine.physics.moveAndSlide3D`](physics.md), as you would a walking speed.
+
+```luau
+engine.ecs.system("game.Lunge", {
+	phase = "Update",
+	side = "server",
+	query = { read = { "aylo.RootMotion" }, write = { "aylo.Transform3D" }, with = { "game.Fighter" } },
+	calls = { "aylo.physics.moveAndSlide3D" },
+	run = function(ctx)
+		for entity, motion, transform in ctx.query do
+			-- the motion is in the entity's own axes: turn it into the world's
+			local delta = engine.math.quat.rotate(transform.rotation, motion.translation)
+			local moved = engine.physics.moveAndSlide3D(ctx, entity, transform.position, delta)
+			transform.position = moved.position
+			local quat = engine.math.quat
+			transform.rotation = quat.normalize(quat.multiply(transform.rotation, quat.fromEuler(0, motion.yaw, 0)))
+		end
+	end,
+})
+```
+
+The entity needs an `aylo.Collider3D` and a kinematic `aylo.RigidBody`. `aylo.RootMotion` holds the motion of the last
+frame: read it once a frame, in `Update`, not in `FixedUpdate`, which may run twice in a frame or not at all.
+
+Only a state of the base layer moves the entity. In a crossfade, the motion is the one of the state being entered;
+while a script drives the animator with `play` or `crossfade`, there is none.
+
 ### Back to the direct functions
 
 `engine.animation.play`, `crossfade` and `stop` still work on an animator that has a graph: the graph waits while your
@@ -575,6 +624,7 @@ bones) fits in both.
 | `layerFromStates`, `layerFromTimes`, `layerFades`, `layerFadeDurations` | lists | empty | Each layer's crossfade under way, as `fromState`, `fromTime`, `fade` and `fadeDuration` for the base layer |
 | `layerNames`, `layerWeights` | list of assets, list of numbers | empty | The layers whose weight a script set, as `engine.assetId(name)`, and their weight, `0` to `1` |
 | `replicate` | boolean | `true` | On a server, whether the entity gets an `aylo.AnimatorSync` that the clients' animators follow (and so is replicated). See [Which side](#which-side) |
+| `applyRootMotion` | boolean | `true` | Whether the plugin moves the entity's `aylo.Transform3D` by its [root motion](#walk-with-the-feet-root-motion); `false`: your script does, from `aylo.RootMotion` |
 | `exposedBones` | list of assets | empty | The bones that get an entity, as `engine.assetId("hand_r")`; in a capsule, `exposedBones = ["hand_r"]`. See [Attach things to bones](#attach-things-to-bones) |
 
 Both sides. You rarely write the `from`, `fade`, `state`, `direct`, `parameter` and `layer` fields:
@@ -608,6 +658,16 @@ the network.
 | `name` | asset | | The bone's name, as `engine.assetId("hand_r")` |
 | `rotation` | quaternion `{ x, y, z, w }` | the identity | Where a script turns the bone, in the model's axes |
 | `weight` | number | `0` | How much of `rotation` replaces the animation: `0` none, `1` all |
+
+### aylo.RootMotion
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `translation` | vector | `(0, 0, 0)` | How far the clip's root moved on the ground during the last frame, in the entity's own axes (`y` is always `0`) |
+| `yaw` | number | `0` | How much it turned around the up axis during the last frame, in radians, counterclockwise seen from above |
+
+Given by the plugin to an animator whose state has `rootMotion=true`, on both sides, and written each frame: zero when
+the state has none. Not replicated: the entity's transform is.
 
 ### aylo.AnimatorSync
 
@@ -672,6 +732,7 @@ animator starts.
 |---|---|---|---|
 | `format` | number | `1` | The version of the format; this engine reads `1` |
 | `fade` | seconds | `0.2` | The crossfade of a transition that gives none, and of `resume` |
+| `root` | string | the first bone a clip moves | The bone whose motion moves the entity, in the states with `rootMotion=true` |
 
 `[parameter]`:
 
@@ -692,6 +753,7 @@ animator starts.
 | `loop` | `true`/`false` | `true` | Whether the clip (a blend's cycle) loops |
 | `x` | string | none | A `float` or `int` parameter: the state blends its `motion` lines by it |
 | `y` | string | none | With `x`, a second parameter: the motions are points on a plane |
+| `rootMotion` | `true`/`false` | `false` | The clip's root motion moves the entity instead of the model (see [root motion](#walk-with-the-feet-root-motion)). Only in the base layer |
 
 The `motion` lines of a blend state, at least one:
 
@@ -770,6 +832,8 @@ The plugin writes these on the error output, once per animator and clip, and lea
   `animations`).
 - `[Animation] The clip '<name>' of '<path>' moves bones the skeleton lacks: <bones>`: the clip was made for another
   rig, or its bones are named differently. The bones it knows still move.
+- `[Animation] The root '<name>' of '<path>' is not a bone of the skeleton: no root motion`: the graph's `root` names
+  a bone the model lacks; its states move nothing.
 - `[Animation] An animator exposes a bone its skeleton does not have`: a name of `exposedBones` the model lacks; that
   bone gets no entity, and `engine.animation.bone` gives `nil` for it.
 
@@ -782,8 +846,9 @@ A graph file with a mistake is written on the error output as `[Animation] Anima
 | Message | Cause |
 |---|---|
 | `unknown section 'stat', expected animgraph, parameter, state, layer, transition or clip` | A misspelled section. |
-| `unknown 'colour' of a state, expected 'name', 'clip', 'animations', 'speed', 'loop', 'x', 'y'` | A key the section does not take. |
+| `unknown 'colour' of a state, expected 'name', 'clip', 'animations', 'speed', 'loop', 'x', 'y', 'rootMotion'` | A key the section does not take. |
 | `'clip' must be a string, in quotes` | `clip=Idle` instead of `clip="Idle"`. |
+| `only a state of the base layer moves the entity (rootMotion)` | `rootMotion=true` on a state after a `[layer]`. |
 | `unknown state 'run'` | A transition names a state the file does not declare. |
 | `unknown parameter 'sped'` | A `when` names a parameter the file does not declare. |
 | `the bool 'grounded' is tested with equals or differs` | `above` or `below` on a bool. |
