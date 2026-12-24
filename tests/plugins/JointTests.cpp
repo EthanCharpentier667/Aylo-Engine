@@ -475,3 +475,47 @@ aylo.Joint3D = { type = "hinge", connected = "Post", anchor = (-0.6, 0, 0), fric
     EXPECT_GT(yawOf(pushed), 0.3F);
     EXPECT_NEAR(glm::length(glm::vec2{pushed.position.x, pushed.position.z}), 0.6F, kSlack);
 }
+
+TEST(Joints, ARestGivenIsTheZeroWhateverTheBodiesDoWhenTheyAreLinked) {
+    JointApp fixture;
+    const Entity upper =
+        fixture.spawn(Transform3D{}, Collider3D{.size = {0.2F, 1.0F, 0.2F}}, RigidBody{.type = BodyType::kStatic});
+    // A knee linked while it is bent by 1.2 rad around X, over its limit: it opens back to it.
+    const float half = 0.6F;
+    const Entity lower =
+        fixture.spawn(Transform3D{.position = {0.0F, -0.5F - (0.5F * std::cos(1.2F)), -0.5F * std::sin(1.2F)},
+                                  .rotation = {std::sin(half), 0.0F, 0.0F, std::cos(half)}},
+                      Collider3D{.size = {0.2F, 1.0F, 0.2F}}, RigidBody{},
+                      Joint3D{.type = Joint3DType::kHinge,
+                              .connected = upper,
+                              .anchor = {0.0F, 0.5F, 0.0F},
+                              .connectedAnchor = {0.0F, -0.5F, 0.0F},
+                              .axis = {1.0F, 0.0F, 0.0F},
+                              .useLimits = true,
+                              .lower = 0.0F,
+                              .upper = 0.5F,
+                              .useRest = true});
+    fixture.tick(2 * kSecond);
+
+    const Transform3D now = fixture.get<Transform3D>(lower);
+    const float angle = 2.0F * std::atan2(now.rotation.x, now.rotation.w);
+    EXPECT_LT(angle, 0.5F + kSlack);
+    EXPECT_GT(angle, -kSlack);
+    EXPECT_NEAR(now.position.y, -0.5F - (0.5F * std::cos(angle)), kSlack);
+}
+
+TEST(Joints, BodiesOfOneCollisionGroupPassThroughEachOther) {
+    JointApp fixture;
+    const Entity still = fixture.spawn(Transform3D{}, Collider3D{});
+    const Entity mover = fixture.spawn(Transform3D{.position = {-3.0F, 0.0F, 0.0F}}, Collider3D{},
+                                       RigidBody{.linearDamping = 0.0F}, Velocity3D{.linear = {4.0F, 0.0F, 0.0F}});
+    fixture.physics().setCollisionGroup(still, still);
+    fixture.physics().setCollisionGroup(mover, still);
+    fixture.tick(kSecond);
+    EXPECT_NEAR(fixture.get<Transform3D>(mover).position.x, 1.0F, 0.1F);
+
+    fixture.set(mover, Transform3D{.position = {-3.0F, 0.0F, 0.0F}});
+    fixture.physics().setCollisionGroup(mover, Entity{});
+    fixture.tick(kSecond);
+    EXPECT_NEAR(fixture.get<Transform3D>(mover).position.x, -1.0F, 0.1F) << "out of the group, it is stopped";
+}
