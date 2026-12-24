@@ -23,6 +23,7 @@
 
 #include "AssetKind.hpp"
 #include "FieldEditor.hpp"
+#include "GraphEditor.hpp"
 #include "Panels.hpp"
 #include "aylo/contract/renderer/IRenderer.hpp"
 #include "aylo/contract/renderer/drawing/Lines3D.hpp"
@@ -251,6 +252,7 @@ void drawAnimationPanel(EditorState& state, contract::renderer::IRenderer& rende
         gui::textDisabled(state.animationMessage);
     }
     drawControls(state, preview);
+    drawEventsTimeline(state, preview);
     const float height = ImGui::GetContentRegionAvail().y;
     drawClips(state, preview, height);
     ImGui::SameLine();
