@@ -420,14 +420,15 @@ glm::quat rotationOf(const glm::mat4& model) {
     return glm::quat{parts.rotation.w, parts.rotation.x, parts.rotation.y, parts.rotation.z};
 }
 
-/// @return The heading of @p rotation: the angle around y of where it turns the forward axis (z).
-float yawOf(const glm::quat& rotation) {
-    const glm::vec3 forward = rotation * glm::vec3{0.0F, 0.0F, 1.0F};
-    return std::atan2(forward.x, forward.z);
-}
-
 /// @return @p angle brought into [-pi, pi].
 float wrappedAngle(float angle) { return std::remainder(angle, 2.0F * glm::pi<float>()); }
+
+/// @return How far around y @p rotation is turned from @p reference, in [-pi, pi]: the twist about y of the rotation
+/// between the two, so a bone's own axes do not matter (a root lying along the ground has its z pointing up).
+float headingFrom(const glm::quat& reference, const glm::quat& rotation) {
+    const glm::quat between = rotation * glm::inverse(reference);
+    return wrappedAngle(2.0F * std::atan2(between.y, between.w));
+}
 
 /// @return The index of the root bone of @p graph in @p bones: its `root`, or the first bone the clip of @p playing
 /// moves (parents come first: the highest one); none if it names a bone the skeleton lacks (then a warning, once).
@@ -509,25 +510,27 @@ void extractRootMotion(const Animator& animator, AnimatorPose& pose, const AnimG
     const bool forward = animator.speed >= 0.0F;
     const bool wrapped = !entered && animator.loop && (forward ? animator.time < before : animator.time > before);
     glm::vec3 moved = now.position - last.position;
-    float turned = yawOf(now.rotation) - yawOf(last.rotation);
+    // Headings are from where the clip starts, whichever way the bone's axes point there.
+    const float heading = headingFrom(start.rotation, last.rotation);
+    const float away = headingFrom(start.rotation, now.rotation);
+    float turned = away - heading;
     if (wrapped) {
         const Placed end = rootAt(current.length());
         const Placed& from = forward ? start : end;
         const Placed& to = forward ? end : start;
         moved = (to.position - last.position) + (now.position - from.position);
-        turned = (yawOf(to.rotation) - yawOf(last.rotation)) + (yawOf(now.rotation) - yawOf(from.rotation));
+        turned =
+            (headingFrom(start.rotation, to.rotation) - heading) + (away - headingFrom(start.rotation, from.rotation));
     }
     moved.y = 0.0F;
     // The clip's axes, turned by the heading taken out of the pose so far, are the entity's.
     const glm::vec3 up{0.0F, 1.0F, 0.0F};
-    const float heading = wrappedAngle(yawOf(last.rotation) - yawOf(start.rotation));
     result.rootMotion.translation = glm::angleAxis(-heading, up) * moved;
     result.rootMotion.yaw = wrappedAngle(turned);
     pose.rootLast = BoneTransform{.translation = now.position, .rotation = now.rotation};
     pose.rootKnown = true;
     pose.rootState = animator.state;
     // Pinned: where the clip starts along the ground, its heading taken out, back in the parent's space.
-    const float away = wrappedAngle(yawOf(now.rotation) - yawOf(start.rotation));
     const Placed pinned{.position = {start.position.x, now.position.y, start.position.z},
                         .rotation = glm::normalize(glm::angleAxis(-away, up) * now.rotation)};
     const glm::mat4 toParent = glm::inverse(parent);

@@ -16,6 +16,7 @@
 #include <glm/ext/vector_float4.hpp>
 #include <glm/geometric.hpp>
 #include <memory>
+#include <span>
 #include <string_view>
 
 #include "SkinnedModels.hpp"
@@ -51,15 +52,15 @@ constexpr std::string_view kGraph = R"([parameter name="turn" type=bool]
 when = { parameter="turn", equals=true }
 )";
 
-/// @brief The root motion model in AnimationAssets.
+/// @brief A root motion model, the one with an upright root by default, in AnimationAssets.
 struct Walker {
     aylo::test::plugins::AssetsFolder folder;
     AnimationAssets assets;
     AssetId model;
     aylo::plugins::animation::AnimGraph graph = aylo::plugins::animation::readAnimGraph(kGraph, "walker.animgraph");
 
-    Walker() {
-        folder.write("models/walker.glb", aylo::test::plugins::bytesOf(aylo::test::plugins::kRootWalkGlb));
+    explicit Walker(std::span<const std::byte> file = aylo::test::plugins::bytesOf(aylo::test::plugins::kRootWalkGlb)) {
+        folder.write("models/walker.glb", file);
         assets.setSource(std::make_shared<aylo::core::vfs::DirectorySource>(folder.root()));
         model = assets.load("models/walker.glb");
         static_cast<void>(assets.read(model));
@@ -128,6 +129,37 @@ TEST(RootMotion, ATurnTurnsTheEntityAndMovesItInItsNewHeading) {
     EXPECT_EQ(animator.state, AssetId::fromPath("turn"));
     EXPECT_NEAR(turned.yaw, glm::half_pi<float>(), 1e-3F);
     EXPECT_NEAR(glm::length(turned.translation), 0.0F, 1e-3F) << "a turn in place";
+}
+
+TEST(RootMotion, ARootLyingAlongTheGroundTurnsTheEntityAsAnUprightOne) {
+    Walker walker{aylo::test::plugins::bytesOf(aylo::test::plugins::kRootLyingGlb)};
+    Animator animator{.skeleton = walker.model};
+    AnimatorPose pose;
+    aylo::plugins::animation::enterState(animator, walker.graph, 1, 0.0F);
+
+    // Two laps, a half turn: each frame turns by its share of the clip, none by the noise of an axis pointing up.
+    const float step = walker.duration() / 20.0F;
+    float turned = 0.0F;
+    for (int frame = 1; frame <= 40; ++frame) {
+        const auto moved = walk(walker, animator, pose, 1, step);
+        EXPECT_GE(moved.yaw, -5e-3F) << "frame " << frame;
+        EXPECT_LE(moved.yaw, (glm::half_pi<float>() * step) + 5e-3F) << "frame " << frame;
+        turned += moved.yaw;
+        const glm::vec3 along{pose.model.at(walker.root())[1]};
+        EXPECT_NEAR(along.z, 1.0F, 1e-3F) << "the root keeps its heading in the model, frame " << frame;
+    }
+    EXPECT_NEAR(turned, glm::pi<float>(), 1e-3F);
+}
+
+TEST(RootMotion, ARootLyingAlongTheGroundWalksStraight) {
+    Walker walker{aylo::test::plugins::bytesOf(aylo::test::plugins::kRootLyingGlb)};
+    Animator animator{.skeleton = walker.model};
+    AnimatorPose pose;
+
+    const auto lap = walk(walker, animator, pose, 20, walker.duration() / 20.0F);
+    EXPECT_NEAR(lap.translation.z, 2.0F, 1e-3F);
+    EXPECT_NEAR(lap.translation.x, 0.0F, 1e-3F);
+    EXPECT_NEAR(lap.yaw, 0.0F, 1e-3F);
 }
 
 TEST(RootMotion, AStateWithoutItLeavesTheRootInThePose) {

@@ -3,13 +3,17 @@
 # The bar of make_skinned.py, skinned to "Root" and "Tip", with two actions on the root bone, over one second (frames 1
 # to 25 at 24 frames per second): "Walk" moves it 2 m forward, "Turn" turns it 90 degrees to its left, in place. Blender
 # is Z up and -Y forward; the glTF exporter turns Z up into Y up, so forward is +Z in the file. Written as root_walk.glb.
+# With "-- lying" at the end of the command, the root bone lies along the ground, its tail forward, so its own z points up:
+# written as root_lying.glb.
 import math
 import os
+import sys
 
 import bpy
 from mathutils import Matrix
 
 OUT = os.path.join(os.getcwd(), "tests", "plugins", "data")
+LYING = "lying" in sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else False
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.context.preferences.edit.keyframe_new_interpolation_type = "LINEAR"
@@ -25,12 +29,12 @@ bpy.context.view_layer.objects.active = armature
 bpy.ops.object.mode_set(mode="EDIT")
 root = armature_data.edit_bones.new("Root")
 root.head = (0.0, 0.0, 0.0)
-root.tail = (0.0, 0.0, 1.0)
+root.tail = (0.0, -1.0, 0.0) if LYING else (0.0, 0.0, 1.0)
 tip = armature_data.edit_bones.new("Tip")
 tip.head = (0.0, 0.0, 1.0)
 tip.tail = (0.0, 0.0, 2.0)
 tip.parent = root
-tip.use_connect = True
+tip.use_connect = not LYING
 bpy.ops.object.mode_set(mode="OBJECT")
 
 rings = [0.0, 1.0, 2.0]
@@ -87,5 +91,5 @@ keyed("Walk", Matrix.Translation((0.0, -2.0, 0.0)))
 keyed("Turn", Matrix.Rotation(math.radians(90.0), 4, "Z"))
 scene.frame_set(1)
 
-bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, "root_walk.glb"), export_format="GLB",
+bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, "root_lying.glb" if LYING else "root_walk.glb"), export_format="GLB",
                           export_animations=True, export_apply=False, export_animation_mode="NLA_TRACKS", export_force_sampling=False)

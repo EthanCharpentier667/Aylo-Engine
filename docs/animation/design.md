@@ -378,6 +378,9 @@ workflow, a character in one FBX and each animation in another (`Pose.AClipOfAno
   through the root's parent matrix: the move along the ground (`x`, `z`) and the turn about `Y` since the last frame
   (`AnimatorPose::rootLast`), plus the end of the clip and its start when a loop wrapped. The root is then pinned where
   the clip starts along the ground, its heading taken out; its height stays in the pose.
+- **The heading** is measured from the clip's first pose (`headingFrom()`): the twist about `Y` of the rotation between
+  the two, never the direction of one of the bone's own axes. So a root bone that lies along the ground at rest, whose
+  own `z` points up, turns the entity as an upright one does.
 - **Where it goes**: the both-sides component `RootMotion {translation, yaw}`, in the entity's axes (the clip's axes
   turned back by the heading taken out so far), written each frame by `aylo.Animation.Animate` and added the first
   time. The PostUpdate system `aylo.Animation.ApplyRootMotion` (after Animate and the transform's Insert and

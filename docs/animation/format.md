@@ -257,7 +257,8 @@ The clip faded out passes none. The plugin sends each on the sides its marker na
 
 In a state with `rootMotion=true`, after the base layer's pose and its crossfade are blended, the root (the graph's
 `root`, or the lowest bone the state's heaviest clip moves) is measured in model space: its move along the ground and its
-turn about `Y` since the last frame, plus the clip's end and start when a loop wrapped. They go to the entity's
+turn about `Y` (counted from the clip's first pose, whichever way the bone points at rest) since the last frame, plus
+the clip's end and start when a loop wrapped. They go to the entity's
 `RootMotion`, in the entity's axes, and the root is pinned where the clip starts, its heading taken out; its height
 stays. A `root` the skeleton lacks is reported once and moves nothing. A script driving the animator (`direct`) gives no
 root motion.

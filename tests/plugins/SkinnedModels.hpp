@@ -29,6 +29,10 @@ inline constexpr auto kBendOnlyFbx = std::to_array<unsigned char>({
 inline constexpr auto kRootWalkGlb = std::to_array<unsigned char>({
 #include "root_walk.glb.h"
 });
+// The same with a root bone lying along the ground, tail forward: its own z axis points up.
+inline constexpr auto kRootLyingGlb = std::to_array<unsigned char>({
+#include "root_lying.glb.h"
+});
 
 // The IK test model, made by data/make_leg.py: a leg of three bones, "Hip" (1 m up), "Knee" (0.5 m up, 0.1 m forward)
 // and "Foot" (on the ground, pointing forward, +z), no clip.
