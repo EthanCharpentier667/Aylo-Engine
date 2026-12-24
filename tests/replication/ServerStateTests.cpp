@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <set>
 #include <variant>
 #include <vector>
 
@@ -955,7 +956,7 @@ TEST_F(ServerDeltaTest, ABaseOlderThanTheHistoryGetsACompleteSnapshot) {
     EXPECT_EQ(decode(build(ServerState::kSnapshotHistory + 2).front()).flags, snapshot::kComplete);
 }
 
-TEST_F(ServerDeltaTest, ADeltaTooBigForAMessageGivesACompleteSnapshot) {
+TEST_F(ServerDeltaTest, ADeltaTooBigForAMessageIsSplitIntoParts) {
     makeState();
     join(kFirst);
     static_cast<void>(build(1));
@@ -967,8 +968,131 @@ TEST_F(ServerDeltaTest, ADeltaTooBigForAMessageGivesACompleteSnapshot) {
     const auto commands = build(2);
 
     ASSERT_GT(commands.size(), 1U);
-    EXPECT_NE(decode(commands.front()).flags & snapshot::kPart, 0U);
-    EXPECT_EQ(_state->deltaSnapshotCount(), 0U);
+    std::size_t spawned = 0;
+    for (const auto& command : commands) {
+        const snapshot::Snapshot part = decode(command);
+        EXPECT_EQ(part.flags, snapshot::kPart) << "a delta does not list the world";
+        EXPECT_EQ(part.partCount, commands.size());
+        spawned += part.spawns.size();
+    }
+    EXPECT_EQ(spawned, 200U);
+    EXPECT_EQ(_state->deltaSnapshotCount(), 1U);
+}
+
+TEST_F(ServerDeltaTest, APartOfADeltaHoldsEveryKindOfRecord) {
+    makeState();
+    join(kFirst);
+    std::vector<Entity> entities;
+    for (int index = 0; index < 200; ++index) {
+        entities.push_back(spawnTracked(static_cast<float>(index)));
+        world().getComponents().add(entities.back(), Follow{});
+    }
+    static_cast<void>(build(1));
+    confirm(kFirst, 1);
+    for (std::size_t index = 0; index < 60; ++index) {
+        static_cast<void>(spawnTracked(1.F));
+        moveTo(entities.at(index), -1.F);
+        static_cast<void>(world().getComponents().remove<Follow>(entities.at(60 + index)));
+        world().despawn(entities.at(120 + index));
+    }
+
+    snapshot::Snapshot all;
+    for (const auto& command : build(2)) {
+        EXPECT_LE(command.payload.size(), network::protocol::kMaxMessageSize);
+        const snapshot::Snapshot part = decode(command);
+        all.spawns.insert(all.spawns.end(), part.spawns.begin(), part.spawns.end());
+        all.updates.insert(all.updates.end(), part.updates.begin(), part.updates.end());
+        all.removals.insert(all.removals.end(), part.removals.begin(), part.removals.end());
+        all.despawns.insert(all.despawns.end(), part.despawns.begin(), part.despawns.end());
+    }
+
+    EXPECT_EQ(all.spawns.size(), 60U);
+    EXPECT_EQ(all.updates.size(), 60U);
+    EXPECT_EQ(all.removals.size(), 60U);
+    EXPECT_EQ(all.despawns.size(), 60U);
+}
+
+namespace {
+/// @brief A world of more parts than a tick sends.
+class ServerTransferTest : public ServerDeltaTest {
+  protected:
+    void SetUp() override {
+        ServerDeltaTest::SetUp();
+        makeState();
+        join(kFirst);
+        for (int index = 0; index < 600; ++index) {
+            _entities.push_back(spawnTracked(static_cast<float>(index)));
+        }
+    }
+
+    std::vector<Entity> _entities;
+};
+}  // namespace
+
+TEST_F(ServerTransferTest, AWorldTooBigForATickIsSentOverSeveral) {
+    std::set<std::uint8_t> parts;
+    std::set<std::uint32_t> listed;
+    std::uint8_t count = 0;
+    std::uint32_t tick = 0;
+    do {
+        moveTo(_entities.front(), static_cast<float>(tick));
+        const auto commands = build(++tick);
+        ASSERT_EQ(commands.size(), ServerState::kMaxPartsPerTick);
+        for (const auto& command : commands) {
+            const snapshot::Snapshot part = decode(command);
+            EXPECT_EQ(part.tick, 1U) << "the world of the first tick, whatever changed since";
+            EXPECT_EQ(part.flags, snapshot::kPart | snapshot::kComplete);
+            count = part.partCount;
+            parts.insert(part.part);
+            for (const snapshot::SpawnRecord& record : part.spawns) {
+                listed.insert(record.networkId);
+            }
+        }
+    } while (parts.size() < count && tick < 10);
+
+    EXPECT_GT(count, ServerState::kMaxPartsPerTick);
+    EXPECT_EQ(parts.size(), count);
+    EXPECT_EQ(listed.size(), _entities.size());
+    EXPECT_EQ(_state->incompleteSnapshotCount(), 0U);
+
+    // Not confirmed: some may be lost, they are sent again. Confirmed: what changed since that tick.
+    EXPECT_EQ(decode(build(++tick).front()).tick, 1U);
+    confirm(kFirst, 1);
+    const auto after = build(++tick);
+    ASSERT_EQ(after.size(), 1U);
+    const snapshot::Snapshot delta = decode(after.front());
+    EXPECT_EQ(delta.tick, tick);
+    EXPECT_EQ(delta.updates.size(), 1U);
+}
+
+TEST_F(ServerTransferTest, ItsPartsCarryTheInputAppliedAtItsTick) {
+    confirm(kFirst, 0);  // carries input 1
+    PlayerInput input;
+    _state->applyInput(kFirst, input);
+    EXPECT_EQ(decode(build(1).front()).lastProcessedInput, 1U);
+    confirm(kFirst, 0);  // and input 2, which the world of tick 1 does not have
+    _state->applyInput(kFirst, input);
+    EXPECT_EQ(decode(build(2).front()).lastProcessedInput, 1U);
+}
+
+TEST_F(ServerTransferTest, ItsTickIsRememberedLongerThanTheOthers) {
+    constexpr std::uint32_t kLate = ServerState::kSnapshotHistory + 20;
+    for (std::uint32_t tick = 1; tick <= kLate; ++tick) {
+        static_cast<void>(build(tick));
+    }
+    confirm(kFirst, 1);
+    for (std::uint32_t tick = kLate + 1; tick < kLate + 5; ++tick) {  // the next confirmation takes a while too
+        const auto commands = build(tick);
+        ASSERT_EQ(commands.size(), 1U);
+        EXPECT_EQ(decode(commands.front()).flags, 0U);
+    }
+}
+
+TEST_F(ServerTransferTest, OneThatIsNeverConfirmedStartsAgainFromTheWorldOfNow) {
+    for (std::uint32_t tick = 1; tick <= ServerState::kTransferHistory; ++tick) {
+        EXPECT_EQ(decode(build(tick).front()).tick, 1U);
+    }
+    EXPECT_EQ(decode(build(ServerState::kTransferHistory + 1).front()).tick, ServerState::kTransferHistory + 1);
 }
 
 TEST_F(ServerDeltaTest, EachClientGetsTheDeltaFromItsOwnBase) {
