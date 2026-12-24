@@ -40,7 +40,6 @@ local pointing = {
 	ready = vector.create(0.1, 0.45, 1), -- up in front, about to paint again
 	ahead = vector.create(0.12, 0.14, 1), -- held up to look at it
 	side = vector.create(1, 0.1, 0.1), -- between the two, round the outside of the body
-	raised = vector.create(0.12, 0.85, -0.5), -- back over the shoulder, to paint
 }
 
 -- How far a brush's middle is from the fist that holds it by its end, and from its bristles' tip.
@@ -89,6 +88,16 @@ local overShoulder = {
 	{ 5 / 24, math.rad(70) },
 	{ 10 / 24, math.rad(175) },
 	{ rules.sheatheRelease, math.rad(262) },
+}
+
+-- Taken off the back, it comes the same way round, in one swing that gathers speed: from where it hung, out behind, up
+-- over the shoulder and down ahead, where the arm takes it to the paint (client/arm.luau) without a stop.
+local offBack = {
+	{ rules.drawGrab, math.rad(262) },
+	{ 10 / 24, math.rad(218) },
+	{ 13 / 24, math.rad(138) },
+	{ rules.drawReady, math.rad(88) },
+	{ 19 / 24, math.rad(35) },
 }
 
 local function pitched(pitch: number): vector
@@ -155,7 +164,8 @@ local toBackLead = 8 / 24
 local shown = {}
 
 -- Where a brush of a mannequin should be now: "floor", "hands" or "back"; and, in the hands, how it points: one of
--- `pointing`, "rest", "over" (over the shoulder, on its way to the back), or "toBack", as it lies on the back.
+-- `pointing`, "rest", "over" (over the shoulder, on its way to the back), "drawn" (over it too, off the back), or
+-- "toBack", as it lies on the back.
 local function placeOf(painter, colour: string): (string, string?)
 	local side = if colour == "blue" then rules.left else rules.right
 	if painter.phase == rules.onStand or painter.phase == rules.awakening then
@@ -177,7 +187,7 @@ local function placeOf(painter, colour: string): (string, string?)
 	if mine and painter.action == rules.sheathe then
 		return "hands", "over"
 	elseif mine and painter.action == rules.drawStrike then
-		return "hands", "raised" -- off the back, until the arm follows the brush (client/arm.luau)
+		return "hands", "drawn"
 	elseif mine and painter.action == rules.strike then
 		return "hands", "ready"
 	end
@@ -356,6 +366,8 @@ engine.ecs.system("atelier.HoldBrushes", {
 							direction = pitched(pitchAtRest(fistAt, chest))
 						elseif how == "over" then
 							direction = pitched(curveAt(overShoulder, data.actionTime))
+						elseif how == "drawn" then
+							direction = pitched(curveAt(offBack, data.actionTime))
 						end
 						wanted = turn.held(vector.create(direction.x * (if side == rules.left then 1 else -1), direction.y, direction.z), ahead)
 					end
@@ -368,13 +380,18 @@ engine.ecs.system("atelier.HoldBrushes", {
 							off = wasAt - (fistAt + quat.rotate(wasTurned, vector.create(0, grip, 0))),
 						}
 					end
+					local reaches = reach and reach.side == side and reach.tip and reach.weight > 0
+					if held.reached and not reaches then -- the arm let go of the paint: it goes on from where it was
+						held.rotation = held.reached
+						held.reached = nil
+					end
 					held.rotation = quat.slerp(held.rotation, turn.nearest(wanted, held.rotation), settle)
 					held.off *= 1 - settle
 					mine.held[colour] = held
 
 					local world = quat.multiply(chest, held.rotation)
 					local from = grip -- how far its middle is from the fist
-					if reach and reach.side == side and reach.tip and reach.weight > 0 then
+					if reaches then
 						-- From the fist to the paint; the brush slides in the fist when the paint is near.
 						local to = reach.tip - fistAt
 						local far = vector.magnitude(to)
@@ -382,7 +399,7 @@ engine.ecs.system("atelier.HoldBrushes", {
 							local aimed = turn.nearest(turn.held(to, rules.forward(data.yaw)), world)
 							world = quat.slerp(world, aimed, reach.weight)
 							from = grip + (math.clamp(far, 0.7, whole) - whole) * reach.weight
-							held.rotation = quat.multiply(quat.inverse(chest), world)
+							held.reached = quat.multiply(quat.inverse(chest), world)
 						end
 					end
 					transform.position = fistAt + quat.rotate(world, vector.create(0, from, 0)) + held.off
