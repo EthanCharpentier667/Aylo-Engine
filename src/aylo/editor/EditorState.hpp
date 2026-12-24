@@ -25,6 +25,7 @@
 #include "core/asset/AssetId.hpp"
 #include "editor/EditorSession.hpp"
 #include "editor/Export.hpp"
+#include "editor/anim/AnimationPreview.hpp"
 #include "editor/behaviour/BehaviourCatalog.hpp"
 #include "editor/console/ConsoleLog.hpp"
 #include "editor/gui/GuiContext.hpp"
@@ -225,7 +226,15 @@ struct AYLO_EDITOR_API EditorState {
     bool showServer{true};      ///< Whether the Server panel is open.
     bool showPlugins{true};     ///< Whether the Plugins panel is open.
     bool showBehaviours{true};  ///< Whether the Behaviours panel is open.
-    std::vector<behaviour::BehaviourEntry> behaviours;  ///< What the Behaviours panel shows (catalogBehaviours()).
+    bool showAnimation{true};   ///< Whether the Animation panel is open.
+    std::optional<anim::AnimationPreview> animationPreview;  ///< The model the Animation panel shows; none: none.
+    scene::SceneCamera animationCamera{.pivot = anim::kPreviewOrigin + glm::vec3{0.0F, 1.0F, 0.0F},
+                                       .pitch = -0.25F,
+                                       .distance = 4.0F};  ///< The Animation panel's camera, around the model.
+    float animationSpeed{1.0F};                            ///< How fast the Animation panel plays its clip.
+    bool animationLoop{true};                              ///< Whether it loops it.
+    std::string animationMessage;                          ///< Why the last model dropped on it was not shown.
+    std::vector<behaviour::BehaviourEntry> behaviours;     ///< What the Behaviours panel shows (catalogBehaviours()).
     double behavioursRead{-1.0};                    ///< When behaviours was read, in ImGui's seconds; below 0: never.
     bool showExport{false};                         ///< Whether the Export panel is open (File > Export...).
     std::array<float, kFrameHistory> frameTimes{};  ///< The last frames' durations, in milliseconds, as a ring.

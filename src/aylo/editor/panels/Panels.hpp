@@ -97,6 +97,10 @@ AYLO_EDITOR_API void openEffect(EditorState& state, const std::string& path);
 /// capsule is open alone.
 AYLO_EDITOR_API void drawActorPanel(EditorState& state, contract::renderer::IRenderer& renderer);
 
+/// @brief The Animation panel: a model or a capsule dropped on it, alone at anim::kPreviewOrigin, seen from an orbit
+/// camera through the renderer's preview, with its clips to play, pause, scrub, slow down and loop. Play ends it.
+AYLO_EDITOR_API void drawAnimationPanel(EditorState& state, contract::renderer::IRenderer& renderer);
+
 /// @brief Opens the capsule file @p path alone (prefab mode), in an Actor tab next to the Game panel, brought to the
 /// front: the Hierarchy and the Inspector edit it until it is closed. A capsule already open gets its tab back instead
 /// of a new one. Refused while playing.

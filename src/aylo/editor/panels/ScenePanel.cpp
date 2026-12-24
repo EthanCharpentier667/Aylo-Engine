@@ -661,7 +661,7 @@ void drawScenePanel(EditorState& state, contract::renderer::IRenderer& renderer)
     const ImVec2 available = ImGui::GetContentRegionAvail();
     if (state.previewUsed || available.x < 1.0F || available.y < 1.0F) {
         if (state.previewUsed) {
-            gui::textDisabled("The preview shows an Actor tab: put this panel in front of it.");
+            gui::textDisabled("The preview shows an Actor tab or the Animation panel: put this panel in front of it.");
         } else {
             ImGui::Dummy(ImVec2{0.0F, 0.0F});
         }
