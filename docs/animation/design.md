@@ -209,7 +209,8 @@ workflow, a character in one FBX and each animation in another (`Pose.AClipOfAno
   - `skeleton`: the model file whose skeleton moves;
   - `animations` and `clip`: the clip's file (none: the skeleton's) and `clipId()` of its name (`AssetId::fromPath`,
     the id a script's string becomes);
-  - `time`, `speed`, `loop`, `playing`;
+  - `time`, `speed`, `loop`, `playing`, of the base layer;
+  - `timeScale`, which multiplies the time of everything (see [Speeds](#speeds-317));
   - the crossfade: `fromAnimations`, `fromClip`, `fromTime`, `fade`, `fadeDuration`.
 
   Each process advances it, so the server and the clients compute the same pose from the same values. A game adds it
@@ -329,12 +330,27 @@ workflow, a character in one FBX and each animation in another (`Pose.AClipOfAno
 - **From scripts**: the layers' lists are plain fields; `engine.animation.setLayerWeight(animator, layer, weight)` and
   `layerWeight(animator, layer)` write and read the weights, in Luau only, as `set` and `get` do the parameters.
 
+## Speeds (#317)
+
+- **Why `speed` was not enough**: it is the base layer's, and a graph writes it each time that layer enters a state, so
+  it can neither slow a whole character down nor keep what a script set.
+- **`Animator::timeScale`** multiplies the frame's seconds at the top of `animate()`, so the times, the markers, the exit
+  times, the root motion and the crossfades of every layer follow with no other change. Below 0 reads as 0: a crossfade
+  cannot run backward. At 0 the state machines pass no transition (`passing()`): one with no fade would change a frozen
+  pose, and its trigger would be lost. The first state is still entered.
+- **`layerSpeedNames` and `layerSpeeds`** hold what multiplies the `speed` of a layer's states, by name like the
+  weights, in lists of their own so a speed gives the layer no weight. `layerSpeed()` reads it, 1 when none; the base
+  layer has one too, under the name `base`. It moves the clip's time, so markers and exit times follow, and not the
+  crossfades, as a state's `speed`.
+- **A clip that does not move passes no marker**, not even one at its start: a clip frozen there would pass it again
+  each frame. It passes it when it moves.
+
 ## Replication (ANIM-10)
 
 - **What crosses**: `aylo.AnimatorSync` (`AnimatorSync.hpp`), registered `kBoth` / `kEveryChange`: the base layer's
-  clip settings, each layer's state, time and remaining fade, the parameters and the layer weights. No pose, no bone.
-  The animator itself stays local on each side (a capsule spawns it), so a client may write its own and the server's
-  bytes are only what A12 lists.
+  clip settings, each layer's state, time and remaining fade, the parameters, the layer weights and speeds, and
+  the time scale. No pose, no bone. The animator itself stays local on each side (a capsule spawns it), so a client may
+  write its own and the server's bytes are only what A12 lists.
 - **Server** (`aylo.Animation.Sync`, PostUpdate, server side, after the poses and the bones): `syncOf()` the animator;
   the component is written only when `sameButTimes()` says something besides the times changed, or once in
   `kResyncSeconds` (1 s). Snapshots compare encoded bytes, so between writes nothing is sent. It runs before
@@ -342,12 +358,12 @@ workflow, a character in one FBX and each animation in another (`Pose.AClipOfAno
   does not depend on `replication`, and an App without the server's systems orders against nothing. An animator with
   `replicate = false` gets no sync, which also keeps its entity off the network.
 - **Client** (`aylo.Animation.Follow`, PostUpdate, client side, before `aylo.Animation.Animate`): `followSync()` copies
-  the parameters, weights and clip settings, enters the server's state of each layer when it differs (crossfaded over
-  the fade the server had left, at the server's time), and, when the times are new (`AnimatorPose::followedTimes`),
-  snaps a time that is more than `kSnapSeconds` (0.2 s) off, or `kSnapCycle` (0.15) of a blend's cycle, measured
-  around the loop of the layer's length (`AnimatorPose::lengths`). The client runs the same graph in between, so its
-  motion is smooth, and a trigger the client never saw still takes it to the server's state.
-- **Measured**: an AnimatorSync of two layers and two parameters is 93 bytes on the wire
+  the parameters, weights, speeds and clip settings, enters the server's state of each layer when it differs (crossfaded
+  over the fade the server had left, at the server's time), and, when the times are new (`AnimatorPose::followedTimes`),
+  snaps a time that is more than `kSnapSeconds` (0.2 s) off, or `kSnapCycle` (0.15) of a blend's cycle, measured around
+  the loop of the layer's length (`AnimatorPose::lengths`). The client runs the same graph in between, so its motion is
+  smooth, and a trigger the client never saw still takes it to the server's state.
+- **Measured**: an AnimatorSync of two layers, two parameters and a layer speed is 113 bytes on the wire
   (`AnimationReplicationTests`), sent when it changes; asset ids are 8 bytes each. Quantizing the times and the
   parameters, or per-field deltas (network v1 sends whole components), would cut it further.
 - **Tests**: `AnimatorSyncTests` (plugins) and `AnimationReplicationTests` (engine: a server and two clients over the

@@ -86,7 +86,7 @@ has an `x` parameter).
 | `name` | string | required | Unique in the file |
 | `clip` | string | none | The clip's name; none: the rest pose. Not in a blend state |
 | `animations` | string | none | The file of the clip, from `assets/`; none: the animator's `skeleton`. Not in a blend state |
-| `speed` | number | `1` | The animator's `speed` in this state |
+| `speed` | number | `1` | The animator's `speed` in this state; in a layer above the base, how fast its clip plays |
 | `loop` | `true`/`false` | `true` | Whether the clip (a blend's cycle) loops |
 | `x` | string | none | A `float` or `int` parameter: the state blends its `motion` lines along it (a 1D blend tree) |
 | `y` | string | none | With `x`, a second parameter: the motions are points on a plane (a 2D blend space) |
@@ -219,7 +219,8 @@ Each frame, before the animator advances (`stepGraph()`, `StateMachine.cpp`):
    the state's clip) goes back to it, faded over the graph's `fade`.
 3. Else the first transition, in the file's order, that leaves the current state, whose `exit` is reached and whose
    conditions all hold, passes: the triggers it tested are reset to 0 and the animator enters `to` from the clip's
-   start, faded over the transition's `fade`. One transition at most a frame.
+   start, faded over the transition's `fade`. One transition at most a frame, and none while the animator's `timeScale`
+   is 0: its triggers wait.
 
 Entering a state writes the animator's `state`, `animations`, `clip`, `loop`, `speed`, `time` (0) and `playing`. A
 blend state plays no clip of its own: `clip` and `animations` are none. The crossfade out of a blend state keeps the
@@ -232,7 +233,7 @@ After the base layer's pose is computed, each other layer, in the file's order (
 1. Steps its own state machine (`stepLayer()`): a layer in no state of its own enters its first, with no fade; else
    its first passing transition enters `to`, faded over the transition's `fade`. A layer has no `direct` mode and no
    resume step: it runs even while a script drives the base layer.
-2. Advances its time by its state's `speed` and `loop`.
+2. Advances its time by its state's `speed`, times what a script set for the layer (`layerSpeed()`), and its `loop`.
 3. Computes its pose over the pose below: a state with no clip gives the pose below unchanged (an empty state, to fade
    the layer in and out); an `override` state samples its clips; an `additive` one adds to the pose below what its
    clips do at that time over their first key (`addPose()`). A crossfade blends the pose of the state faded out with
@@ -246,12 +247,12 @@ Its state lives in the animator's `layerStates`, `layerTimes`, `layerFromStates`
 ### Markers
 
 Each layer passes the markers of what it plays (`passMarkers()`, `Animator.cpp`; `crossMarkers()`, `Markers.cpp`):
-from its time before the frame, by the time the frame moves it (`delta * speed`, in parts of the clip), in order. A
-looping clip wraps, up to `kMaxLoops` times a frame, each marker each time; one that does not loop stops at its end. A
-marker exactly where the frame starts was passed by the frame before, except at time 0 (a clip that has just started).
-Backward, an interval is entered at its end. In a blend state, the markers of the heaviest clip, in parts of the cycle.
-The clip faded out passes none. The plugin sends each on the sides its marker names and its App runs
-(`AnimationSides`, from the run mode), so a `both` marker is sent once even in a standalone App.
+from its time before the frame, by the time the frame moves it (`delta * speed`, in parts of the clip), in order; none
+when it does not move. A looping clip wraps, up to `kMaxLoops` times a frame, each marker each time; one that does not
+loop stops at its end. A marker exactly where the frame starts was passed by the frame before, except at time 0 (a clip
+that has just started). Backward, an interval is entered at its end. In a blend state, the markers of the heaviest clip,
+in parts of the cycle. The clip faded out passes none. The plugin sends each on the sides its marker names and its App
+runs (`AnimationSides`, from the run mode), so a `both` marker is sent once even in a standalone App.
 
 ### Root motion
 
