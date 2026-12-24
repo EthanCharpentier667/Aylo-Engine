@@ -21,6 +21,7 @@ They are ordinary components you spawn with `ctx.commands` and query by name.
 | `aylo.Collider` | A shape, its material and its collision categories (fields below) |
 | `aylo.RigidBody` | How it moves: static, kinematic or dynamic, its mass and damping (fields below) |
 | `aylo.Velocity` | `linear` and `angular` velocity, in world units per second |
+| `aylo.Joint` | What links the body to another one: a hinge, a rope... See [Joints](#joints) |
 | `aylo.Transform2D` | The pose; write it to move a body |
 
 An entity with a `Collider` and a `Transform` gets a body; without a `RigidBody`, it is a static body (a wall).
@@ -165,6 +166,7 @@ The physics runs in `FixedUpdate`. Order the systems that touch bodies around it
 
 - moving things by `aylo.Transform2D` or `aylo.Velocity`: `after = { "aylo.Physics.SyncBodies" }`,
   `before = { "aylo.Physics.SyncToPhysics" }`;
+- changing a [joint](#joints): `before = { "aylo.Physics.SyncJoints" }`;
 - reading positions the physics wrote: `after = { "aylo.Physics.SyncFromPhysics" }`;
 - reacting to contacts: `after = { "aylo.Physics.Events" }`.
 
@@ -208,6 +210,7 @@ ctx.commands:spawn({
 | `aylo.Collider3D` | A 3D shape, its material and its collision categories (fields below) |
 | `aylo.RigidBody` | The same as in 2D; `fixedRotation` keeps a 3D body from turning around any axis |
 | `aylo.Velocity3D` | `linear` (vec3, metres per second) and `angular` (vec3, radians per second around each world axis) |
+| `aylo.Joint3D` | What links the body to another one, see [Joints](#joints) |
 | `aylo.Transform3D` | The pose; write it to move a body |
 
 `aylo.Collider3D`. Each shape reads its own fields: `size` for a box, `radius` for a sphere, `radius` and `halfHeight` for
@@ -357,9 +360,153 @@ The call fails with `aylo.physics.moveAndSlide3D: entity <n> has no Collider3D` 
 the same result on the server and on a client that predicts its player from the same bodies (see
 [Prediction](networking.md#prediction)).
 
+## Joints
+
+A joint links a body to another one, or to a point of the world: a door on its frame, a lamp on its rope, a lift on its
+rail. Put an `aylo.Joint` (2D) or an `aylo.Joint3D` (3D) on the body that moves, and name the other entity in
+`connected`. Both need a collider, and one of them at least a dynamic `aylo.RigidBody`.
+
+```luau
+engine.ecs.component("game.Door", { fields = { open = "bool" } })
+
+engine.ecs.system("game.SpawnDoor", {
+	phase = "Startup",
+	run = function(ctx)
+		local frame = ctx.commands:spawn({
+			["aylo.Transform3D"] = { position = vector.create(0, 1, 0) },
+			["aylo.Collider3D"] = { size = vector.create(0.2, 2, 0.2) },
+		})
+		ctx.commands:spawn({
+			["game.Door"] = { open = true },
+			["aylo.Transform3D"] = { position = vector.create(0.6, 1, 0) },
+			["aylo.Collider3D"] = { size = vector.create(1, 2, 0.1) },
+			["aylo.RigidBody"] = { mass = 20 },
+			["aylo.Joint3D"] = {
+				type = "hinge",
+				connected = frame,
+				anchor = vector.create(-0.6, 0, 0), -- the frame's place, seen from the door's centre
+				useLimits = true,
+				lower = 0,
+				upper = math.rad(90),
+				motor = true,
+			},
+		})
+	end,
+})
+```
+
+The joint takes the two bodies where they are when it is created, and that place is its **zero**: here the door is closed
+at 0 and open at 90 degrees. To open it, a system runs the joint's motor:
+
+```luau
+engine.ecs.system("game.MoveDoors", {
+	phase = "FixedUpdate",
+	query = { read = { "game.Door" }, write = { "aylo.Joint3D" } },
+	before = { "aylo.Physics.SyncJoints" },
+	run = function(ctx)
+		for _, door, joint in ctx.query do
+			joint.motorSpeed = if door.open then 2 else -2
+		end
+	end,
+})
+```
+
+| `type` | What the body can still do | For |
+|---|---|---|
+| `"fixed"` | nothing: the two bodies move as one | a crate stuck on a cart |
+| `"hinge"` | turn at the `anchor` (in 3D, around `axis`) | a door, a wheel, a chain link |
+| `"distance"` | move freely, the two anchors staying at a distance | a rope, a rod |
+| `"slider"` | move along `axis`, without turning | a drawer, a lift, a piston |
+| `"cone"` | turn every way at the `anchor`, within a cone around `axis` (`aylo.Joint3D` only) | a shoulder, a lamp on its chain |
+
+The fields are the same in 2D and in 3D, with vec2 or vec3 vectors. Distances are in world units in 2D and in metres in
+3D; angles are in radians, clockwise on screen in 2D.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `type` | string | `"fixed"` | the kind of joint (above) |
+| `connected` | entity | none | the other body; none links to the world, where the body is |
+| `anchor` | vector | zero | where the joint holds this body, from its position and in its axes: the hinge of a door |
+| `connectedAnchor` | vector | zero | `"distance"`: where it holds the other body, in that body's axes; with no `connected`, a point of the world |
+| `axis` | vector | `(1, 0)` in 2D, `(0, 1, 0)` in 3D | the direction of a `"slider"`, a 3D `"hinge"` or a `"cone"`, in this body's axes |
+| `useLimits` | bool | `false` | whether `lower`, `upper` and `swing` apply |
+| `lower`, `upper` | f32 | `0` | how far the body goes from the zero: an angle for a `"hinge"` (`lower` from -pi to 0, `upper` from 0 to pi) and the twist of a `"cone"`, a distance for a `"slider"`. For a `"distance"`, the shortest and longest length |
+| `swing` | f32 | `0` | `"cone"`: how far from the axis the body swings, up to pi |
+| `motor` | bool | `false` | `"hinge"` and `"slider"`: drives the joint |
+| `motorSpeed` | f32 | `0` | the speed the motor reaches, per second; negative goes the other way, `0` holds in place |
+| `motorForce` | f32 | `0` | the most force (or torque, for a hinge) the motor uses; `0` for no maximum |
+| `friction` | f32 | `0` | a force (or torque) that slows the joint when no motor runs |
+| `collide` | bool | `false` | whether the two linked bodies still collide with each other |
+
+- **Limits.** Without `useLimits`, a hinge turns and a slider moves without end, and a `"distance"` keeps the length it
+  starts with (a rod). With `lower = 0`, a `"distance"` is a rope: slack until it reaches `upper`. A motor stops at the
+  limit.
+- **The end of a joint.** Remove the component to undo the joint. When one of the two entities is despawned the joint
+  goes too, and the other is free; if it was `connected`, the component is removed from the body that had it.
+- **Changing one.** The motor, the limits, `friction` and `collide` change without moving the zero. A new `type`,
+  `connected`, `anchor`, `connectedAnchor` or `axis` makes the joint again, where the bodies are.
+- **One joint per body.** An entity has one `aylo.Joint`, but any number of joints can name it in `connected`: a chain is
+  links that each name the one before.
+- **On the server.** Joints are simulated by the server and are not sent to clients, which receive where the bodies are.
+
+!!! warning "Move a jointed body with its joint"
+    Writing the `Transform` of a body linked to the world or to a fixed post pulls it back at the next step, hard. Move the
+    `connected` body, run the motor, or remove the joint first.
+
+### A rope and a lift
+
+```luau
+-- 2D: a lamp that hangs at most 120 units under a hook of the world
+ctx.commands:spawn({
+	["aylo.Transform2D"] = { position = { x = 400, y = 150 } },
+	["aylo.Collider"] = { shape = "circle", radius = 12 },
+	["aylo.RigidBody"] = {},
+	["aylo.Joint"] = {
+		type = "distance",
+		connectedAnchor = { x = 400, y = 100 }, -- nothing connected: a point of the world
+		useLimits = true,
+		upper = 120,
+	},
+})
+-- 3D: a platform that goes up 4 metres and stays there; give it motorSpeed = -1 to bring it down
+ctx.commands:spawn({
+	["aylo.Transform3D"] = { position = vector.create(0, 0, 0) },
+	["aylo.Collider3D"] = { size = vector.create(2, 0.2, 2) },
+	["aylo.RigidBody"] = { mass = 200 },
+	["aylo.Joint3D"] = {
+		type = "slider",
+		axis = vector.create(0, 1, 0),
+		useLimits = true,
+		upper = 4,
+		motor = true,
+		motorSpeed = 1,
+		motorForce = 5000, -- newtons: enough for its 200 kg and a few players
+	},
+})
+```
+
+### In a capsule
+
+A joint names another node of its file by its path (see [Naming another node](capsule-format.md#naming-another-node)):
+
+```
+# actors/gate.actor
+[node path="."]
+
+[node path="Post"]
+aylo.Transform3D = { position = (0, 1, 0) }
+aylo.Collider3D = { size = (0.2, 2, 0.2) }
+
+[node path="Panel"]
+aylo.Transform3D = { position = (0.6, 1, 0) }
+aylo.Collider3D = { size = (1, 2, 0.1) }
+aylo.RigidBody = { mass = 20 }
+aylo.Joint3D = { type = "hinge", connected = "Post", anchor = (-0.6, 0, 0), friction = 5 }
+```
+
 ## The debug view
 
-With `"aylo.PhysicsDebug"` in `plugins` (client only), F3 toggles outlines of the colliders and arrows for the velocities,
-in 2D and in 3D (wireframes and arrows drawn in the 3D world, by a renderer that draws 3D).
-`physicsDebug.drawAll = true` outlines every collider; otherwise only entities with an `aylo.PhysicsDebug` component are
-drawn.
+With `"aylo.PhysicsDebug"` in `plugins` (client only), F3 toggles outlines of the colliders, arrows for the velocities and
+lines for the [joints](#joints), in 2D and in 3D (drawn in the 3D world, by a renderer that draws 3D).
+`physicsDebug.drawAll = true` draws them for every entity; otherwise only entities with an `aylo.PhysicsDebug` component
+are drawn, its `shape` field showing the collider and the joint.
