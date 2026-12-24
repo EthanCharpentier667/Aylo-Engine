@@ -327,4 +327,6 @@ void chip(const std::string& text, Tone tone) {
     popEmphasisFont();
 }
 
+std::uint32_t toneColor(Tone tone, float alpha) { return ImGui::GetColorU32(withAlpha(colorOf(tone), alpha)); }
+
 }  // namespace aylo::editor::gui

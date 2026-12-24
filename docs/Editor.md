@@ -47,11 +47,12 @@ A program of its own, not a feature of a game and not a mode of the runtime. Gam
 | `console/` | `ConsoleLog` (the last lines, from any thread), `OutputCapture` (the process's output into it) |
 | `fonts/` | JetBrains Mono Nerd Font, Regular (the text) and Bold (`gui::pushEmphasisFont()`: dark text on a filled button or chip, where thin strokes look faded), with its OFL license. Embedded in the program by `utils.bin2c`, so the editor needs no file at run time; the Nerd Font icons (Font Awesome in the Play controls) come with it |
 | `shell/` | `TextEditor`: a file opened in an external text editor |
+| `graph/` | `NodeGraph`: a node graph's view, selection and gestures, and its geometry (arrows between node borders, hit tests), for the Animator panel |
 | `anim/` | `AnimationPreview`: a model or a capsule shown alone at `kPreviewOrigin` and its clips played, for the Animation panel |
 | `panels/` | The panels, `FieldEditor` (the widgets of a reflected value, the drag-and-drop of assets) and `WorldView` |
 
-`play/`, `scene/`, `anim/`, `console/` and `shell/` include no ImGui: the tests (`tests/plugins/EditorPlaySessionTests.cpp`,
-`EditorSceneEditTests.cpp`, `EditorHistoryTests.cpp`, `EditorTimelineTests.cpp`, `EditorIsolationTests.cpp`, `EditorConsoleTests.cpp`, `EditorPluginInfoTests.cpp`, `EditorAssetKindTests.cpp`, `EditorAnimationPreviewTests.cpp`) drive them without a window.
+`play/`, `scene/`, `anim/`, `graph/`, `console/` and `shell/` include no ImGui: the tests (`tests/plugins/EditorPlaySessionTests.cpp`,
+`EditorSceneEditTests.cpp`, `EditorHistoryTests.cpp`, `EditorTimelineTests.cpp`, `EditorIsolationTests.cpp`, `EditorConsoleTests.cpp`, `EditorPluginInfoTests.cpp`, `EditorAssetKindTests.cpp`, `EditorAnimationPreviewTests.cpp`, `EditorNodeGraphTests.cpp`) drive them without a window.
 
 ## How it reaches the screen and the window
 
@@ -261,6 +262,34 @@ The panel asks for the renderer's preview like the Scene panel, with the 3D worl
 after the Actor tabs and before the Scene panel, so it keeps the preview from the Scene panel and leaves it to an Actor
 tab. Play ends the preview (it is no entity of the game, and its animator would be seen by the game's queries), and a
 preview whose entities are gone (Stop despawns what was spawned while playing) is dropped.
+
+## The node graph widget
+
+The editor draws node graphs itself on an `ImDrawList` (decision A15 of `docs/animation/design.md`: no node editor
+library). The part that thinks is `graph::NodeGraph`, with no ImGui: the caller owns its `GraphNode`s (an id, a position
+and a size in graph units, a label) and `GraphLink`s (an arrow from one node to another); the widget keeps the
+`GraphView` (the panel's corner, the graph point there, the zoom from 0.2 to 3), the selection (the focused node first,
+or one link) and the gesture under way. `update()` takes a `GraphInput` (the mouse in pixels, its buttons, the wheel,
+Shift or Ctrl, Delete) and returns `GraphEvents`:
+
+| Gesture | Result |
+|---|---|
+| Left click on a node | Selects it (Shift or Ctrl adds or removes it); a drag then moves every selected node, `moved` each frame, `moveEnded` once a drag that moved ends |
+| Left click on an arrow | Selects the link |
+| Left drag on nothing | A box: the nodes it touches are selected when it is let go (added with Shift or Ctrl) |
+| Right click | `contextNode`, `contextLink` or `contextCanvas` (the graph point): the caller opens its menu |
+| `beginConnect(id)`, then a click on another node | `connected`, the new link; a click on nothing drops it |
+| Delete or Backspace | `deletedNodes` and `deletedLinks`: the selection |
+| Middle drag, wheel | Pans, zooms around the mouse; `frame()` fits the nodes in the panel |
+
+The geometry is free functions, tested apart: `arrowBetween()` (the line between two centers cut by their borders,
+moved aside to its right so two opposite links do not lie on each other, `arrowsOf()`), `arrowHead()`, `distanceTo()`,
+`nodeAt()` (the topmost, the last drawn) and `nodesIn()`. Every call is linear in the nodes and links.
+
+`gui::drawNodeGraph()` (`gui/NodeGraphWidget.cpp`) is the ImGui side: an invisible button over the rest of the window
+reads the mouse into a `GraphInput`, then it draws the background grid, the arrows, a link being made, the nodes
+(rounded boxes, a `NodeLook` each: their tone, highlighted for the state playing, a progress bar) and the box, in the
+theme's tones (`gui::toneColor()`).
 
 ## Console
 
