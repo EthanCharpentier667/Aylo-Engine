@@ -115,59 +115,102 @@ class TrackingMapper final : public serialization::EntityMapper {
     return bytes;
 }
 
-/// @brief Puts the records of a tick in one snapshot, or in parts (snapshot::kPart) when they do not fit in one
-/// message.
-/// @param tick The server tick.
-/// @param records The records, in increasing NetworkId, each with its components sorted.
-/// @return The snapshot, or its parts in order. A record that cannot fit in a part of its own, or that comes after
-/// snapshot::kMaxParts full parts, is left out, and then no part is flagged complete.
-[[nodiscard]] std::vector<snapshot::Snapshot> splitIntoParts(const std::uint32_t tick,
-                                                             std::vector<snapshot::SpawnRecord> records) {
-    // A record that cannot be sent at all: too many components, or too big for a part of its own.
-    const std::size_t total = records.size();
-    std::erase_if(records, [](const snapshot::SpawnRecord& record) {
-        return record.components.size() > snapshot::kMaxRecordComponents ||
-               snapshot::kEmptyPartSize + snapshot::computeWireSize(record) > network::protocol::kMaxMessageSize;
-    });
-    bool complete = records.size() == total;
+/// @brief Fills the parts (snapshot::kPart) of a tick's snapshot, each as full as it can be.
+class PartFiller {
+  public:
+    explicit PartFiller(const std::uint32_t tick) noexcept : _tick{tick} {}
 
-    std::size_t size = snapshot::kEmptySize;
-    for (const snapshot::SpawnRecord& record : records) {
-        size += snapshot::computeWireSize(record);
+    /// @param size The bytes of the next record: it fits in a part of its own.
+    /// @return The part to put it in; null when it would need more than snapshot::kMaxParts.
+    [[nodiscard]] snapshot::Snapshot* place(const std::size_t size) {
+        if (_parts.empty() || _size + size > network::protocol::kMaxMessageSize) {
+            if (_parts.size() == snapshot::kMaxParts) {
+                return nullptr;
+            }
+            _parts.push_back({.tick = _tick});
+            _size = snapshot::kEmptyPartSize;
+        }
+        _size += size;
+        return &_parts.back();
     }
-    if (size <= network::protocol::kMaxMessageSize) {
-        snapshot::Snapshot whole{.tick = tick, .flags = complete ? snapshot::kComplete : std::uint8_t{0}};
-        whole.spawns = std::move(records);
+
+    /// @return The parts, numbered. With kComplete too if together they list the world.
+    [[nodiscard]] std::vector<snapshot::Snapshot> finish(const bool complete) {
+        const auto count = static_cast<std::uint8_t>(_parts.size());
+        std::uint8_t index = 0;
+        for (snapshot::Snapshot& part : _parts) {
+            part.flags = complete ? static_cast<std::uint8_t>(snapshot::kPart | snapshot::kComplete) : snapshot::kPart;
+            part.part = index++;
+            part.partCount = count;
+        }
+        return std::move(_parts);
+    }
+
+  private:
+    std::uint32_t _tick;                     ///< The tick of the parts.
+    std::size_t _size{0};                    ///< The bytes of the last part.
+    std::vector<snapshot::Snapshot> _parts;  ///< The parts so far.
+};
+
+/// @brief Moves @p records in the parts, in order.
+/// @return Whether they all found a place.
+template <typename Record, typename Size>
+[[nodiscard]] bool placeRecords(PartFiller& parts, std::vector<Record>& records,
+                                std::vector<Record> snapshot::Snapshot::* list, Size size) {
+    for (Record& record : records) {
+        snapshot::Snapshot* part = parts.place(size(record));
+        if (part == nullptr) {
+            return false;
+        }
+        (part->*list).push_back(std::move(record));
+    }
+    return true;
+}
+
+/// @return Whether a record cannot be sent at all: too many components, or too big for a part of its own.
+template <typename Record>
+[[nodiscard]] bool isTooBig(const Record& record) {
+    return record.components.size() > snapshot::kMaxRecordComponents ||
+           snapshot::kEmptyPartSize + snapshot::computeWireSize(record) > network::protocol::kMaxMessageSize;
+}
+
+/// @brief Splits the snapshot of a tick in parts (snapshot::kPart) when it does not fit in one message.
+/// @param whole The snapshot, its records in increasing NetworkId, each with its components sorted.
+/// @return The snapshot, or its parts in order: spawns, updates, removals, despawns. A record that cannot fit in a
+/// part of its own, or that comes after snapshot::kMaxParts full parts, is left out, and then none is flagged complete.
+[[nodiscard]] std::vector<snapshot::Snapshot> splitIntoParts(snapshot::Snapshot whole) {
+    if (std::erase_if(whole.spawns, isTooBig<snapshot::SpawnRecord>) > 0) {
+        whole.flags = 0;
+    }
+    std::erase_if(whole.updates, isTooBig<snapshot::UpdateRecord>);
+    if (snapshot::computeWireSize(whole) <= network::protocol::kMaxMessageSize) {
         return {std::move(whole)};
     }
-
-    // Too big for one message: as many parts as needed, in increasing NetworkId, each as full as it can be.
-    std::vector<snapshot::Snapshot> parts;
-    size = network::protocol::kMaxMessageSize;  // no part yet: the first record starts one
-    for (snapshot::SpawnRecord& record : records) {
-        const std::size_t recordSize = snapshot::computeWireSize(record);
-        if (size + recordSize > network::protocol::kMaxMessageSize) {
-            if (parts.size() == snapshot::kMaxParts) {
-                complete = false;
-                break;
-            }
-            parts.push_back({.tick = tick});
-            size = snapshot::kEmptyPartSize;
-        }
-        size += recordSize;
-        parts.back().spawns.push_back(std::move(record));
-    }
-    const auto count = static_cast<std::uint8_t>(parts.size());
-    const std::uint8_t flags =
-        complete ? static_cast<std::uint8_t>(snapshot::kPart | snapshot::kComplete) : snapshot::kPart;
-    std::uint8_t index = 0;
-    for (snapshot::Snapshot& part : parts) {
-        part.flags = flags;
-        part.part = index++;
-        part.partCount = count;
-    }
-    return parts;
+    PartFiller parts{whole.tick};
+    const auto sizeOf = [](const auto& record) { return snapshot::computeWireSize(record); };
+    const bool placed = placeRecords(parts, whole.spawns, &snapshot::Snapshot::spawns, sizeOf) &&
+                        placeRecords(parts, whole.updates, &snapshot::Snapshot::updates, sizeOf) &&
+                        placeRecords(parts, whole.removals, &snapshot::Snapshot::removals,
+                                     [](const auto&) { return snapshot::kRemovalSize; }) &&
+                        placeRecords(parts, whole.despawns, &snapshot::Snapshot::despawns,
+                                     [](const auto&) { return snapshot::kDespawnSize; });
+    return parts.finish(placed && whole.flags == snapshot::kComplete);
 }
+
+/// @return The messages of @p parts, in order; nothing when one cannot be written.
+[[nodiscard]] std::optional<std::vector<network::Bytes>> encodeAll(const std::vector<snapshot::Snapshot>& parts) {
+    std::vector<network::Bytes> encoded;
+    encoded.reserve(parts.size());
+    for (const snapshot::Snapshot& part : parts) {
+        std::optional<network::Bytes> bytes = snapshot::encode(part);
+        if (!bytes) {
+            return std::nullopt;
+        }
+        encoded.push_back(std::move(*bytes));
+    }
+    return encoded;
+}
+
 /// @return The short ids of the components that differ between @p now and @p old, both sorted by short id: a value
 /// changed, or a component in one list only.
 [[nodiscard]] std::vector<std::uint16_t> changedShortIds(const std::vector<snapshot::ComponentValue>& now,
@@ -245,36 +288,44 @@ std::uint64_t ServerState::deltaKey(const std::uint32_t networkId, const std::ui
     return (static_cast<std::uint64_t>(networkId) << kShortIdBits) | shortId;
 }
 
-void ServerState::rememberFrame(const std::uint32_t tick,
-                                const std::map<std::uint32_t, snapshot::SpawnRecord>& records) {
+void ServerState::rememberFrame(const std::uint32_t tick, std::map<std::uint32_t, snapshot::SpawnRecord> records) {
     if (!_frames.empty() && _frames.back().tick >= tick) {
         _frames.clear();  // the ticks went back: what was remembered describes another run
+        _latest.clear();
     }
-    SnapshotFrame frame{.tick = tick, .records = records};
-    if (!_frames.empty()) {
-        const SnapshotFrame& previous = _frames.back();
-        for (const auto& [networkId, record] : frame.records) {
-            const auto before = previous.records.find(networkId);
-            if (before == previous.records.end()) {
-                continue;  // spawned since: a delta sends it whole
-            }
-            for (const std::uint16_t shortId : changedShortIds(record.components, before->second.components)) {
-                frame.changed.insert(deltaKey(networkId, shortId));
-            }
+    SnapshotFrame frame{.tick = tick};
+    frame.listed.reserve(records.size());
+    for (const auto& [networkId, record] : records) {
+        frame.listed.push_back(networkId);
+        const auto before = _latest.find(networkId);
+        if (before == _latest.end()) {
+            continue;  // spawned since: a delta sends it whole
         }
-        for (const auto& [networkId, record] : previous.records) {
-            if (!frame.records.contains(networkId)) {
-                frame.gone.push_back(networkId);
-            }
+        for (const std::uint16_t shortId : changedShortIds(record.components, before->second.components)) {
+            frame.changed.insert(deltaKey(networkId, shortId));
         }
     }
+    for (const auto& [networkId, record] : _latest) {
+        if (!records.contains(networkId)) {
+            frame.gone.push_back(networkId);
+        }
+    }
+    _latest = std::move(records);
     _frames.push_back(std::move(frame));
-    if (_frames.size() > kSnapshotHistory) {
+
+    // A world sent over several ticks is the base of the next delta: it is kept longer, but not for ever.
+    std::uint32_t needed = tick;
+    for (const ClientRecord& client : _clients | std::views::values) {
+        if (client.transfer.tick != 0) {
+            needed = std::min(needed, client.transfer.tick);
+        }
+    }
+    while (_frames.size() > kSnapshotHistory && (_frames.size() > kTransferHistory || _frames.front().tick < needed)) {
         _frames.pop_front();
     }
 }
 
-std::optional<network::Bytes> ServerState::buildDelta(const std::uint32_t base) const {
+std::optional<std::vector<network::Bytes>> ServerState::buildDelta(const std::uint32_t base) const {
     const auto start = std::ranges::find(_frames, base, &SnapshotFrame::tick);
     if (base == 0 || start == _frames.end() || std::next(start) == _frames.end()) {
         return std::nullopt;
@@ -287,10 +338,9 @@ std::optional<network::Bytes> ServerState::buildDelta(const std::uint32_t base) 
         changed.insert(frame->changed.begin(), frame->changed.end());
         gone.insert(frame->gone.begin(), frame->gone.end());
     }
-    const SnapshotFrame& now = _frames.back();
-    snapshot::Snapshot delta{.tick = now.tick};
-    for (const auto& [networkId, record] : now.records) {
-        if (!start->records.contains(networkId)) {
+    snapshot::Snapshot delta{.tick = _frames.back().tick};
+    for (const auto& [networkId, record] : _latest) {
+        if (!std::ranges::binary_search(start->listed, networkId)) {
             delta.spawns.push_back(record);
             continue;
         }
@@ -308,8 +358,8 @@ std::optional<network::Bytes> ServerState::buildDelta(const std::uint32_t base) 
     for (const std::uint64_t key : changed) {
         const auto networkId = static_cast<std::uint32_t>(key >> kShortIdBits);
         const auto shortId = static_cast<std::uint16_t>(key & std::numeric_limits<std::uint16_t>::max());
-        const auto record = now.records.find(networkId);
-        if (record != now.records.end() &&
+        const auto record = _latest.find(networkId);
+        if (record != _latest.end() &&
             std::ranges::find(record->second.components, shortId, &snapshot::ComponentValue::shortId) ==
                 record->second.components.end()) {
             delta.removals.push_back({.networkId = networkId, .shortId = shortId});
@@ -319,14 +369,63 @@ std::optional<network::Bytes> ServerState::buildDelta(const std::uint32_t base) 
         return std::pair{left.networkId, left.shortId} < std::pair{right.networkId, right.shortId};
     });
     for (const std::uint32_t networkId : gone) {
-        if (!now.records.contains(networkId)) {
+        if (!_latest.contains(networkId)) {
             delta.despawns.push_back(networkId);
         }
     }
-    if (snapshot::computeWireSize(delta) > network::protocol::kMaxMessageSize) {
+    const std::vector<snapshot::Snapshot> parts = splitIntoParts(std::move(delta));
+    if (parts.size() > kMaxPartsPerTick) {
         return std::nullopt;
     }
-    return snapshot::encode(delta);
+    return encodeAll(parts);
+}
+
+bool ServerState::continueTransfer(const network::ClientId client, ClientRecord& record,
+                                   std::vector<network::server::SendMessage>& commands) const {
+    Transfer& transfer = record.transfer;
+    if (record.lastAppliedSnapshot > transfer.tick) {
+        transfer = Transfer{};  // it holds a newer snapshot: this one is no longer the base of its deltas
+    }
+    if (!transfer.parts) {
+        return false;
+    }
+    if (record.lastAppliedSnapshot == transfer.tick) {
+        transfer.parts.reset();  // it has them all; the tick stays, for the server to remember it
+        return false;
+    }
+    if (!std::ranges::contains(_frames, transfer.tick, &SnapshotFrame::tick)) {
+        transfer = Transfer{};  // too old to send a delta from: start again from the world of now
+        return false;
+    }
+    // Round and round until the client confirms: a part that was lost comes back with the next round.
+    for (std::size_t sent = 0; sent < kMaxPartsPerTick; ++sent) {
+        network::Bytes payload = transfer.parts->at(transfer.next);
+        // The input the world of that tick had applied, not a later one: a client that predicts replays from it.
+        snapshot::setLastProcessedInput(payload, transfer.lastProcessedInput);
+        commands.push_back({.client = client, .channel = network::Channel::kUnreliable, .payload = std::move(payload)});
+        transfer.next = (transfer.next + 1) % transfer.parts->size();
+    }
+    return true;
+}
+
+void ServerState::appendSnapshot(const network::ClientId client, const EncodedParts& world,
+                                 std::vector<network::server::SendMessage>& commands) {
+    ClientRecord& record = _clients.at(client);
+    if (continueTransfer(client, record, commands)) {
+        return;
+    }
+    const std::uint32_t processed = record.inputs.lastProcessed();
+    const std::optional<std::vector<network::Bytes>> delta = buildDelta(record.lastAppliedSnapshot);
+    if (!delta && world->size() > kMaxPartsPerTick) {
+        record.transfer = Transfer{.tick = _serverTick, .lastProcessedInput = processed, .parts = world};
+        static_cast<void>(continueTransfer(client, record, commands));
+        return;
+    }
+    _deltaSnapshots += delta ? 1 : 0;
+    for (network::Bytes payload : delta ? *delta : *world) {
+        snapshot::setLastProcessedInput(payload, processed);
+        commands.push_back({.client = client, .channel = network::Channel::kUnreliable, .payload = std::move(payload)});
+    }
 }
 
 bool ServerState::hasClient(const network::ClientId client) const noexcept { return _clients.contains(client); }
@@ -656,29 +755,26 @@ std::vector<network::server::SendMessage> ServerState::buildSnapshots(const std:
     for (auto& [networkId, record] : records) {
         std::ranges::sort(record.components, std::ranges::less{}, &snapshot::ComponentValue::shortId);
     }
-    rememberFrame(tick, records);
-    std::vector<snapshot::SpawnRecord> listed;
-    listed.reserve(records.size());
-    for (auto& [networkId, record] : records) {
-        listed.push_back(std::move(record));
+    snapshot::Snapshot complete{.tick = tick, .flags = snapshot::kComplete};
+    complete.spawns.reserve(records.size());
+    for (const auto& [networkId, record] : records) {
+        complete.spawns.push_back(record);
     }
-    const std::vector<snapshot::Snapshot> parts = splitIntoParts(tick, std::move(listed));
-    std::size_t sent = 0;
+    const std::size_t total = records.size();
+    rememberFrame(tick, std::move(records));
+    const std::vector<snapshot::Snapshot> parts = splitIntoParts(std::move(complete));
+    std::size_t listed = 0;
     for (const snapshot::Snapshot& part : parts) {
-        sent += part.spawns.size();
+        listed += part.spawns.size();
     }
-    if (sent != records.size()) {
-        reportIncomplete(sent, records.size());
+    if (listed != total) {
+        reportIncomplete(listed, total);
     }
-    std::vector<network::Bytes> encoded;
-    encoded.reserve(parts.size());
-    for (const snapshot::Snapshot& part : parts) {
-        std::optional<network::Bytes> bytes = snapshot::encode(part);
-        if (!bytes) {
-            return {};
-        }
-        encoded.push_back(std::move(*bytes));
+    std::optional<std::vector<network::Bytes>> encoded = encodeAll(parts);
+    if (!encoded) {
+        return {};
     }
+    const auto world = std::make_shared<const std::vector<network::Bytes>>(std::move(*encoded));
 
     std::vector<network::ClientId> clients;
     clients.reserve(_clients.size());
@@ -687,21 +783,8 @@ std::vector<network::server::SendMessage> ServerState::buildSnapshots(const std:
     }
     std::ranges::sort(clients);
     std::vector<network::server::SendMessage> commands;
-    commands.reserve(clients.size() * encoded.size());
     for (const network::ClientId client : clients) {
-        if (std::optional<network::Bytes> delta = buildDelta(_clients.at(client).lastAppliedSnapshot)) {
-            snapshot::setLastProcessedInput(*delta, _clients.at(client).inputs.lastProcessed());
-            commands.push_back(
-                {.client = client, .channel = network::Channel::kUnreliable, .payload = std::move(*delta)});
-            ++_deltaSnapshots;
-            continue;
-        }
-        for (const network::Bytes& part : encoded) {
-            network::Bytes payload = part;
-            snapshot::setLastProcessedInput(payload, _clients.at(client).inputs.lastProcessed());
-            commands.push_back(
-                {.client = client, .channel = network::Channel::kUnreliable, .payload = std::move(payload)});
-        }
+        appendSnapshot(client, world, commands);
     }
     return commands;
 }

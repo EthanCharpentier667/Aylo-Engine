@@ -29,6 +29,7 @@
 #include "aylo/network/Types.hpp"
 #include "aylo/network/admin/AdminServer.hpp"
 #include "aylo/network/admin/AdminSettings.hpp"
+#include "aylo/network/protocol/Constants.hpp"
 #include "aylo/network/server/NetServer.hpp"
 #include "aylo/network/server/RoomMessages.hpp"
 #include "aylo/replication/Export.hpp"
@@ -66,6 +67,13 @@ class AYLO_REPLICATION_API ServerState {
     /// @brief How many snapshots the server remembers to build deltas from: about one second at 60 Hz. A client whose
     /// last confirmed snapshot is older gets a complete snapshot.
     static constexpr std::size_t kSnapshotHistory = 64;
+    /// @brief How many snapshots the server remembers while a client receives a world over several ticks: the tick of
+    /// that world must still be known once the client confirms it.
+    static constexpr std::size_t kTransferHistory = 256;
+    /// @brief The most messages of snapshots a client is sent in a tick. The transport drops what does not fit in
+    /// network::protocol::kMaxDatagramsPerFlush datagrams: some are left for the reliable messages.
+    static constexpr std::size_t kMaxPartsPerTick = 6;
+    static_assert(kMaxPartsPerTick < network::protocol::kMaxDatagramsPerFlush);
 
     /// @brief Gives the time of the transport.
     using TimeSource = std::function<network::TimePoint()>;
@@ -228,13 +236,14 @@ class AYLO_REPLICATION_API ServerState {
     [[nodiscard]] bool isSnapshotDue(std::uint32_t tick) const noexcept;
 
     /// @brief Forgets the entities that are not alive, then writes one snapshot per connected client: a delta from the
-    /// last snapshot the client confirmed when the server still remembers it (kSnapshotHistory) and the delta fits in
-    /// one message, else the complete world. A complete snapshot that does not fit in one message is split into parts
-    /// (snapshot::kPart), all sent in the same tick.
+    /// last snapshot the client confirmed when the server still remembers it (kSnapshotHistory), else the complete
+    /// world. One that does not fit in one message is split into parts (snapshot::kPart), all sent in the same tick, at
+    /// most kMaxPartsPerTick. A delta that needs more gives the complete world instead, and a world that needs more is
+    /// sent over several ticks: the client gets the parts of this tick's world, again and again, until it confirms it.
     /// @param tick The server tick the snapshots carry.
     /// @param replicated The queries of the replicated components, one per component in the order of
     /// query::listReplicatedComponents().
-    /// @return One command per connected client and part, by client id then part; empty when nobody is connected.
+    /// @return One command per connected client and part sent now, by client id; empty when nobody is connected.
     [[nodiscard]] std::vector<network::server::SendMessage> buildSnapshots(std::uint32_t tick,
                                                                            const ecs::DynamicQueries& replicated);
 
@@ -247,18 +256,30 @@ class AYLO_REPLICATION_API ServerState {
     void sendStates(const ecs::States& states);
 
   private:
+    /// @brief The messages of a snapshot, shared by the clients they are sent to.
+    using EncodedParts = std::shared_ptr<const std::vector<network::Bytes>>;
+
+    /// @brief A complete world too big for one tick, on its way to a client.
+    struct Transfer {
+        std::uint32_t tick{0};  ///< The tick of the world, 0 for none. Kept until it confirms a newer one.
+        std::uint32_t lastProcessedInput{0};  ///< The last input of the client applied at that tick.
+        EncodedParts parts;                   ///< Its messages; null once the client confirmed it.
+        std::size_t next{0};                  ///< The part to send next.
+    };
+
     /// @brief What the server keeps of a connected client.
     struct ClientRecord {
         input::InputBuffer inputs;                               ///< Its inputs, waiting for their tick.
         std::uint32_t lastAppliedSnapshot{0};                    ///< The tick of the last snapshot it says it applied.
         std::size_t pendingPackets{0};                           ///< Its custom packets waiting for takePackets().
         std::map<std::string, std::string, std::less<>> states;  ///< The last value of each machine it was sent.
+        Transfer transfer;                                       ///< The world it is being sent over several ticks.
     };
 
-    /// @brief The components of every entity listed in a snapshot, and what changed since the snapshot before.
+    /// @brief The entities listed in a snapshot, and what changed since the snapshot before.
     struct SnapshotFrame {
-        std::uint32_t tick{0};                                   ///< The server tick of the snapshot.
-        std::map<std::uint32_t, snapshot::SpawnRecord> records;  ///< By NetworkId: every component as written.
+        std::uint32_t tick{0};                      ///< The server tick of the snapshot.
+        std::vector<std::uint32_t> listed;          ///< The NetworkIds of its entities, in increasing order.
         std::unordered_set<std::uint64_t> changed;  ///< deltaKey() of the components changed, added or removed.
         std::vector<std::uint32_t> gone;            ///< The NetworkIds of the entities listed before and not now.
     };
@@ -267,11 +288,21 @@ class AYLO_REPLICATION_API ServerState {
     [[nodiscard]] static std::uint64_t deltaKey(std::uint32_t networkId, std::uint16_t shortId) noexcept;
 
     /// @brief Remembers the snapshot of the tick, with what changed since the last one, and forgets the oldest.
-    void rememberFrame(std::uint32_t tick, const std::map<std::uint32_t, snapshot::SpawnRecord>& records);
+    void rememberFrame(std::uint32_t tick, std::map<std::uint32_t, snapshot::SpawnRecord> records);
 
-    /// @return What changed since the snapshot @p base, which the client applied whole, encoded; none: the server
-    /// does not remember it, or the delta does not fit in one message.
-    [[nodiscard]] std::optional<network::Bytes> buildDelta(std::uint32_t base) const;
+    /// @return What changed since the snapshot @p base, which the client applied whole, as messages; none: the server
+    /// does not remember it, or the delta does not fit in kMaxPartsPerTick messages.
+    [[nodiscard]] std::optional<std::vector<network::Bytes>> buildDelta(std::uint32_t base) const;
+
+    /// @brief Adds the next parts of the world @p client is being sent over several ticks to @p commands.
+    /// @return Whether it is being sent one: false once it confirmed it, or when it took too long.
+    bool continueTransfer(network::ClientId client, ClientRecord& record,
+                          std::vector<network::server::SendMessage>& commands) const;
+
+    /// @brief Adds this tick's snapshot of @p client to @p commands.
+    /// @param world The complete world of this tick.
+    void appendSnapshot(network::ClientId client, const EncodedParts& world,
+                        std::vector<network::server::SendMessage>& commands);
 
     /// @brief Counts a protocol error of @p client with the transport, which disconnects a client that makes too many.
     /// Nothing before start().
@@ -306,10 +337,11 @@ class AYLO_REPLICATION_API ServerState {
     std::vector<RawPacket> _packets;                               ///< Custom packets waiting for takePackets().
     std::size_t _droppedPackets{0};                                ///< Custom packets dropped for lack of room.
     std::size_t _ignoredMessages{0};                               ///< Messages that were not inputs of a client.
-    std::deque<SnapshotFrame> _frames;               ///< The last snapshots, the newest last, at most kSnapshotHistory.
-    std::size_t _deltaSnapshots{0};                  ///< Delta snapshots sent.
-    std::size_t _incompleteSnapshots{0};             ///< Snapshots that did not list every entity.
-    std::optional<network::TimePoint> _lastWarning;  ///< When the last warning was written.
+    std::deque<SnapshotFrame> _frames;  ///< The last snapshots, the newest last (kSnapshotHistory, kTransferHistory).
+    std::map<std::uint32_t, snapshot::SpawnRecord> _latest;  ///< The entities of the newest, with every component.
+    std::size_t _deltaSnapshots{0};                          ///< Delta snapshots sent.
+    std::size_t _incompleteSnapshots{0};                     ///< Snapshots that did not list every entity.
+    std::optional<network::TimePoint> _lastWarning;          ///< When the last warning was written.
 };
 
 AYLO_ECS_RESOURCE(ServerState, "net.ServerState");
