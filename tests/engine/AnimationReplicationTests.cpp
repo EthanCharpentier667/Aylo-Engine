@@ -7,6 +7,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <functional>
@@ -198,6 +199,20 @@ TEST(AnimationReplication, TwoClientsShowTheServersStatesOnEveryLayer) {
         EXPECT_NEAR(followed->time, serverComponents.get<Animator>(hero)->time, 0.25F);
     }
 
+    // Slow motion, and an arm slower still: on every side, from the server alone.
+    {
+        auto animator = serverComponents.getMut<Animator>(hero);
+        animator->timeScale = 0.25F;
+        aylo::plugins::animation::setLayerSpeed(*animator, id("upper"), 0.5F);
+    }
+    EXPECT_TRUE(runUntil([&clients] {
+        return std::ranges::all_of(clients, [](const std::unique_ptr<Side>& client) {
+            const Animator* followed = animatorOf(*client);
+            return followed->timeScale == 0.25F && followed->layerSpeeds == std::vector<float>{0.5F} &&
+                   followed->layerSpeedNames == std::vector<AssetId>{id("upper")};
+        });
+    }));
+
     // A few bytes a character: what a snapshot sends when it changed.
     const AnimatorSync* sync = serverComponents.get<AnimatorSync>(hero);
     ASSERT_NE(sync, nullptr);
@@ -205,6 +220,7 @@ TEST(AnimationReplication, TwoClientsShowTheServersStatesOnEveryLayer) {
     ASSERT_NE(info, nullptr);
     const std::size_t bytes =
         aylo::replication::serialization::computeWireSize(info->type, std::as_bytes(std::span{sync, 1}));
-    std::cout << "[ animation ] an AnimatorSync of two layers and two parameters is " << bytes << " bytes\n";
+    std::cout << "[ animation ] an AnimatorSync of two layers, two parameters and a layer speed is " << bytes
+              << " bytes\n";
     EXPECT_LE(bytes, 128U);
 }
