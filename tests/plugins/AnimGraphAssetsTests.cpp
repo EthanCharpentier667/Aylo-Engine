@@ -11,6 +11,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "SkinnedModels.hpp"
 #include "TestModels.hpp"
@@ -85,6 +86,27 @@ TEST(AnimGraphAssets, AFileThatCannotBeReadFailsNamingItOnce) {
         EXPECT_TRUE(entry->error.starts_with("Animation graph '" + entry->path + "'")) << entry->error;
     }
     EXPECT_TRUE(files.graphs.readQueued().empty());
+}
+
+TEST(AnimGraphAssets, ReplacesAGraphWithoutTouchingItsFile) {
+    Graphs files;
+    files.folder.write("hero.animgraph", kTwoStates);
+    const AssetId id = files.graphs.load("hero.animgraph");
+    static_cast<void>(files.graphs.read(id));
+    aylo::plugins::animation::AnimGraph edited = *files.graphs.get(id)->graph;
+    edited.states.pop_back();
+    edited.transitions.clear();
+    edited.path = "elsewhere";
+
+    EXPECT_TRUE(files.graphs.replace(id, std::move(edited)));
+    const AnimGraphAssets::Entry* entry = files.graphs.get(id);
+    EXPECT_EQ(entry->graph->states.size(), 1U);
+    EXPECT_EQ(entry->graph->path, "hero.animgraph");
+    EXPECT_EQ(entry->version, 1U);
+    EXPECT_FALSE(files.graphs.replace(AssetId::fromPath("other.animgraph"), {}));
+    EXPECT_TRUE(files.graphs.reload("hero.animgraph"));
+    EXPECT_EQ(files.graphs.get(id)->graph->states.size(), 2U);
+    EXPECT_EQ(files.graphs.get(id)->version, 2U);
 }
 
 TEST(AnimGraphReloadable, ReadsAGraphAgainAndKeepsTheLastOneWhenTheFileIsBroken) {

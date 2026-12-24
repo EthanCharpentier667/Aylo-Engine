@@ -113,7 +113,7 @@ TEST(AnimGraph, NamesTheFileTheLineAndTheColumnOfAMistake) {
     EXPECT_EQ(errorOf("[state name=\"idle\" clip=Idle]\n"), "hero.animgraph:1:25: 'clip' must be a string, in quotes");
     EXPECT_EQ(errorOf("[state name=\"idle\" colour=\"red\"]\n"),
               "hero.animgraph:1:20: unknown 'colour' of a state, expected 'name', 'clip', 'animations', 'speed', "
-              "'loop', 'x', 'y', 'rootMotion'");
+              "'loop', 'x', 'y', 'rootMotion', 'editorX', 'editorY'");
     EXPECT_EQ(errorOf("[state name=\"idle\"]\n[transition from=\"idle\" to=\"run\" exit=1]\n"),
               "hero.animgraph:2:28: unknown state 'run'");
     EXPECT_EQ(errorOf("# nothing\n"), "hero.animgraph: an animation graph needs a [state]");
