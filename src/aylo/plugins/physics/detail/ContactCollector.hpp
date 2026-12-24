@@ -13,11 +13,13 @@
 #include <Jolt/Physics/Body/Body.h>
 #include <Jolt/Physics/Body/BodyID.h>
 #include <Jolt/Physics/Body/BodyInterface.h>
+#include <Jolt/Physics/Collision/CollideShape.h>
 #include <Jolt/Physics/Collision/ContactListener.h>
 #include <Jolt/Physics/Collision/Shape/SubShapeIDPair.h>
 
 #include <cstdint>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "plugins/physics/Export.hpp"
@@ -57,6 +59,9 @@ class AYLO_PLUGIN_PHYSICS_API ContactCollector final : public JPH::ContactListen
     ContactCollector(ContactCollector&& other) noexcept = delete;
     ContactCollector& operator=(ContactCollector&& other) noexcept = delete;
 
+    /// @brief Jolt: two bodies are about to touch. Refuses the pairs ignorePair() named.
+    JPH::ValidateResult OnContactValidate(const JPH::Body& first, const JPH::Body& second, JPH::RVec3Arg baseOffset,
+                                          const JPH::CollideShapeResult& result) override;
     /// @brief Jolt: two sub-shapes started touching. Records a start when it is the pair's first contact.
     void OnContactAdded(const JPH::Body& first, const JPH::Body& second, const JPH::ContactManifold& manifold,
                         JPH::ContactSettings& settings) override;
@@ -73,6 +78,11 @@ class AYLO_PLUGIN_PHYSICS_API ContactCollector final : public JPH::ContactListen
     /// @brief Forgets the pairs of a body about to be destroyed, so they never report an end: its entity is despawned,
     /// lost its collider, or is rebuilt with a new body.
     void forget(JPH::BodyID body);
+    /// @brief Keeps two bodies from touching, as long as each call is not undone by a heedPair(): two jointed bodies.
+    /// @details Jolt asks again only for bodies whose contact cache is invalidated.
+    void ignorePair(JPH::BodyID first, JPH::BodyID second);
+    /// @brief Undoes one ignorePair() of the same bodies.
+    void heedPair(JPH::BodyID first, JPH::BodyID second);
 
   private:
     /// @brief A pair of bodies in contact, remembered while it lasts.
@@ -84,9 +94,10 @@ class AYLO_PLUGIN_PHYSICS_API ContactCollector final : public JPH::ContactListen
         bool asleep = false;         ///< Its contacts were removed because a body fell asleep: they come back.
     };
 
-    std::vector<ContactEvent> _events;               ///< Filled by the callbacks, emptied by take().
-    std::unordered_map<std::uint64_t, Pair> _pairs;  ///< The pairs in contact, by their two body ids packed.
-    std::vector<std::uint64_t> _endings;             ///< Pairs whose last contact the step removed, for settle().
+    std::vector<ContactEvent> _events;                ///< Filled by the callbacks, emptied by take().
+    std::unordered_map<std::uint64_t, Pair> _pairs;   ///< The pairs in contact, by their two body ids packed.
+    std::vector<std::uint64_t> _endings;              ///< Pairs whose last contact the step removed, for settle().
+    std::unordered_multiset<std::uint64_t> _ignored;  ///< The pairs that never touch, once per ignorePair().
 };
 
 }  // namespace aylo::plugins::physics::detail
