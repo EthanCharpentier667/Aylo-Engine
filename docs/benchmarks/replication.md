@@ -36,8 +36,8 @@ Each entity has a `Position` (two `f32`) and sometimes a `Follow` (an entity).
 - **A delta from base `B` sends everything that changed in any snapshot since `B`**, because the client may already
   hold a newer one. With 100 ms of delay a client confirms about 6 snapshots late, so a value that changes every tick is
   sent every tick, and one that changes once is sent about 6 times. That is why the busy game saves less.
-- **A delta too big for one message gives the complete world**, split into parts: a burst (a level loading, a hundred
-  entities spawning at once) costs what it costs today.
+- **A delta too big for one message is split into parts**, and past six it gives the complete world: a burst (a level
+  loading, a thousand entities spawning at once) costs up to six messages a tick until the client has it.
 
 ## What next
 

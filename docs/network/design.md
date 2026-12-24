@@ -623,7 +623,8 @@ Each `kInput` confirms the last snapshot the client **applied whole** (every par
 | The client confirmed | It gets |
 |---|---|
 | Nothing yet, or a snapshot older than the 64 the server remembers | the **complete** world (`kComplete`), split into parts if it does not fit in one message |
-| Snapshot `B`, still remembered | a **delta** from `B`, in one message (below) |
+| Snapshot `B`, still remembered | a **delta** from `B` (below), split into parts if it does not fit in one message, at most `kMaxPartsPerTick` (6) |
+| Snapshot `B`, but the delta needs more parts than that | the complete world |
 
 A delta from `B` holds:
 
@@ -634,8 +635,7 @@ A delta from `B` holds:
 
 A delta lists what changed in any snapshot since `B`, not only between `B` and now: the client may hold a newer
 snapshot than the one its confirmation names (the confirmation is on its way), and a value that changed and came back
-since `B` must reach it too. Applying the delta to any state between `B` and now therefore gives the state now. A
-delta that does not fit in one message gives the complete world instead. The comparison is on the encoded bytes, so it
+since `B` must reach it too. Applying the delta to any state between `B` and now therefore gives the state now. The comparison is on the encoded bytes, so it
 needs nothing from the ECS and works the same for C++ and Luau components.
 
 A snapshot applied in part does not count: a client confirms only what it applied whole, so the server never bases a
@@ -644,8 +644,24 @@ delta on a state the client does not hold.
 **Confirmations are application-level.** Packet-level acks cannot be used: a client may receive a snapshot and drop it
 because a newer one already arrived, and the transport would still ack the datagram.
 
-**Size budget.** A complete snapshot that does not fit in one message is split into parts (`kPart`), each with whole
-entities; an entity too big for a message of its own is left out, and the snapshot is then not complete.
+**Size budget.** A snapshot that does not fit in one message is split into parts (`kPart`), each with whole records; an
+entity too big for a message of its own is left out, and the snapshot is then not complete. The transport drops the
+unreliable messages past 8 datagrams a flush (`kMaxDatagramsPerFlush`), so the server sends a client at most
+`kMaxPartsPerTick` (6) snapshot messages a tick and leaves the rest to the reliable ones.
+
+**A world larger than a tick.** A complete world of more than 6 parts is sent over several ticks (`ServerState::Transfer`):
+
+- the server keeps the parts of the world of tick `T` and sends the next 6 at every snapshot, round and round, until the
+  client confirms `T`. A lost part comes back with the next round, so losses cost time, never the whole world again;
+- meanwhile the client gets nothing newer. Then it gets the delta from `T`, or another world if too much changed: a
+  large world that never rests reaches the client a few times a second instead of 60;
+- `T` must still be remembered once confirmed: the history grows up to 256 snapshots (`kTransferHistory`) while a client
+  needs it, then the transfer starts again from the world of that moment. A remembered snapshot holds ids and what
+  changed, not values: only the newest keeps those;
+- the parts carry the last input applied at `T`, not a later one, so that prediction replays from the right place.
+
+The limit left is 255 parts, about 250 KB of replicated data: past it the last entities are left out, and the server
+says so in its log, at most every 5 seconds (`reportIncomplete()`).
 
 **Client side:**
 
@@ -653,7 +669,7 @@ entities; an entity too big for a message of its own is left out, and the snapsh
 2. Otherwise it is applied in order: spawns (create the entity if it does not exist, then set its
    components), updates (set, adding the component if missing), removals, despawns.
 3. `kEntity` fields are resolved after the spawns, so they can refer to entities spawned by the same
-   snapshot.
+   snapshot. One that refers to an entity of a part not received yet is null until every part is in, then set.
 4. Components that are interpolated are written to their `Interpolated` buffer instead of being displayed
    directly. The entity the local player controls (its `Owner` is this client) is the exception: it is written as
    each snapshot gives it, predicted and reconciled when the game predicts

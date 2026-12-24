@@ -2425,7 +2425,8 @@ own pace.
     - updates, removals and despawns are empty in M1.
     The body is the same for every client: build it once and only change the header.
 11. Each snapshot, or each of its parts, becomes a `SendMessage{client, kUnreliable, bytes}` command given to
-    `NetServer::execute`, then `NetServer::flush`. Never more than one snapshot (all its parts) per client per frame.
+    `NetServer::execute`, then `NetServer::flush`. Never more than one snapshot (all its parts) per client per frame, and at most
+    `kMaxPartsPerTick` messages: a larger world goes over several ticks ([design 7.4](design.md#74-snapshots-server--client)).
 
 **Snapshot layout** (design 7.4 plus the `flags` byte of deviation 1; this is the final layout, M2 only changes what
 the server puts in it):
