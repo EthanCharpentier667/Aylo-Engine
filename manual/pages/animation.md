@@ -554,6 +554,69 @@ The rotation is in the model's axes, not the world's: for a target in the world,
 the model's rotation first. The rest of the bone's axes depend on the rig (which way a head bone looks at rest); try
 a rotation on your model and keep the one that fits.
 
+### Feet on the ground, eyes on a target: IK and look-at
+
+Two constraints do the usual procedural work for you after the animation, on the entity of an exposed bone:
+
+- `aylo.TwoBoneIK` bends a leg or an arm so that its end reaches a point: a foot on a step or a slope, a hand on a
+  handle. Put it on the **end** bone (the foot, the hand); its parent (the knee, the elbow) and grandparent (the hip,
+  the shoulder) bend with it. Only the end bone needs to be exposed.
+- `aylo.LookAt` turns a bone so that one of its axes points at a point: a head following the player, a turret.
+
+Both take their `target` **in the world**: the plugin brings it into the model's axes, where the character is this
+frame. Add the component to the bone entity once, then write its `target` every frame.
+
+```luau
+-- Each foot stands on the ground under it, found by a ray.
+engine.ecs.system("game.PlantFeet", {
+	phase = "Update",
+	query = { read = { "aylo.Transform3D" }, with = { "game.Hero" } },
+	components = { write = { "aylo.TwoBoneIK" } },
+	calls = { "aylo.animation.bone", "aylo.physics.raycast3D" },
+	run = function(ctx)
+		for hero, transform in ctx.query do
+			for _, name in { "foot_l", "foot_r" } do
+				local foot = engine.animation.bone(ctx, hero, name)
+				local hit = engine.physics.raycast3D(ctx, transform.position + vector.create(0, 1, 0),
+					vector.create(0, -1, 0), 2, { ignore = hero })
+				if foot and hit then
+					local ik = ctx:get(foot, "aylo.TwoBoneIK")
+					if ik then
+						ik.target = hit.point
+					else
+						ctx.commands:add(foot, "aylo.TwoBoneIK", { target = hit.point })
+					end
+				end
+			end
+		end
+	end,
+})
+```
+
+Cast each ray from above where the animation puts that foot: here from the character's position for short, from
+the foot's side in a real game (`engine.math.quat.rotate(transform.rotation, vector.create(0.1, 0, 0))` for a foot 10
+cm to the left). The animator lists `exposedBones = { engine.assetId("foot_l"), engine.assetId("foot_r") }`.
+
+The knee bends the way the animation bends it. To choose, set `usePole = true` and a `pole`, a point in the world
+the knee (or the elbow) points toward: in front of the character for a knee, behind it for an elbow. The foot keeps
+the orientation the animation gives it; to lay it flat on a slope, turn it with its `aylo.Bone` `rotation` (above),
+from the ray's `normal`. A target out of reach stretches the leg straight toward it.
+
+```luau
+-- The head follows the player, but turns no more than 70 degrees from where the animation points it.
+ctx.commands:add(head, "aylo.LookAt", { target = playerPosition, maxAngle = math.rad(70), weight = 0.8 })
+```
+
+`axis` is the bone's own axis that should point at the target, `(0, 0, 1)` by default; it depends on the rig, as for
+`rotation`: try `(0, 1, 0)` on a Blender rig, whose bones run along their `y`. `weight` blends each constraint with
+the animation (`0`: the animation alone), so you can fade a constraint in and out: bring `weight` down to `0` while the
+character jumps.
+
+The constraints are not sent over the network: like the bone entities, each side has its own. Run the system that
+sets them on the side that draws them, the client (`side = "client"`), or on both when the server needs the bones in
+place too (a hitbox on a hand). Several constraints on one animated entity run from the top of the skeleton down; on
+one bone, the IK before the look-at.
+
 ## List the clips of a model
 
 ```luau
@@ -658,6 +721,28 @@ the network.
 | `name` | asset | | The bone's name, as `engine.assetId("hand_r")` |
 | `rotation` | quaternion `{ x, y, z, w }` | the identity | Where a script turns the bone, in the model's axes |
 | `weight` | number | `0` | How much of `rotation` replaces the animation: `0` none, `1` all |
+
+### aylo.TwoBoneIK
+
+On the entity of the end bone of a chain of three (a foot, a hand). Both sides, not sent over the network.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `target` | vector | `(0, 0, 0)` | Where the end bone goes, in the world |
+| `pole` | vector | `(0, 0, 0)` | With `usePole`, a point in the world the middle bone (the knee) points toward |
+| `usePole` | boolean | `false` | Whether `pole` chooses the bend; `false`: the animation's bend |
+| `weight` | number | `1` | `0`: the animation alone; `1`: the constraint alone |
+
+### aylo.LookAt
+
+On the entity of an exposed bone. Both sides, not sent over the network.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `target` | vector | `(0, 0, 0)` | The point to look at, in the world |
+| `axis` | vector | `(0, 0, 1)` | The bone's own axis that points at it |
+| `maxAngle` | number | `math.pi` | Radians the bone may turn from where the animation points it |
+| `weight` | number | `1` | `0`: the animation alone; `1`: the constraint alone |
 
 ### aylo.RootMotion
 
