@@ -70,7 +70,10 @@ engine.ecs.system("atelier.SpawnLights", {
 			["aylo.Environment3D"] = {
 				ambient = vector.create(0.08, 0.06, 0.045),
 				shadowResolution = 2048,
-				shadowDistance = 20,
+				-- One shadow map of the sun for the whole room, wall to wall. Split in cascades, the map near the
+				-- camera is too short to hold the roof: the sun went through it, in a straight band on the floor.
+				shadowCascades = 1,
+				shadowDistance = 16,
 				-- A sky seen through the window, which does not light the room: the lights above do.
 				skyGradient = true,
 				skyTop = vector.create(0.4, 0.55, 0.9),
