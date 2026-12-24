@@ -922,3 +922,193 @@ TEST(ScriptPhysics, TheManualsFormsExampleMovesTheShip) {
     EXPECT_EQ(errors, "");
     EXPECT_EQ(server.run("assert(math.abs(probe.shipX - 79.5) < 0.1, tostring(probe.shipX))"), "");
 }
+
+namespace {
+/// @brief The examples of manual/pages/physics.md, "Joints", as written there: a door on its frame, and the system that
+/// opens it.
+constexpr const char* kManualDoor = R"(
+engine.ecs.component("game.Door", { fields = { open = "bool" } })
+
+engine.ecs.system("game.SpawnDoor", {
+	phase = "Startup",
+	run = function(ctx)
+		local frame = ctx.commands:spawn({
+			["aylo.Transform3D"] = { position = vector.create(0, 1, 0) },
+			["aylo.Collider3D"] = { size = vector.create(0.2, 2, 0.2) },
+		})
+		ctx.commands:spawn({
+			["game.Door"] = { open = true },
+			["aylo.Transform3D"] = { position = vector.create(0.6, 1, 0) },
+			["aylo.Collider3D"] = { size = vector.create(1, 2, 0.1) },
+			["aylo.RigidBody"] = { mass = 20 },
+			["aylo.Joint3D"] = {
+				type = "hinge",
+				connected = frame,
+				anchor = vector.create(-0.6, 0, 0), -- the frame's place, seen from the door's centre
+				useLimits = true,
+				lower = 0,
+				upper = math.rad(90),
+				motor = true,
+			},
+		})
+	end,
+})
+
+engine.ecs.system("game.MoveDoors", {
+	phase = "FixedUpdate",
+	query = { read = { "game.Door" }, write = { "aylo.Joint3D" } },
+	before = { "aylo.Physics.SyncJoints" },
+	run = function(ctx)
+		for _, door, joint in ctx.query do
+			joint.motorSpeed = if door.open then 2 else -2
+		end
+	end,
+})
+)";
+}  // namespace
+
+TEST(ScriptPhysics, TheManualsDoorOpensOnItsHingeAndStopsAtItsLimit) {
+    ServerScripts server;
+    ASSERT_EQ(server.run(kManualDoor), "");
+    ASSERT_EQ(server.run(R"(
+        engine.ecs.system("game.Look", {
+            phase = "PostUpdate",
+            query = { read = { "aylo.Transform3D", "aylo.Joint3D" } },
+            run = function(ctx)
+                for _, transform, joint in ctx.query do
+                    probe.type = joint.type
+                    probe.x = transform.position.x
+                    probe.z = transform.position.z
+                end
+            end,
+        })
+    )"),
+              "");
+
+    testing::internal::CaptureStderr();
+    for (int frame = 0; frame < 100; ++frame) {
+        server.app.runFrame();  // Two seconds: a right angle at 2 radians per second takes less than one.
+    }
+    EXPECT_EQ(testing::internal::GetCapturedStderr(), "");
+
+    EXPECT_EQ(server.run(R"(assert(probe.type == "hinge", tostring(probe.type)))"), "");
+    // A quarter turn around Y takes the door from +X to -Z.
+    EXPECT_EQ(server.run("assert(math.abs(probe.x) < 0.05 and math.abs(probe.z + 0.6) < 0.05, "
+                         "tostring(probe.x) .. ', ' .. tostring(probe.z))"),
+              "");
+}
+
+TEST(ScriptPhysics, AJointIsGoneOnceTheOtherEntityIsDespawned) {
+    ServerScripts server;
+    ASSERT_EQ(server.run(R"(
+        engine.ecs.component("game.Hook", { fields = {} })
+        local frame = 0
+        engine.ecs.system("game.Spawn", {
+            phase = "Update",
+            query = { with = { "game.Hook" } },
+            run = function(ctx)
+                frame += 1
+                if frame == 1 then
+                    local hook = ctx.commands:spawn({
+                        ["game.Hook"] = {},
+                        ["aylo.Transform2D"] = { position = { x = 0, y = 0 } },
+                        ["aylo.Collider"] = {},
+                    })
+                    ctx.commands:spawn({
+                        ["aylo.Transform2D"] = { position = { x = 0, y = 100 } },
+                        ["aylo.Collider"] = {},
+                        ["aylo.RigidBody"] = {},
+                        ["aylo.Joint"] = { type = "distance", connected = hook },
+                    })
+                elseif frame == 6 then
+                    for hook in ctx.query do ctx.commands:despawn(hook) end
+                end
+            end,
+        })
+        engine.ecs.system("game.Count", {
+            phase = "PostUpdate",
+            query = { with = { "aylo.Joint" } },
+            run = function(ctx)
+                probe.joints = 0
+                for _ in ctx.query do probe.joints += 1 end
+                if frame == 5 then probe.before = probe.joints end
+            end,
+        })
+    )"),
+              "");
+
+    server.runFrames();
+
+    EXPECT_EQ(server.run("assert(probe.before == 1 and probe.joints == 0, "
+                         "tostring(probe.before) .. ', ' .. tostring(probe.joints))"),
+              "");
+}
+
+namespace {
+/// @brief The example of manual/pages/physics.md, "A rope and a lift", as written there; run in a system.
+constexpr const char* kManualRopeAndLift = R"(
+-- 2D: a lamp that hangs at most 120 units under a hook of the world
+ctx.commands:spawn({
+	["aylo.Transform2D"] = { position = { x = 400, y = 150 } },
+	["aylo.Collider"] = { shape = "circle", radius = 12 },
+	["aylo.RigidBody"] = {},
+	["aylo.Joint"] = {
+		type = "distance",
+		connectedAnchor = { x = 400, y = 100 }, -- nothing connected: a point of the world
+		useLimits = true,
+		upper = 120,
+	},
+})
+-- 3D: a platform that goes up 4 metres and stays there; give it motorSpeed = -1 to bring it down
+ctx.commands:spawn({
+	["aylo.Transform3D"] = { position = vector.create(0, 0, 0) },
+	["aylo.Collider3D"] = { size = vector.create(2, 0.2, 2) },
+	["aylo.RigidBody"] = { mass = 200 },
+	["aylo.Joint3D"] = {
+		type = "slider",
+		axis = vector.create(0, 1, 0),
+		useLimits = true,
+		upper = 4,
+		motor = true,
+		motorSpeed = 1,
+		motorForce = 5000, -- newtons: enough for its 200 kg and a few players
+	},
+})
+)";
+}  // namespace
+
+TEST(ScriptPhysics, TheManualsRopeAndLiftReachTheirLimits) {
+    ServerScripts server;
+    ASSERT_EQ(server.run(std::string{R"(
+        engine.ecs.system("game.Pull", {
+            phase = "FixedUpdate",
+            query = { with = { "aylo.Joint" } },
+            before = { "aylo.Physics.Step" },
+            run = function(ctx)
+                for lamp in ctx.query do engine.physics.applyForce(ctx, lamp, { x = 0, y = 500 }) end
+            end,
+        })
+        engine.ecs.system("game.Look", {
+            phase = "PostUpdate",
+            query = { read = { "aylo.Transform2D" }, with = { "aylo.Joint" } },
+            run = function(ctx)
+                for _, transform in ctx.query do probe.lamp = transform.position.y end
+            end,
+        })
+        engine.ecs.system("game.LookUp", {
+            phase = "PostUpdate",
+            query = { read = { "aylo.Transform3D" } },
+            run = function(ctx)
+                for _, transform in ctx.query do probe.lift = transform.position.y end
+            end,
+        })
+        engine.ecs.system("game.Spawn", { phase = "Startup", run = function(ctx)
+    )"} + kManualRopeAndLift +
+                         "end })"),
+              "");
+    for (int frame = 0; frame < 300; ++frame) {
+        server.app.runFrame();  // Six seconds.
+    }
+    EXPECT_EQ(server.run("assert(math.abs(probe.lamp - 220) < 2, tostring(probe.lamp))"), "");
+    EXPECT_EQ(server.run("assert(math.abs(probe.lift - 4) < 0.05, tostring(probe.lift))"), "");
+}
