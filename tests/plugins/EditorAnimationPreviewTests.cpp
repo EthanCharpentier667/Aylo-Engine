@@ -22,6 +22,7 @@
 #include "aylo/ecs/resource/Resources.hpp"
 #include "aylo/ecs/world/World.hpp"
 #include "editor/anim/AnimGraphEdit.hpp"
+#include "editor/anim/AnimationDebug.hpp"
 #include "editor/anim/AnimationPreview.hpp"
 #include "plugins/AssetDirectory.hpp"
 #include "plugins/animation/AnimGraph.hpp"
@@ -208,4 +209,33 @@ TEST_F(AnimationPreviewTest, AMarkerPlacedInTheEditorFiresInTheGame) {
         heard.push_back(std::string{event.name.view()});
     }
     EXPECT_EQ(heard, std::vector<std::string>{"footstep"});
+}
+
+TEST_F(AnimationPreviewTest, ADebuggedAnimatorShowsItsBonesAndWhereItsGraphIs) {
+    folder.write("models/debug.animgraph", std::string_view{"[state name=\"walk\" clip=\"Walk\"]\n"});
+    aylo::core::asset::AssetId id;
+    std::shared_ptr<const aylo::plugins::animation::AnimGraph> read;
+    {
+        auto graphs = world().getResources().getMut<aylo::plugins::animation::AnimGraphAssets>();
+        id = graphs->load("models/debug.animgraph");
+        read = graphs->read(id)->graph;
+        ASSERT_NE(read, nullptr) << graphs->get(id)->error;
+    }
+    std::string error;
+    std::optional<anim::AnimationPreview> preview = anim::previewModel(world(), "models/walker.glb", error);
+    ASSERT_TRUE(preview) << error;
+    EXPECT_TRUE(anim::boneLines(world(), preview->animated).empty());  // no pose before its first frame
+    EXPECT_EQ(anim::graphAnimatorOf(world(), preview->animated), nullptr);
+
+    anim::runGraph(world(), *preview, id);
+    app.runFrame();
+
+    const std::vector<aylo::contract::renderer::Lines3D> bones = anim::boneLines(world(), preview->animated);
+    ASSERT_EQ(bones.size(), 1U);
+    EXPECT_FALSE(bones.front().points.empty());
+    EXPECT_EQ(bones.front().points.size() % 2, 0U);
+    const Animator* animator = anim::graphAnimatorOf(world(), preview->animated);
+    ASSERT_NE(animator, nullptr);
+    EXPECT_EQ(anim::cursorOf(world(), *animator, *read, 0).state, std::optional<std::size_t>{0});
+    EXPECT_TRUE(anim::boneLines(world(), aylo::ecs::Entity{}).empty());
 }
