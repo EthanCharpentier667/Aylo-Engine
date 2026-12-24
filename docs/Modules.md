@@ -190,7 +190,9 @@ architecture rules, and this file keeps the detail, which changes with every fea
       `aylo.animation.bone`); the forms `engine.animation.set`, `trigger` and `get` write the animator's parameters, `setLayerWeight` and
       `layerWeight` its layers' weights. `Markers.hpp`: the markers of clips a frame passes (`crossMarkers()`), sent as the `AnimationMarker` event on the
       sides of `AnimationSides`. `AnimatorSync.hpp`: the replicated `AnimatorSync` the server writes (PostUpdate
-      system `aylo.Animation.Sync`) and each client's animator follows (`aylo.Animation.Follow`). Design and plan
+      system `aylo.Animation.Sync`) and each client's animator follows (`aylo.Animation.Follow`). Root motion: the
+      `RootMotion` component the Animate system writes from a `rootMotion` state, applied to the `Transform3D` by
+      `aylo.Animation.ApplyRootMotion` unless `Animator::applyRootMotion` is off. Design and plan
       in `docs/animation/design.md`.
     - `plugins/audio/` (`aylo::plugins::audio`) — `AudioPlugin`: `AudioRegistry` (starts the device the settings name,
       `"null"` always registered, as `NullAudioDevice`), `AudioConfig`, `AudioVolumes`, the `AudioAssets` resource (sounds by `AssetId`, opened
