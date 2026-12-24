@@ -589,3 +589,39 @@ TEST(ScriptAnimation, TheLayerFormsNameTheirMistakes) {
     )"),
               "");
 }
+
+TEST(ScriptAnimation, AServerSyncsTheAnimatorsItReplicatesOnly) {
+    ServerScripts server;
+    server.app.addPlugin(aylo::ecs::TimePlugin::manual(std::chrono::milliseconds{50}));
+    ASSERT_EQ(server.run(R"(
+        local bar = engine.assets.animations("models/bar.glb")
+        engine.ecs.system("test.Spawn", {
+            phase = "Startup",
+            run = function(ctx)
+                ctx.commands:spawn({ ["aylo.Animator"] = { skeleton = bar, clip = engine.assetId("Bend") } })
+                ctx.commands:spawn({ ["aylo.Animator"] = { skeleton = bar, replicate = false } })
+            end,
+        })
+        engine.ecs.system("test.Read", {
+            phase = "Update",
+            query = { read = { "aylo.Animator", "aylo.AnimatorSync" } },
+            run = function(ctx)
+                probe.synced = 0
+                for _, animator, sync in ctx.query do
+                    probe.synced += 1
+                    probe.clip = sync.clip == engine.assetId("Bend")
+                    probe.replicate = animator.replicate
+                end
+            end,
+        })
+    )"),
+              "");
+    for (int frame = 0; frame < 5; ++frame) {
+        server.app.runFrame();
+    }
+    EXPECT_EQ(server.run(R"(
+        assert(probe.synced == 1, tostring(probe.synced))
+        assert(probe.clip and probe.replicate)
+    )"),
+              "");
+}

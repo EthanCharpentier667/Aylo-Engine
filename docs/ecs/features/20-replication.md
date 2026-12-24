@@ -135,6 +135,12 @@ A game can have hundreds of projectiles whose motion is predictable. Each compon
 A bullet costs about 20 bytes once (capsule id, `NetworkId`, position, velocity, spawn tick) instead of
 8 bytes × 60 times per second. The server sends a despawn when it hits something.
 
+An engine plugin opts its data in the same way. The animation plugin replicates `aylo.AnimatorSync` (`kEveryChange`),
+a summary the server writes only when a state, clip, parameter or weight changes and its times once a second; each
+client runs its own animator and follows it (`docs/animation/design.md`, ANIM-10). Its system writes it in PostUpdate,
+before `net.assignIds` and `net.snapshot`, which it names as declared groups since a plugin does not depend on
+`replication`.
+
 Combined with **quantized fields** (positions as fixed-point `i16`, see
 [Reflection](15-reflection-and-serialization.md)) and **no interest management** (the whole level is
 on one screen, everyone sees everything), traffic stays small.

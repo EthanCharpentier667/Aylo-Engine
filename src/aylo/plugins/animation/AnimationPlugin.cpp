@@ -33,11 +33,13 @@
 #include "aylo/ecs/query/QueryTerms.hpp"
 #include "aylo/ecs/resource/Resources.hpp"
 #include "aylo/ecs/schedule/Phase.hpp"
+#include "aylo/ecs/schedule/Schedules.hpp"
 #include "aylo/ecs/system/EventWriter.hpp"
 #include "aylo/ecs/system/ResourceParam.hpp"
 #include "aylo/ecs/system/Side.hpp"
 #include "aylo/ecs/time/Time.hpp"
 #include "aylo/ecs/type/String.hpp"
+#include "aylo/ecs/type/TypeInfo.hpp"
 #include "core/asset/AssetId.hpp"
 #include "plugins/AssetDirectory.hpp"
 #include "plugins/AssetLoaders.hpp"
@@ -48,12 +50,16 @@
 #include "plugins/animation/AnimationAssets.hpp"
 #include "plugins/animation/AnimationCalls.hpp"
 #include "plugins/animation/Animator.hpp"
+#include "plugins/animation/AnimatorSync.hpp"
 #include "plugins/animation/Bone.hpp"
 #include "plugins/transform/Transform.hpp"
 #include "plugins/transform/TransformPlugin.hpp"
 
 namespace aylo::plugins::animation {
 namespace {
+constexpr std::string_view kAssignIdsSystem = "net.assignIds";  ///< The server's, giving NetworkIds.
+constexpr std::string_view kSnapshotSystem = "net.snapshot";    ///< The server's, sending the snapshots.
+
 void readAnimations(ecs::ResMut<AnimationAssets> assets) {
     for (const AnimationAssets::Entry* failed : assets->readQueued()) {
         std::cerr << std::format("[Animation] {}\n", failed->error);
@@ -111,6 +117,40 @@ void animateModels(ecs::ResMut<AnimationAssets> assets, ecs::ResMut<AnimGraphAss
         }
         if (!pose && added.skeleton != nullptr) {
             commands.add(entity, std::move(added));
+        }
+    }
+}
+
+/// @brief PostUpdate, on a server: writes in each AnimatorSync what its animator plays, when it changed, and its times
+/// once in kResyncSeconds; gives one to each animator that is replicated and has none.
+void syncAnimators(ecs::Res<ecs::Time> time, ecs::Commands& commands,
+                   ecs::Query<const Animator, AnimatorPose, ecs::Optional<AnimatorSync>> animators) {
+    for (auto [entity, animator, pose, sync] : animators) {
+        if (!animator.replicate) {
+            continue;
+        }
+        AnimatorSync now = syncOf(animator);
+        if (!sync) {
+            commands.add(entity, std::move(now));
+            pose->syncAge = 0.0F;
+            continue;
+        }
+        pose->syncAge += time->delta;
+        if (pose->syncAge >= kResyncSeconds || !sameButTimes(*sync, now)) {
+            *sync = std::move(now);
+            pose->syncAge = 0.0F;
+        }
+    }
+}
+
+/// @brief PostUpdate, on a client: makes each animator follow the AnimatorSync the server wrote.
+void followAnimators(ecs::ResMut<AnimGraphAssets> graphs,
+                     ecs::Query<Animator, const AnimatorSync, AnimatorPose> animators) {
+    for (auto [entity, animator, sync, pose] : animators) {
+        const bool fresh = sync.times != pose->followedTimes;
+        followSync(*animator, sync, fresh, graphOf(*graphs, *animator), pose->lengths);
+        if (fresh) {
+            pose->followedTimes = sync.times;
         }
     }
 }
@@ -199,6 +239,8 @@ void AnimationPlugin::build(ecs::App& app) {
     static_cast<void>(app.getWorld().getComponents().registerType<Animator>());
     static_cast<void>(app.getWorld().getComponents().registerType<AnimatorPose>());
     static_cast<void>(app.getWorld().getComponents().registerType<Bone>());
+    static_cast<void>(app.getWorld().getComponents().registerType<AnimatorSync>(
+        {.presence = ecs::Presence::kBoth, .replication = ecs::ReplicationMode::kEveryChange}));
     static_cast<void>(app.getWorld().getEvents().registerType<AnimatorFinished>());
     addAnimationCalls(app);
     app.addSystem(ecs::Phase::kPreUpdate, std::string{kReadSystem}, &readAnimations);
@@ -213,6 +255,20 @@ void AnimationPlugin::build(ecs::App& app) {
         .after(std::string{transform::TransformPlugin::kInterpolateSystem})
         .before(std::string{transform::TransformPlugin::kPropagateSystem})
         .setSide(ecs::Side::kBoth);
+    // The pose keeps when the sync was written: after the bones, which write the pose too.
+    // Before the server gives the entity its NetworkId and sends the snapshot, both of which read the sync. Named, not
+    // included: a plugin never depends on the replication module. Declared as groups, so an App without the server's
+    // systems (a client, a test) orders against nothing instead of failing on an unknown name.
+    app.getSchedules().declareGroup(std::string{kAssignIdsSystem});
+    app.getSchedules().declareGroup(std::string{kSnapshotSystem});
+    app.addSystem(ecs::Phase::kPostUpdate, std::string{kSyncSystem}, &syncAnimators)
+        .after(std::string{kExposeBonesSystem})
+        .before(std::string{kAssignIdsSystem})
+        .before(std::string{kSnapshotSystem})
+        .setSide(ecs::Side::kServer);
+    app.addSystem(ecs::Phase::kPostUpdate, std::string{kFollowSystem}, &followAnimators)
+        .before(std::string{kAnimateSystem})
+        .setSide(ecs::Side::kClient);
     // Only files on disk are followed: a pack has none to watch.
     const std::filesystem::path directory = assetDirectoryOf(resources);
     core::reload::HotReloader* reloader = hotReloaderOf(resources);

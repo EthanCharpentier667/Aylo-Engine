@@ -106,10 +106,22 @@ engine.ecs.system("game.BackToIdle", {
 
 ### Which side
 
-The plugin computes the pose on the server and on the clients, from the same values, so both get the same pose. The
-`aylo.Animator` is not replicated yet: add it on each side that needs it, as above, or in a [capsule](capsules.md)
-(`aylo.Animator = { skeleton = "characters/hero.glb", clip = "Idle" }`), which every side spawns. The server picking
-what plays for every client comes with the replication of the animator.
+The plugin computes the pose on the server and on the clients, so both get the same pose. Each side needs the
+`aylo.Animator` itself: put it in a [capsule](capsules.md) (`aylo.Animator = { skeleton = "characters/hero.glb", clip =
+"Idle" }`), which every side spawns, or add it on each side.
+
+**The server decides what plays.** On a server, the plugin gives each animated entity an `aylo.AnimatorSync`, which is
+replicated: the clip, the state of each layer of the graph, its time, and the parameters and layer weights your scripts
+set. Each client's animator follows it. So your server scripts call `engine.animation.set`, `trigger`, `play` or
+`setLayerWeight`, and every client shows the same thing, even a trigger that came and went between two snapshots: the
+client enters the state the server entered. A client runs the same graph between snapshots, so the motion stays
+smooth; it jumps to the server's time only when it is more than a fifth of a second off (`0.15` of a blend's cycle).
+No bone pose crosses the network. The sync is sent when something in it changes, and its times once a second: about
+a hundred bytes then, nothing in between.
+
+A client never writes `aylo.AnimatorSync`. A client script may still drive its own animators (a menu's model, an
+effect) when they are not replicated: give them `replicate = false`, which keeps an animated entity of the server
+off the network too.
 
 ## Drive it with a state machine
 
@@ -503,6 +515,7 @@ bones) fits in both.
 | `layerStates`, `layerTimes` | list of assets, list of numbers | empty | Each [layer](#layers-shoot-while-running) above the base, in the file's order: its current state and the seconds into its clip |
 | `layerFromStates`, `layerFromTimes`, `layerFades`, `layerFadeDurations` | lists | empty | Each layer's crossfade under way, as `fromState`, `fromTime`, `fade` and `fadeDuration` for the base layer |
 | `layerNames`, `layerWeights` | list of assets, list of numbers | empty | The layers whose weight a script set, as `engine.assetId(name)`, and their weight, `0` to `1` |
+| `replicate` | boolean | `true` | On a server, whether the entity gets an `aylo.AnimatorSync` that the clients' animators follow (and so is replicated). See [Which side](#which-side) |
 | `exposedBones` | list of assets | empty | The bones that get an entity, as `engine.assetId("hand_r")`; in a capsule, `exposedBones = ["hand_r"]`. See [Attach things to bones](#attach-things-to-bones) |
 
 Both sides. You rarely write the `from`, `fade`, `state`, `direct`, `parameter` and `layer` fields:
@@ -536,6 +549,18 @@ the network.
 | `name` | asset | | The bone's name, as `engine.assetId("hand_r")` |
 | `rotation` | quaternion `{ x, y, z, w }` | the identity | Where a script turns the bone, in the model's axes |
 | `weight` | number | `0` | How much of `rotation` replaces the animation: `0` none, `1` all |
+
+### aylo.AnimatorSync
+
+Written by the server, replicated to the clients, never written by a script. Read it to know what the server plays.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `animations`, `clip`, `speed`, `loop`, `playing`, `direct` | as in `aylo.Animator` | The base layer's clip and how it plays |
+| `states` | list of assets | The base layer's state, then each other layer's |
+| `times` | list of numbers | The time of each, when the server wrote it (once a second, or when a state changes) |
+| `fades` | list of numbers | The crossfade each had left then, in seconds |
+| `parameterNames`, `parameterValues`, `layerNames`, `layerWeights` | lists | As in `aylo.Animator` |
 
 ### aylo.AnimatorFinished
 

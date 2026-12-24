@@ -78,11 +78,14 @@ struct Animator {
     std::vector<float> layerFadeDurations;              ///< How long each layer's crossfade lasts; 0: none under way.
     std::vector<core::asset::AssetId> layerNames;  ///< The layers whose weight a script set, the ids of their names.
     std::vector<float> layerWeights;               ///< Their weights, 0 to 1, in the same order.
+    /// True: on a server, the AnimationPlugin gives the entity an AnimatorSync, so the clients' animators follow this
+    /// one (and the entity is replicated). False: each side animates it on its own.
+    bool replicate = true;
 };
 AYLO_ECS_COMPONENT(Animator, "aylo.Animator", skeleton, animations, clip, time, speed, loop, playing, fromAnimations,
                    fromClip, fromTime, fade, fadeDuration, graph, state, direct, parameterNames, parameterValues,
                    fromState, exposedBones, layerStates, layerTimes, layerFromStates, layerFromTimes, layerFades,
-                   layerFadeDurations, layerNames, layerWeights);
+                   layerFadeDurations, layerNames, layerWeights, replicate);
 
 /// @brief A clip bound to the skeleton of an animator, kept between frames.
 struct BoundAnimatorClip {
@@ -112,12 +115,15 @@ struct AnimatorPose {
     /// the ones already bound, and the pose still copies and moves without throwing, as a component must. A copy of
     /// the pose shares them: a bound clip never changes.
     std::vector<std::shared_ptr<const BoundAnimatorClip>> clips;
-    Pose from;                                  ///< Scratch: the pose of the clip faded out.
-    Pose motion;                                ///< Scratch: the pose of one clip of a blend.
-    Pose layer;                                 ///< Scratch: the pose of a layer.
-    Pose layerFrom;                             ///< Scratch: the pose of a layer's state faded out.
-    Pose reference;                             ///< Scratch: the first key of an additive layer's clips.
-    std::vector<float> mask;                    ///< Scratch: a layer's weight on each bone.
+    Pose from;                   ///< Scratch: the pose of the clip faded out.
+    Pose motion;                 ///< Scratch: the pose of one clip of a blend.
+    Pose layer;                  ///< Scratch: the pose of a layer.
+    Pose layerFrom;              ///< Scratch: the pose of a layer's state faded out.
+    Pose reference;              ///< Scratch: the first key of an additive layer's clips.
+    std::vector<float> mask;     ///< Scratch: a layer's weight on each bone.
+    std::vector<float> lengths;  ///< How long each layer's time runs (a clip's seconds, 1 for a blend); 0: nothing.
+    float syncAge = 0.0F;        ///< On a server: seconds since the AnimatorSync's times were written.
+    std::vector<float> followedTimes;           ///< On a client: the times of the last AnimatorSync followed.
     std::vector<core::asset::AssetId> boneIds;  ///< boneId() of each bone's name, in the skeleton's order.
     std::vector<ExposedBone> exposed;           ///< The bones of `exposedBones` that have their entity.
     std::vector<core::asset::AssetId> missing;  ///< The names of `exposedBones` the skeleton lacks, reported once.
