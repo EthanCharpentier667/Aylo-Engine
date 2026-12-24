@@ -23,6 +23,7 @@
 #include "aylo/contract/renderer/view/CameraView3D.hpp"
 #include "aylo/contract/renderer/view/View3D.hpp"
 #include "backend/raylib/renderer/TextureTable.hpp"
+#include "backend/raylib/renderer/draw/SkinShader.hpp"
 
 namespace aylo::backend::raylib::renderer::draw {
 
@@ -32,7 +33,8 @@ namespace aylo::backend::raylib::renderer::draw {
 /// draws come: they are kept, and draw() draws them all with the depth test, in the 3D view's letterboxed viewport,
 /// before the first 2D view of the frame (the RaylibRenderer calls it then), and once more at the end of the frame for
 /// what came later (the physics debug view's lines, drawn then over the 2D world). Meshes are unlit, as in Vulkan:
-/// each part's base colour times its texture times the draw's colour.
+/// each part's base colour times its texture times the draw's colour. A skinned mesh is drawn in the pose of its draw's
+/// joint matrices by the SkinShader.
 class World3D {
   public:
     World3D() = default;
@@ -43,8 +45,10 @@ class World3D {
     World3D(World3D&&) = delete;
     World3D& operator=(World3D&&) = delete;
 
-    /// @brief Uploads a model: one raylib mesh per part, without indices (raylib's are 16 bits).
-    /// @throws std::invalid_argument If an index names no vertex or a part goes past the indices.
+    /// @brief Uploads a model: one raylib mesh per part, without indices (raylib's are 16 bits), with its skin if it
+    /// has one.
+    /// @throws std::invalid_argument If an index names no vertex, a part goes past the indices, or the joints and
+    /// weights are not both empty or both one per vertex.
     [[nodiscard]] contract::renderer::StaticMeshId create(const contract::renderer::StaticMeshDesc& desc);
     /// @brief Frees a model; does nothing for an unknown or destroyed id.
     void destroy(contract::renderer::StaticMeshId id);
@@ -64,9 +68,10 @@ class World3D {
   private:
     /// @brief A part of a model, uploaded.
     struct Part {
-        ::Mesh mesh{};                          ///< Its triangles, unindexed.
-        contract::renderer::Color baseColor;    ///< Its colour.
-        contract::renderer::TextureId texture;  ///< Its texture; none: white.
+        ::Mesh mesh{};                            ///< Its triangles, unindexed.
+        contract::renderer::Color baseColor;      ///< Its colour.
+        contract::renderer::TextureId texture;    ///< Its texture; none: white.
+        std::optional<SkinShader::Buffers> skin;  ///< Its joints and weights; none: a rigid part.
     };
     /// @brief A segment, already in the world.
     struct Segment {
@@ -77,6 +82,11 @@ class World3D {
 
     /// @return The parts of @p id, or nullptr for an unknown or destroyed one.
     [[nodiscard]] const std::vector<Part>* find(contract::renderer::StaticMeshId id) const;
+    /// @return The triangles of @p part of @p desc, uploaded, with their skin if the shader can draw it.
+    [[nodiscard]] Part upload(const contract::renderer::StaticMeshDesc& desc,
+                              const contract::renderer::StaticMeshPart& part);
+    /// @brief Frees @p parts.
+    static void release(const std::vector<Part>& parts);
     /// @brief Draws the kept meshes.
     void drawMeshes(const TextureTable& textures);
 
@@ -87,6 +97,7 @@ class World3D {
     std::vector<Segment> _segments;                          ///< Kept since the last draw().
     std::vector<contract::renderer::StaticMeshDraw> _draws;  ///< Kept since the last draw().
     std::optional<::Material> _material;                     ///< raylib's default material, made on first use.
+    SkinShader _skinShader;                                  ///< Draws the skinned parts.
 };
 
 }  // namespace aylo::backend::raylib::renderer::draw
