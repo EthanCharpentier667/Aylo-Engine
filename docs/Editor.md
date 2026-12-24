@@ -47,10 +47,11 @@ A program of its own, not a feature of a game and not a mode of the runtime. Gam
 | `console/` | `ConsoleLog` (the last lines, from any thread), `OutputCapture` (the process's output into it) |
 | `fonts/` | JetBrains Mono Nerd Font, Regular (the text) and Bold (`gui::pushEmphasisFont()`: dark text on a filled button or chip, where thin strokes look faded), with its OFL license. Embedded in the program by `utils.bin2c`, so the editor needs no file at run time; the Nerd Font icons (Font Awesome in the Play controls) come with it |
 | `shell/` | `TextEditor`: a file opened in an external text editor |
+| `anim/` | `AnimationPreview`: a model or a capsule shown alone at `kPreviewOrigin` and its clips played, for the Animation panel |
 | `panels/` | The panels, `FieldEditor` (the widgets of a reflected value, the drag-and-drop of assets) and `WorldView` |
 
-`play/`, `scene/`, `console/` and `shell/` include no ImGui: the tests (`tests/plugins/EditorPlaySessionTests.cpp`,
-`EditorSceneEditTests.cpp`, `EditorHistoryTests.cpp`, `EditorTimelineTests.cpp`, `EditorIsolationTests.cpp`, `EditorConsoleTests.cpp`, `EditorPluginInfoTests.cpp`, `EditorAssetKindTests.cpp`) drive them without a window.
+`play/`, `scene/`, `anim/`, `console/` and `shell/` include no ImGui: the tests (`tests/plugins/EditorPlaySessionTests.cpp`,
+`EditorSceneEditTests.cpp`, `EditorHistoryTests.cpp`, `EditorTimelineTests.cpp`, `EditorIsolationTests.cpp`, `EditorConsoleTests.cpp`, `EditorPluginInfoTests.cpp`, `EditorAssetKindTests.cpp`, `EditorAnimationPreviewTests.cpp`) drive them without a window.
 
 ## How it reaches the screen and the window
 
@@ -247,6 +248,20 @@ under the root of the edited capsule (`scene::placeInstance()`), at the world po
 instance's transform is the placed capsule's root one with only its position changed; a point of the other dimension
 than that root's transform is ignored. The new node is selected and the scene committed, marked unsaved.
 
+## Animation preview
+
+The Animation panel (ANIM-17 of `docs/animation/design.md`) plays clips on a model without a scene. `anim::AnimationPreview`
+spawns an anchor at `kPreviewOrigin` (-100000, 0, 100000), far from the game and from the prefab mode's anchor, and under
+it either a model file (an entity with a `MeshRenderer` and an `Animator` of that file, both loaded through their assets)
+or a capsule (`spawnCapsule()`, then its first entity with an `Animator`). Playing a clip writes the animator's clip,
+time, loop, speed and `playing`, and sets `direct`, so a capsule's graph waits. The animation runs in PostUpdate, which
+runs while editing. The editor links `plugin-mesh` and `plugin-animation` for their types.
+
+The panel asks for the renderer's preview like the Scene panel, with the 3D world only (`world2D` false). It is drawn
+after the Actor tabs and before the Scene panel, so it keeps the preview from the Scene panel and leaves it to an Actor
+tab. Play ends the preview (it is no entity of the game, and its animator would be seen by the game's queries), and a
+preview whose entities are gone (Stop despawns what was spawned while playing) is dropped.
+
 ## Console
 
 `console::OutputCapture` points the process's standard output and error (file descriptors 1 and 2) at a pipe a thread
@@ -303,6 +318,7 @@ background it would fail out of sight.
 | Assets | `panels/AssetsPanel.cpp` | A file explorer of two roots, `EditorState::assetRoot`: `<game>/assets` and `<game>/scripts` (`EditorState::scripts`). In `scripts/`, `scriptKindOf()` tells an entry point (`EditorOptions::scriptEntries`, read from `scripts.main`, `server`, `client`), a Behaviour (`behaviours/`), a module and type definitions (`.d.luau`), each with its icon; a double-click opens a script in the text editor, and the menu makes a **New script** (`AssetAction::kNewScript`), a folder or a Behaviour (no capsule, material or drag there). On the left a small tree of the folders of each root; on the right the folder shown as a grid of icons (one per file type, told by `kindOf()` in `panels/AssetKind.cpp`, drawn with Nerd Font glyphs), with a breadcrumb, an up button and an icon size slider. Click selects (a `.material` goes to the Inspector), double-click enters a folder or opens a capsule, drag carries a file's path, right-click opens the menu (new scene / actor / material / folder, open, rename, delete; **New Behaviour** writes `<game>/scripts/behaviours/<Name>.luau` from `behaviour::makeTemplate()` (`behaviour/BehaviourTemplate.luau`, embedded) and opens it in the text editor) |
 | Console | `panels/ConsolePanel.cpp` | The program's output: filters by kind (info, warnings, errors) and by text, Clear, right-click to copy a line, follows new lines unless scrolled up |
 | Particles | `panels/ParticlesPanel.cpp` | The effects of `ParticleEffectAssets`: edit the spawning, each particle and the forces, preview at the middle of the view, New, Save, Save as (`.particles` files), Copy as Luau |
+| Animation | `panels/AnimationPanel.cpp` | A model or a capsule dropped from the Assets panel, shown alone (`anim::previewModel()`, `previewCapsule()`) and seen through the renderer's preview from its own orbit camera (`EditorState::animationCamera`, a `scene::SceneCamera`) over a one-metre grid; the clips of its skeleton on the left, Play / Pause, a time slider (which pauses), the speed and the loop. See [Animation preview](#animation-preview) |
 | Stats | `panels/StatsPanel.cpp` | `io.Framerate`, the plot of the last frame times, `getFrameStats()` |
 | Export | `panels/ExportPanel.cpp` | File > Export...: the output folder, the name, one pack or the folder (`shipping::ExportPanelState`, in the session), then `shipping::runExport()` with the session's `exporter`, and its result (the libraries kept and why, the size, the warnings, or the error). `aylo-editor` sets the exporter to `engine::exporting::exportGame()` on its game folder and the runtime next to it (the zip's `runtime/`, else its own folder); the editor library knows no engine. It runs on the frame, which waits for it |
 | Behaviours | `panels/BehavioursPanel.cpp` | Every Behaviour of the game, read once a second by `behaviour::catalogBehaviours()` (`behaviour/BehaviourCatalog.hpp`): its hooks (`hooksOf()`), **Open script** (`findBehaviourFile()`), the capsule nodes that carry it (`Capsules::list()`, a click opens the capsule on the node: a scene as the level, another capsule alone) and how many entities have it now; while playing, **Show in Hierarchy** puts its name in the Hierarchy's filter. A Behaviour runs only on the entities that carry it, so this says where the code that runs comes from |
@@ -373,7 +389,8 @@ The window is titled `AYLO Editor - <Game>`, where `<Game>` is the game's `windo
 
 ## Limits
 
-- One window: no ImGui viewports outside it. A renderer without the tool calls of `IRenderer` shows no panel.
+- One window: no ImGui viewports outside it. One preview picture a frame: the Actor tabs, the Animation panel and the
+  Scene panel take turns. A renderer without the tool calls of `IRenderer` shows no panel.
 - A material has no revision: one read again by hot reload keeps its undo history. The gizmos are in the Scene panel
   only, along the world's axes (not the parent's turned ones).
 - An entity with no component is not listed. An entity field names a node of the edited capsule only; while playing it
