@@ -23,10 +23,10 @@ struct AnimGraph;
 /// @brief What the server says an Animator plays ("aylo.AnimatorSync", replicated on every change): the AnimationPlugin
 /// writes it on the server and each client's animator follows it (decision A12 of docs/animation/design.md).
 ///
-/// @details The server writes it when a state, a clip, a parameter or a weight changes, and the times once a second
-/// (kResyncSeconds): between those, its bytes do not change, so a snapshot does not send it again. A client runs the
-/// same graph on the same parameters, and snaps to it when it diverges: another state, or a time too far off. No bone
-/// pose crosses the network.
+/// @details The server writes it when a state, a clip, a parameter, a weight or a speed changes, and the times once a
+/// second (kResyncSeconds): between those, its bytes do not change, so a snapshot does not send it again. A client runs
+/// the same graph on the same parameters, and snaps to it when it diverges: another state, or a time too far off. No
+/// bone pose crosses the network.
 struct AnimatorSync {
     core::asset::AssetId animations;           ///< The base layer's clip file, as Animator::animations.
     core::asset::AssetId clip;                 ///< The base layer's clip, as Animator::clip.
@@ -37,16 +37,20 @@ struct AnimatorSync {
     std::vector<core::asset::AssetId> states;  ///< The base layer's state, then each other layer's.
     std::vector<float>
         times;  ///< The time of each, when written: seconds into the clip, or the part of a blend's cycle.
-    std::vector<float> fades;                          ///< The crossfade of each still to run when written; 0: none.
-    std::vector<core::asset::AssetId> parameterNames;  ///< As Animator::parameterNames.
-    std::vector<float> parameterValues;                ///< As Animator::parameterValues.
-    std::vector<core::asset::AssetId> layerNames;      ///< As Animator::layerNames.
-    std::vector<float> layerWeights;                   ///< As Animator::layerWeights.
+    std::vector<float> fades;                           ///< The crossfade of each still to run when written; 0: none.
+    std::vector<core::asset::AssetId> parameterNames;   ///< As Animator::parameterNames.
+    std::vector<float> parameterValues;                 ///< As Animator::parameterValues.
+    std::vector<core::asset::AssetId> layerNames;       ///< As Animator::layerNames.
+    std::vector<float> layerWeights;                    ///< As Animator::layerWeights.
+    std::vector<core::asset::AssetId> layerSpeedNames;  ///< As Animator::layerSpeedNames.
+    std::vector<float> layerSpeeds;                     ///< As Animator::layerSpeeds.
+    float timeScale = 1.0F;                             ///< As Animator::timeScale.
 
     bool operator==(const AnimatorSync&) const = default;
 };
 AYLO_ECS_COMPONENT(AnimatorSync, "aylo.AnimatorSync", animations, clip, speed, loop, playing, direct, states, times,
-                   fades, parameterNames, parameterValues, layerNames, layerWeights);
+                   fades, parameterNames, parameterValues, layerNames, layerWeights, layerSpeedNames, layerSpeeds,
+                   timeScale);
 
 /// @brief How often the server writes the times of a sync that did not change otherwise, in seconds.
 inline constexpr float kResyncSeconds = 1.0F;
@@ -63,7 +67,7 @@ inline constexpr float kSnapCycle = 0.15F;  ///< The same, for the part of a ble
 [[nodiscard]] AYLO_PLUGIN_ANIMATION_API bool sameButTimes(const AnimatorSync& left, const AnimatorSync& right);
 
 /// @brief Makes @p animator, a client's, follow @p sync, the server's, through @p graph (null: none).
-/// @details The parameters, weights and clip settings are copied. A layer in another state enters the server's,
+/// @details The parameters, weights, speeds and clip settings are copied. A layer in another state enters the server's,
 /// crossfaded over what is left of the server's fade, at the server's time. A layer in the same state snaps to the
 /// server's time when @p fresh (the server wrote new times since the last call) and it is off by more than
 /// kSnapSeconds (kSnapCycle in a blend), measured around the loop of @p lengths (each layer's length, as

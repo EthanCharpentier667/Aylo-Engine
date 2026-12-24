@@ -52,6 +52,14 @@ std::optional<std::size_t> stateIn(const AnimGraph& graph, std::size_t layer, As
     return found && graph.states.at(*found).layer == layer ? found : std::nullopt;
 }
 
+/// @brief Copies the names @p names and their values @p values, as many of each, into @p toNames and @p toValues.
+void copyNamed(const std::vector<AssetId>& names, const std::vector<float>& values, std::vector<AssetId>& toNames,
+               std::vector<float>& toValues) {
+    const auto count = static_cast<std::ptrdiff_t>(std::min(names.size(), values.size()));
+    toNames.assign(names.begin(), names.begin() + count);
+    toValues.assign(values.begin(), values.begin() + count);
+}
+
 /// @brief Makes the base layer of @p animator follow @p sync.
 void followBase(Animator& animator, const AnimatorSync& sync, bool fresh, const AnimGraph* graph, float length) {
     const AssetId state = valueAt(sync.states, 0, AssetId{});
@@ -143,16 +151,10 @@ AnimatorSync syncOf(const Animator& animator) {
         sync.times.push_back(cursor.time);
         sync.fades.push_back(fadeLeft(cursor.fade, cursor.fadeDuration));
     }
-    const std::size_t parameters = std::min(animator.parameterNames.size(), animator.parameterValues.size());
-    sync.parameterNames.assign(animator.parameterNames.begin(),
-                               animator.parameterNames.begin() + static_cast<std::ptrdiff_t>(parameters));
-    sync.parameterValues.assign(animator.parameterValues.begin(),
-                                animator.parameterValues.begin() + static_cast<std::ptrdiff_t>(parameters));
-    const std::size_t weights = std::min(animator.layerNames.size(), animator.layerWeights.size());
-    sync.layerNames.assign(animator.layerNames.begin(),
-                           animator.layerNames.begin() + static_cast<std::ptrdiff_t>(weights));
-    sync.layerWeights.assign(animator.layerWeights.begin(),
-                             animator.layerWeights.begin() + static_cast<std::ptrdiff_t>(weights));
+    copyNamed(animator.parameterNames, animator.parameterValues, sync.parameterNames, sync.parameterValues);
+    copyNamed(animator.layerNames, animator.layerWeights, sync.layerNames, sync.layerWeights);
+    copyNamed(animator.layerSpeedNames, animator.layerSpeeds, sync.layerSpeedNames, sync.layerSpeeds);
+    sync.timeScale = animator.timeScale;
     return sync;
 }
 
@@ -161,7 +163,9 @@ bool sameButTimes(const AnimatorSync& left, const AnimatorSync& right) {
            left.loop == right.loop && left.playing == right.playing && left.direct == right.direct &&
            left.states == right.states && left.fades.size() == right.fades.size() &&
            left.parameterNames == right.parameterNames && left.parameterValues == right.parameterValues &&
-           left.layerNames == right.layerNames && left.layerWeights == right.layerWeights;
+           left.layerNames == right.layerNames && left.layerWeights == right.layerWeights &&
+           left.layerSpeedNames == right.layerSpeedNames && left.layerSpeeds == right.layerSpeeds &&
+           left.timeScale == right.timeScale;
 }
 
 void followSync(Animator& animator, const AnimatorSync& sync, bool fresh, const AnimGraph* graph,
@@ -170,6 +174,9 @@ void followSync(Animator& animator, const AnimatorSync& sync, bool fresh, const 
     animator.parameterValues = sync.parameterValues;
     animator.layerNames = sync.layerNames;
     animator.layerWeights = sync.layerWeights;
+    animator.layerSpeedNames = sync.layerSpeedNames;
+    animator.layerSpeeds = sync.layerSpeeds;
+    animator.timeScale = sync.timeScale;
     const auto lengthOf = [&lengths](std::size_t layer) {
         return layer < lengths.size() ? lengths.subspan(layer, 1).front() : 0.0F;
     };
