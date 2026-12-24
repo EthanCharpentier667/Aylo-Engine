@@ -124,5 +124,7 @@ Exported symbols of a shared library use that library's own macro, named after t
 - The project must compile with Clang, Apple Clang and MSVC, and should compile with GCC. Avoid compiler-specific
   extensions and C++23 features that one of the required compilers does not support yet; when a workaround is
   unavoidable, guard it with the appropriate preprocessor check and keep the other compilers working.
+- The Linux release is built with libstdc++ 13 (Ubuntu 22.04): no `<print>`, `<generator>` or `std::ranges::to`. Write
+  to `std::cerr` with `<<` and `std::format`.
 - New dependencies go through `add_requires` in the relevant target's `xmake.lua`. A package used by several modules
   (glm, glfw) is declared once in the root `xmake.lua`.
