@@ -40,6 +40,7 @@
 #include "plugins/physics/Velocity.hpp"
 #include "plugins/physics/Velocity3D.hpp"
 #include "plugins/physics/detail/ContactCollector.hpp"
+#include "plugins/physics/detail/JointStore.hpp"
 #include "plugins/physics/detail/JoltMath.hpp"
 #include "plugins/physics/detail/Layers.hpp"
 
@@ -143,6 +144,7 @@ struct PhysicsWorld::Impl {
     detail::ObjectLayerPairFilter objectLayerPairFilter;        ///< Object layer vs object layer.
     detail::ContactCollector contacts;                          ///< Records the contacts during the steps.
     JPH::PhysicsSystem system;                                  ///< Points to the four above: declared after them.
+    detail::JointStore joints;                                  ///< Holds the system's constraints: declared after it.
     std::unordered_map<std::uint64_t, BodyEntry> bodies;        ///< The bodies by Entity::getBits().
     glm::vec3 gravity3D;                                        ///< The 3D bodies' gravity, in m/s².
     std::vector<Push> pushes;                                   ///< Queued for the next step, in call order.
@@ -157,6 +159,20 @@ struct PhysicsWorld::Impl {
                                                                                     bool spatial) const {
         const auto found = bodies.find(entity.getBits());
         return found != bodies.end() && found->second.spatial == spatial ? found : bodies.end();
+    }
+
+    /// @return The body of an entity in a family; an invalid id when it has none.
+    [[nodiscard]] JPH::BodyID bodyOf(ecs::Entity entity, bool spatial) const {
+        const auto found = find(entity, spatial);
+        return found == bodies.end() ? JPH::BodyID{} : found->second.body;
+    }
+
+    /// @brief Gives a joint of a family to the store, with the bodies it holds.
+    /// @return False when the entity it was connected to is gone: see JointStore::set().
+    [[nodiscard]] bool setJoint(ecs::Entity owner, ecs::Entity connected, const detail::JointSpec& spec, bool spatial) {
+        const std::uint64_t before = joints.connectedOf(owner.getBits());
+        return joints.set(system, contacts, owner.getBits(), spec, bodyOf(owner, spatial), bodyOf(connected, spatial),
+                          before != 0 && !bodies.contains(before));
     }
 
     /// @brief Queues a push for the next step.
@@ -237,8 +253,9 @@ struct PhysicsWorld::Impl {
         }
     }
 
-    /// @brief Removes a body from the simulation and frees it.
+    /// @brief Removes a body from the simulation, with the joints that hold it, and frees it.
     void destroy(JPH::BodyID id) {
+        joints.release(system, contacts, id);
         contacts.forget(id);
         JPH::BodyInterface& bodyInterface = system.GetBodyInterface();
         bodyInterface.RemoveBody(id);
