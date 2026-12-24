@@ -1029,6 +1029,7 @@ While hot reload is on, a mistake in a saved file is reported the same way, and 
 ## See also
 
 - [2D and 3D](3d.md), for the models themselves.
+- [Editor](editor.md#animation), to play a model's clips in the Animation panel.
 - [Capsules](capsules.md), to spawn an animated model on every side.
 - [Hot reload](hot-reload.md), to edit graphs while the game runs.
 - [Systems](systems.md), for `write` queries and reading events.

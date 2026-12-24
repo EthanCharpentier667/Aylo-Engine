@@ -43,6 +43,7 @@ An `.actor` named there opens alone (see below).
 | **Inspector** | The components of what the Hierarchy selected, to change, add and remove |
 | **Assets** | An explorer for your `assets/` and `scripts/` folders: the folders in a small tree on the left, the current folder as big icons on the right (one icon and color per kind of file). Double-click a folder to enter it, right-click to make a scene, an actor, a material, a folder or a [Behaviour](#behaviours), rename, delete, or drag a file. Click a `.material` to edit it in the Inspector (see [Materials](materials.md#in-the-editor)). In `scripts/`, see [Scripts](#scripts) |
 | **Particles** | Your particle effects, to tune and preview |
+| **Animation** | A model or an actor alone, to play its clips (see [Animation](#animation)). Docked with the Game panel |
 | **Console** | What your game writes: your scripts' `print`, the engine's errors and warnings |
 | **Stats** | The frame rate, the last frame times, and what the frame drew |
 | **Behaviours** | Every [Behaviour](#behaviours) of your game: its hooks, its script, the capsule nodes that carry it, how many entities have it now |
@@ -351,6 +352,26 @@ too, and **Preview** plays it in the middle of the Game panel.
 The panel does not edit the curves, the texture, the material nor the blending: it keeps them, and you change them in the
 file (or the script).
 
+## Animation
+
+The Animation panel shows one model by itself and plays its clips, to check a clip before a script or a graph uses it.
+Drag a model (`.glb`, `.gltf`, `.fbx`) or an actor (a capsule with an [`aylo.Animator`](animation.md)) from the Assets
+panel onto it: the model appears on a small grid, and its first clip plays. Drop another file to swap it, **Close** to
+empty the panel.
+
+| To | Do |
+|---|---|
+| Play a clip | Click it in the list on the left; it plays from its start |
+| Pause or play on | **Pause** / **Play** |
+| See one instant | Drag the time slider: the clip pauses where you let go |
+| Slow it down or speed it up | **speed**, from `0` (frozen) to `4` |
+| Play it once | Untick **loop**: it stops on its last key |
+| Look around | Right mouse (or Alt + left) turns around the model, the middle mouse moves the view, the wheel comes closer, F frames the model again |
+
+An actor plays its own animator: its mesh, its materials and its [exposed bones](animation.md#attach-things-to-bones)
+are there. Its graph waits while the panel plays a clip. The model is shown alone, far from your scene: nothing of your
+game is in view, and nothing in your game sees it. Play closes the panel's model; it plays while you edit only.
+
 ## Pitfalls
 
 !!! warning
@@ -362,7 +383,8 @@ file (or the script).
 - A material read again by hot reload keeps its undo list: an undo can bring back a value from before the reload.
 - A scene cannot be opened while playing: press Stop first.
 - The editor draws through the renderer you named. It needs one that can draw into a texture, which `vulkan` does.
-- The Scene panel and an Actor tab share one picture: when both are in front, the Actor tab keeps it.
+- The Scene panel, the Animation panel and an Actor tab share one picture: when several are in front, the Actor tab
+  keeps it, then the Animation panel. Dock them together so one is in front at a time.
 - Leave the editor out of what you ship: `aylo-runtime` has no editor, and `aylo-editor` is not part of what you ship.
 
 ## See also
@@ -370,4 +392,5 @@ file (or the script).
 - [Capsules](capsules.md): what a scene is, and how a game spawns and switches them.
 - [Capsule file format](capsule-format.md): what the editor writes.
 - [Particles](particles.md): the effects the Particles panel edits.
+- [Animation](animation.md): the clips the Animation panel plays.
 - [Project settings](project-settings.md#editor): the `editor` section.
