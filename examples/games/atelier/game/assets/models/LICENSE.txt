@@ -1,4 +1,4 @@
-mannequin_rigged.glb and stand.glb are adapted from:
+mannequin_rigged.glb and stand.glb (and blender/mannequin_rigged.blend, beside the game) are adapted from:
 
   "Wooden reference mannequin" by Brendan Wood (https://sketchfab.com/brendanwood872)
   https://sketchfab.com/3d-models/wooden-reference-mannequin-0fb2be5b7e0b44f58874a416311689b8

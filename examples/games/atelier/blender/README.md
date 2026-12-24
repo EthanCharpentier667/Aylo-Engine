@@ -29,7 +29,7 @@ blender -b --python <script>.py -- <arguments>
 
 `anim.py` to `anim9.py` key the clips on the rig (24 frames a second). They are passes, made one after the other: each
 needs the ones before it in the same namespace, and a later one replaces some of the clips. They only define functions; the
-`build_*` ones make the clips. With the rig open in Blender:
+`build_*` ones make the clips. With `mannequin_rigged.blend` open in Blender:
 
 ```python
 g = {}
@@ -39,8 +39,9 @@ g["build_look9"]()  # for instance: the look at its hands
 exec(open(f"{folder}/export.py").read(), {"OUT": models})
 ```
 
-The rig itself (`mannequin_rigged.blend`, with its IK controls) is not in the repository: the `.glb` holds the bones and
-the baked clips, not the controls these scripts key.
+The rig is `mannequin_rigged.blend`: the mannequin, its skeleton with the IK controls these scripts key, and every clip.
+The game's `.glb` only holds the bones and the baked clips. It is adapted from the same model as the `.glb`, under the same
+licence: see `game/assets/models/LICENSE.txt`.
 
 A clip's times are also in `game/scripts/shared/rules.luau` and its markers in `game/assets/models/mannequin.animgraph`
 (as parts of the clip's length): change them together.
