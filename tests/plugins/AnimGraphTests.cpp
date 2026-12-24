@@ -107,8 +107,9 @@ when = { parameter="go" }
 }
 
 TEST(AnimGraph, NamesTheFileTheLineAndTheColumnOfAMistake) {
-    EXPECT_EQ(errorOf("[state name=\"idle\"]\n[stat name=\"x\"]\n"),
-              "hero.animgraph:2:2: unknown section 'stat', expected animgraph, parameter, state, layer or transition");
+    EXPECT_EQ(
+        errorOf("[state name=\"idle\"]\n[stat name=\"x\"]\n"),
+        "hero.animgraph:2:2: unknown section 'stat', expected animgraph, parameter, state, layer, transition or clip");
     EXPECT_EQ(errorOf("[state name=\"idle\" clip=Idle]\n"), "hero.animgraph:1:25: 'clip' must be a string, in quotes");
     EXPECT_EQ(errorOf("[state name=\"idle\" colour=\"red\"]\n"),
               "hero.animgraph:1:20: unknown 'colour' of a state, expected 'name', 'clip', 'animations', 'speed', "
@@ -272,4 +273,44 @@ TEST(AnimGraph, RefusesLayersThatCouldNotPlay) {
     EXPECT_NE(errorOf(base + "[layer name=\"upper\"]\n[state name=\"b\"]\n[transition from=\"a\" to=\"b\" exit=1]")
                   .find("between two states of the same layer"),
               std::string::npos);
+}
+
+TEST(AnimGraph, ReadsTheMarkersAndIntervalsOfClips) {
+    const AnimGraph graph = readAnimGraph(R"([state name="walk" clip="Walk"]
+[clip name="Walk"]
+marker = { name="footstep", at=0.25, side="client" }
+interval = { name="hit", from=0.3, to=0.6, side="server" }
+marker = { name="whoosh", at=1 }
+[clip name="Walk" animations="models/other.glb"]
+marker = { name="other", at=0 }
+)",
+                                          "hero.animgraph");
+
+    ASSERT_EQ(graph.clips.size(), 2U);
+    const auto& walk = graph.clips.at(0);
+    ASSERT_EQ(walk.markers.size(), 3U);
+    EXPECT_EQ(walk.markers.at(0).name, "footstep");
+    EXPECT_EQ(walk.markers.at(0).side, aylo::plugins::animation::MarkerSide::kClient);
+    EXPECT_FALSE(walk.markers.at(0).to);
+    EXPECT_FLOAT_EQ(walk.markers.at(1).from, 0.3F);
+    EXPECT_EQ(walk.markers.at(1).to, std::optional<float>{0.6F});
+    EXPECT_EQ(walk.markers.at(2).side, aylo::plugins::animation::MarkerSide::kBoth);
+    const AssetId clip = aylo::plugins::animation::clipId("Walk");
+    EXPECT_EQ(graph.findClip(AssetId::fromPath("models/other.glb"), clip), &graph.clips.at(1));
+    EXPECT_EQ(graph.findClip(AssetId::fromPath("models/hero.glb"), clip), &graph.clips.at(0)) << "any file";
+    EXPECT_EQ(graph.findClip(AssetId::fromPath("models/hero.glb"), aylo::plugins::animation::clipId("Run")), nullptr);
+}
+
+TEST(AnimGraph, RefusesMarkersThatCouldNotBePassed) {
+    const std::string base = "[state name=\"a\"]\n[clip name=\"Walk\"]\n";
+    EXPECT_NE(errorOf(base + "marker = { name=\"s\", at=2 }").find("'at' is a part of the clip, from 0 to 1"),
+              std::string::npos);
+    EXPECT_NE(errorOf(base + "marker = { name=\"s\" }").find("'marker' needs 'at'"), std::string::npos);
+    EXPECT_NE(errorOf(base + "interval = { name=\"h\", from=0.5, to=0.2 }").find("'to' is above 'from'"),
+              std::string::npos);
+    EXPECT_NE(errorOf(base + "marker = { name=\"s\", at=0.5, side=\"everyone\" }")
+                  .find("'side' is \"server\", \"client\" or \"both\""),
+              std::string::npos);
+    EXPECT_NE(errorOf(base + "event = { name=\"s\" }").find("expected 'marker' or 'interval'"), std::string::npos);
+    EXPECT_NE(errorOf(base + "[clip name=\"Walk\"]").find("already has a [clip] section"), std::string::npos);
 }

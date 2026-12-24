@@ -625,3 +625,45 @@ TEST(ScriptAnimation, AServerSyncsTheAnimatorsItReplicatesOnly) {
     )"),
               "");
 }
+
+TEST(ScriptAnimation, AServerHearsTheMarkersOfItsSideInOrder) {
+    ServerScripts server;
+    server.app.addPlugin(aylo::ecs::TimePlugin::manual(std::chrono::milliseconds{50}));
+    server.assets.write("hero.animgraph", std::string_view{R"([state name="attack" clip="Bend"]
+[clip name="Bend"]
+marker = { name="footstep", at=0.1, side="client" }
+interval = { name="hit", from=0.2, to=0.6, side="server" }
+marker = { name="whoosh", at=0.4 }
+)"});
+    ASSERT_EQ(server.run(R"(
+        local bar = engine.assets.animations("models/bar.glb")
+        local graph = engine.assets.animgraph("hero.animgraph")
+        probe.heard = {}
+        engine.ecs.system("test.Spawn", {
+            phase = "Startup",
+            run = function(ctx)
+                ctx.commands:spawn({ ["aylo.Animator"] = { skeleton = bar, graph = graph } })
+            end,
+        })
+        engine.ecs.system("test.Hear", {
+            phase = "Update",
+            events = { read = { "aylo.AnimationMarker" } },
+            run = function(ctx)
+                for event in ctx.events.read("aylo.AnimationMarker") do
+                    if #probe.heard < 4 and event.clip == engine.assetId("Bend") then
+                        table.insert(probe.heard, event.name .. ":" .. event.phase)
+                    end
+                end
+            end,
+        })
+    )"),
+              "");
+    for (int frame = 0; frame < 60; ++frame) {
+        server.app.runFrame();
+    }
+    EXPECT_EQ(server.run(R"(
+        local heard = table.concat(probe.heard, ",")
+        assert(heard == "hit:begin,whoosh:instant,hit:end,hit:begin", heard)
+    )"),
+              "");
+}
