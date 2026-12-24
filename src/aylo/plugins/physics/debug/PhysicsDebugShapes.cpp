@@ -20,6 +20,8 @@
 #include "aylo/contract/renderer/drawing/Shape.hpp"
 #include "plugins/physics/Collider.hpp"
 #include "plugins/physics/Collider3D.hpp"
+#include "plugins/physics/Joint.hpp"
+#include "plugins/physics/Joint3D.hpp"
 #include "plugins/transform/Transform.hpp"
 #include "plugins/transform/TransformMath.hpp"
 
@@ -34,6 +36,7 @@ constexpr float kSensorOpacity = 0.5F;      ///< A sensor's outline is fainter.
 constexpr int kCircleSegments = 24;         ///< Segments of a full circle in 3D.
 constexpr float kMinArrowLength3D = 0.01F;  ///< In metres: shorter 3D arrows are not drawn.
 constexpr float kHeadLength3D = 0.25F;      ///< A 3D arrow head's strokes, at most, in metres.
+constexpr float kAxisReach = 0.25F;         ///< How far a 3D joint's axis is drawn on each side of it, in metres.
 
 /// @brief Appends the segments of an arc around @p center, from @p from to @p to radians, in the plane of the unit
 /// vectors @p u and @p v.
@@ -68,6 +71,13 @@ glm::vec2 rotate(glm::vec2 local, float rotation) noexcept {
     const float c = std::cos(rotation);
     const float s = std::sin(rotation);
     return {(c * local.x) - (s * local.y), (s * local.x) + (c * local.y)};
+}
+
+/// @return Where a point given in an entity's axes is in the world; its scale is left out, as the physics does.
+glm::vec3 place(const transform::GlobalTransform3D& transform, const glm::vec3& local) {
+    return glm::vec3{transform::toMatrix(
+                         transform::GlobalTransform3D{.position = transform.position, .rotation = transform.rotation}) *
+                     glm::vec4{local, 1.0F}};
 }
 }  // namespace
 
@@ -190,6 +200,47 @@ contract::renderer::Lines3D debugVelocityArrow3D(const glm::vec3& from, const gl
         to,   to - (((direction * kHeadCos) + (side * kHeadSin)) * head),
         to,   to - (((direction * kHeadCos) - (side * kHeadSin)) * head),
     };
+    return lines;
+}
+
+std::vector<contract::renderer::Shape> debugJoint(const Joint& joint, const transform::GlobalTransform2D& owner,
+                                                  const transform::GlobalTransform2D* connected,
+                                                  contract::renderer::Color color, float thickness) {
+    using contract::renderer::Shape;
+    const glm::vec2 anchor = owner.position + rotate(joint.anchor, owner.rotation);
+    const bool distance = joint.type == JointType::kDistance;
+    glm::vec2 end = distance ? joint.connectedAnchor : anchor;
+    if (connected != nullptr) {
+        end = connected->position +
+              (distance ? rotate(joint.connectedAnchor, connected->rotation) : glm::vec2{0.0F, 0.0F});
+    }
+    const auto stroke = [&](glm::vec2 from, glm::vec2 to) {
+        return Shape{.kind = contract::renderer::ShapeKind::kLine,
+                     .position = from,
+                     .end = to,
+                     .radius = thickness * 0.5F,
+                     .fillColor = color};
+    };
+    return {stroke(owner.position, anchor), stroke(anchor, end)};
+}
+
+contract::renderer::Lines3D debugJoint3D(const Joint3D& joint, const transform::GlobalTransform3D& owner,
+                                         const transform::GlobalTransform3D* connected,
+                                         contract::renderer::Color color) {
+    const glm::vec3 anchor = place(owner, joint.anchor);
+    const bool distance = joint.type == Joint3DType::kDistance;
+    glm::vec3 end = distance ? joint.connectedAnchor : anchor;
+    if (connected != nullptr) {
+        end = distance ? place(*connected, joint.connectedAnchor) : connected->position;
+    }
+    contract::renderer::Lines3D lines{.color = color};
+    lines.points = {owner.position, anchor, anchor, end};
+    const float length = glm::length(joint.axis);
+    if (!distance && joint.type != Joint3DType::kFixed && length > 0.0F) {
+        const glm::vec3 reach = joint.axis * (kAxisReach / length);
+        lines.points.push_back(place(owner, joint.anchor - reach));
+        lines.points.push_back(place(owner, joint.anchor + reach));
+    }
     return lines;
 }
 
