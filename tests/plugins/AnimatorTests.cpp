@@ -14,6 +14,7 @@
 #include <glm/geometric.hpp>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "SkinnedModels.hpp"
@@ -28,6 +29,7 @@
 #include "plugins/animation/AnimGraph.hpp"
 #include "plugins/animation/AnimationAssets.hpp"
 #include "plugins/animation/AnimationPlugin.hpp"
+#include "plugins/animation/AnimationSides.hpp"
 #include "plugins/animation/Animator.hpp"
 #include "plugins/animation/Pose.hpp"
 #include "plugins/animation/StateMachine.hpp"
@@ -415,4 +417,45 @@ TEST(Animator, AnAdditiveLayerAddsWhatItsClipDoesOverItsFirstKey) {
     aylo::plugins::animation::setLayerWeight(animator, AssetId::fromPath("more"), 0.0F);
     animate(animator, pose, files.assets, 0.1F, &graph);
     expectSameJoints(pose.joints, files.expected(files.glb, files.glb, 0, 0.35F));
+}
+
+TEST(Animator, SaysTheMarkersOfItsClipItPasses) {
+    Files files;
+    const aylo::plugins::animation::AnimGraph graph =
+        aylo::plugins::animation::readAnimGraph(R"([state name="bend" clip="Bend"]
+[clip name="Bend"]
+marker = { name="start", at=0 }
+interval = { name="hit", from=0.25, to=0.5, side="server" }
+)",
+                                                "markers.animgraph");
+    Animator animator{.skeleton = files.glb};
+    AnimatorPose pose;
+    const float duration = files.durationOf(files.glb);
+
+    auto result = animate(animator, pose, files.assets, 0.3F * duration, &graph);
+    ASSERT_EQ(result.markers.size(), 2U);
+    EXPECT_EQ(result.markers.at(0).name, "start");
+    EXPECT_EQ(result.markers.at(0).clip, clipId("Bend"));
+    EXPECT_EQ(result.markers.at(1).name, "hit");
+    EXPECT_EQ(result.markers.at(1).phase, aylo::plugins::animation::MarkerPhase::kBegin);
+    EXPECT_EQ(result.markers.at(1).side, aylo::plugins::animation::MarkerSide::kServer);
+
+    result = animate(animator, pose, files.assets, 0.3F * duration, &graph);
+    ASSERT_EQ(result.markers.size(), 1U);
+    EXPECT_EQ(result.markers.at(0).phase, aylo::plugins::animation::MarkerPhase::kEnd);
+    EXPECT_TRUE(animate(animator, pose, files.assets, 0.0F, &graph).markers.empty());
+}
+
+TEST(AnimationPlugin, HearsTheMarkersOfTheSidesItRuns) {
+    for (const auto& [mode, server, client] :
+         {std::tuple{aylo::ecs::RunMode::kServer, true, false}, std::tuple{aylo::ecs::RunMode::kClient, false, true},
+          std::tuple{aylo::ecs::RunMode::kStandalone, true, true}}) {
+        aylo::ecs::App app{mode};
+        app.addPlugin(aylo::plugins::transform::TransformPlugin{});
+        app.addPlugin(aylo::plugins::animation::AnimationPlugin{});
+        const auto* sides = app.getWorld().getResources().get<aylo::plugins::animation::AnimationSides>();
+        ASSERT_NE(sides, nullptr);
+        EXPECT_EQ(sides->server, server);
+        EXPECT_EQ(sides->client, client);
+    }
 }

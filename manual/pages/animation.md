@@ -346,6 +346,65 @@ from a neutral pose, since its first key is what is taken away.
 Layers work while a script drives the base layer with `play` or `crossfade`, too: the base layer waits, the others go
 on.
 
+### Footsteps and hit windows: markers
+
+A footstep sound when a foot lands, a hit that counts only while the sword swings: give the clip **markers** in the
+graph file. A `[clip]` section names a clip and lists its `marker` lines (an instant) and `interval` lines (a window,
+from one point to another), each at a part of the clip, from `0` (its start) to `1` (its end). Each says its `side`:
+`"client"` for what is seen and heard, `"server"` for gameplay, `"both"` (the default) for both.
+
+```text
+[clip name="Walk"]
+marker = { name="footstep", at=0.25, side="client" }
+marker = { name="footstep", at=0.75, side="client" }
+
+[clip name="Slash" animations="characters/attacks.glb"]
+interval = { name="hit", from=0.3, to=0.55, side="server" }
+```
+
+Each time an animator of this graph passes one, the plugin sends the event `aylo.AnimationMarker`, on the sides the
+marker names only, in the order they are passed: `entity`, `clip`, `name`, and `phase`, `"instant"` for a marker,
+`"begin"` and `"end"` when an interval is entered and left.
+
+```luau
+-- client: a step sound
+engine.ecs.system("game.Footsteps", {
+	phase = "Update",
+	side = "client",
+	events = { read = { "aylo.AnimationMarker" } },
+	run = function(ctx)
+		for event in ctx.events.read("aylo.AnimationMarker") do
+			if event.name == "footstep" then
+				-- play the step sound at the entity
+			end
+		end
+	end,
+})
+
+-- server: the blade hurts while the "hit" window is open
+engine.ecs.system("game.HitWindow", {
+	phase = "Update",
+	side = "server",
+	events = { read = { "aylo.AnimationMarker" } },
+	components = { write = { "game.Sword" } },
+	run = function(ctx)
+		for event in ctx.events.read("aylo.AnimationMarker") do
+			if event.name == "hit" then
+				local sword = ctx:get(event.entity, "game.Sword")
+				if sword then
+					sword.active = event.phase == "begin"
+				end
+			end
+		end
+	end,
+})
+```
+
+A frame that passes several markers, even around the loop more than once, sends each one, in order. Without
+`animations`, a `[clip]` section is for the clip of that name in any file; with it, for that file's only. In a blend
+state, the markers of the clip with the most weight are sent, so a walk and a run blended do not both step. The clip
+being faded out sends none, and neither does a clip a script plays on an animator without a graph.
+
 ### Back to the direct functions
 
 `engine.animation.play`, `crossfade` and `stop` still work on an animator that has a graph: the graph waits while your
@@ -562,6 +621,18 @@ Written by the server, replicated to the clients, never written by a script. Rea
 | `fades` | list of numbers | The crossfade each had left then, in seconds |
 | `parameterNames`, `parameterValues`, `layerNames`, `layerWeights` | lists | As in `aylo.Animator` |
 
+### aylo.AnimationMarker
+
+| Field | Type | Meaning |
+|---|---|---|
+| `entity` | entity | The entity whose animator passed the marker |
+| `clip` | asset | The clip's name, as `engine.assetId("Walk")` |
+| `name` | string | The marker's name |
+| `phase` | string | `"instant"` for a marker; `"begin"` or `"end"` for an interval entered or left |
+
+Sent in the PostUpdate that passed it, on the side the marker names (`server`, `client` or `both`); in a single-player
+game, which runs both sides, every marker once. See [Footsteps and hit windows](#footsteps-and-hit-windows-markers).
+
 ### aylo.AnimatorFinished
 
 | Field | Type | Meaning |
@@ -647,6 +718,20 @@ has at least one:
 
 A layer with no `mask` line moves every bone. A name the skeleton does not have masks nothing.
 
+`[clip]`, the markers of one clip, followed by its `marker = { ... }` and `interval = { ... }` lines:
+
+| Key | Value | Default | Meaning |
+|---|---|---|---|
+| `name` | string | required | The clip's name |
+| `animations` | string | any file | The clip's file, under `assets/`; without it, the clip of that name in any file |
+
+| Line | Keys | Meaning |
+|---|---|---|
+| `marker` | `name`, `at` (`0` to `1`), `side` | An instant of the clip |
+| `interval` | `name`, `from` and `to` (`0` to `1`, `to` above `from`), `side` | A window of the clip |
+
+`side` is `"server"`, `"client"` or `"both"` (the default).
+
 `[transition]`, followed by its `when = { ... }` lines (see [Transitions](#transitions)):
 
 | Key | Value | Default | Meaning |
@@ -696,7 +781,7 @@ A graph file with a mistake is written on the error output as `[Animation] Anima
 
 | Message | Cause |
 |---|---|
-| `unknown section 'stat', expected animgraph, parameter, state, layer or transition` | A misspelled section. |
+| `unknown section 'stat', expected animgraph, parameter, state, layer, transition or clip` | A misspelled section. |
 | `unknown 'colour' of a state, expected 'name', 'clip', 'animations', 'speed', 'loop', 'x', 'y'` | A key the section does not take. |
 | `'clip' must be a string, in quotes` | `clip=Idle` instead of `clip="Idle"`. |
 | `unknown state 'run'` | A transition names a state the file does not declare. |
@@ -715,6 +800,11 @@ A graph file with a mistake is written on the error output as `[Animation] Anima
 | `a motion of a state with only 'x' takes no y: give the state a 'y' parameter` | A `y` on a motion of a 1D blend. |
 | `a motion of a state with 'x' and 'y' needs a y` | A motion of a 2D blend without its `y`. |
 | `two motions of a state are at the same place` | Two `motion` lines with the same `x` (and `y`). |
+| `'at' is a part of the clip, from 0 to 1` | A marker outside its clip. |
+| `'marker' needs 'at', a part of the clip from 0 to 1` | A marker with no `at` (an interval with no `from` or `to`). |
+| `an interval ends after it begins: 'to' is above 'from'` | An interval backward or empty. |
+| `'side' is "server", "client" or "both"` | Another side. |
+| `the clip 'Walk' already has a [clip] section` | Two sections for one clip of one file. |
 | `the base layer needs a [state] before the first [layer]` | A `[layer]` before any state. |
 | `the layer 'upper' needs a [state] before the next [layer]` | A layer with no state of its own. |
 | `a transition goes between two states of the same layer` | `from` and `to` in different layers. |

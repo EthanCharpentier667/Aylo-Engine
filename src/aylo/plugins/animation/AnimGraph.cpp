@@ -528,6 +528,69 @@ void readMask(const Section& section, const AnimGraph& graph, GraphLayer& layer)
     }
 }
 
+/// @return The side named by the field `side` of @p fields; both when it has none.
+MarkerSide sideOf(const Fields& fields, std::string_view path) {
+    const std::optional<std::string> side = fields.string("side");
+    if (!side || *side == "both") {
+        return MarkerSide::kBoth;
+    }
+    if (*side == "server") {
+        return MarkerSide::kServer;
+    }
+    if (*side == "client") {
+        return MarkerSide::kClient;
+    }
+    fail(path, *fields.find("side"), R"('side' is "server", "client" or "both")");
+}
+
+/// @return A part of a clip named @p name in @p fields, from 0 to 1; fails at @p where when it is missing.
+float partOf(const Fields& fields, std::string_view name, const Token& where, std::string_view path) {
+    const std::optional<float> part = fields.number(name);
+    if (!part) {
+        fail(path, where, std::format("'{}' needs '{}', a part of the clip from 0 to 1", where.text, name));
+    }
+    if (*part < 0.0F || *part > 1.0F) {
+        fail(path, *fields.find(name), std::format("'{}' is a part of the clip, from 0 to 1", name));
+    }
+    return *part;
+}
+
+/// @brief Reads a `[clip]` section, the markers of a clip, into @p graph.
+void readClip(const Section& section, AnimGraph& graph) {
+    const Fields fields{section.attributes, graph.path, "a clip", {"name", "animations"}};
+    GraphClip clip{.clip = fields.requiredString("name", section.name, "a clip")};
+    clip.clipId = clipId(clip.clip);
+    std::tie(clip.animationsPath, clip.animations) = fileNamed(fields.string("animations").value_or(""));
+    if (std::ranges::any_of(graph.clips, [&clip](const GraphClip& other) {
+            return other.clipId == clip.clipId && other.animations == clip.animations;
+        })) {
+        fail(graph.path, section.name, std::format("the clip '{}' already has a [clip] section", clip.clip));
+    }
+    for (const Entry& entry : section.entries) {
+        const bool interval = entry.name.text == "interval";
+        if (!interval && entry.name.text != "marker") {
+            fail(graph.path, entry.name,
+                 std::format("unknown entry '{}' of a clip, expected 'marker' or 'interval'", entry.name.text));
+        }
+        const Fields marker{entry.fields, graph.path, interval ? "an interval" : "a marker",
+                            interval ? std::initializer_list<std::string_view>{"name", "from", "to", "side"}
+                                     : std::initializer_list<std::string_view>{"name", "at", "side"}};
+        GraphMarker read{.name = marker.requiredString("name", entry.name, interval ? "an interval" : "a marker")};
+        read.side = sideOf(marker, graph.path);
+        if (interval) {
+            read.from = partOf(marker, "from", entry.name, graph.path);
+            read.to = partOf(marker, "to", entry.name, graph.path);
+            if (*read.to <= read.from) {
+                fail(graph.path, *marker.find("to"), "an interval ends after it begins: 'to' is above 'from'");
+            }
+        } else {
+            read.from = partOf(marker, "at", entry.name, graph.path);
+        }
+        clip.markers.push_back(std::move(read));
+    }
+    graph.clips.push_back(std::move(clip));
+}
+
 /// @brief Reads a `[layer]` section into @p graph: the states after it are its own.
 void readLayer(const Section& section, AnimGraph& graph) {
     expectStates(graph, section.name);
@@ -698,6 +761,22 @@ std::optional<std::size_t> AnimGraph::findState(std::string_view name) const {
     return found != states.end() ? std::optional{static_cast<std::size_t>(found - states.begin())} : std::nullopt;
 }
 
+const GraphClip* AnimGraph::findClip(core::asset::AssetId file, core::asset::AssetId clip) const {
+    const GraphClip* any = nullptr;
+    for (const GraphClip& read : clips) {
+        if (read.clipId != clip) {
+            continue;
+        }
+        if (read.animations == file) {
+            return &read;
+        }
+        if (read.animations == core::asset::AssetId{}) {
+            any = &read;
+        }
+    }
+    return any;
+}
+
 std::optional<std::size_t> AnimGraph::findLayer(std::string_view name) const {
     const auto found = std::ranges::find(layers, name, &GraphLayer::name);
     return found != layers.end() ? std::optional{static_cast<std::size_t>(found - layers.begin())} : std::nullopt;
@@ -731,9 +810,12 @@ AnimGraph readAnimGraph(std::string_view text, std::string_view path) {
             readState(section, graph);
         } else if (kind == "layer") {
             readLayer(section, graph);
+        } else if (kind == "clip") {
+            readClip(section, graph);
         } else if (kind != "transition") {
             fail(path, section.name,
-                 std::format("unknown section '{}', expected animgraph, parameter, state, layer or transition", kind));
+                 std::format("unknown section '{}', expected animgraph, parameter, state, layer, transition or clip",
+                             kind));
         }
     }
     if (graph.states.empty()) {

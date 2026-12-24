@@ -115,6 +115,30 @@ struct GraphLayer {
     std::vector<std::size_t> states;  ///< Its states, indices in AnimGraph::states, in the file's order; never empty.
 };
 
+/// @brief Which sides of the network hear a marker.
+enum class MarkerSide : std::uint8_t {
+    kBoth,    ///< The server and the clients.
+    kServer,  ///< The server only: hit windows, gameplay.
+    kClient,  ///< The clients only: sounds, particles.
+};
+
+/// @brief A marker of a clip: an instant (`to` none) or an interval, in parts of the clip (0 its start, 1 its end).
+struct GraphMarker {
+    std::string name;                    ///< Its name, as scripts read it in AnimationMarker::name.
+    float from = 0.0F;                   ///< Where it is, or where the interval begins.
+    std::optional<float> to;             ///< Where the interval ends; none: an instant.
+    MarkerSide side{MarkerSide::kBoth};  ///< Who hears it.
+};
+
+/// @brief The markers of one clip, from a `[clip]` section.
+struct GraphClip {
+    std::string clip;                  ///< The clip's name.
+    core::asset::AssetId clipId;       ///< clipId() of it.
+    std::string animationsPath;        ///< Its file; empty: the clip of that name in any file.
+    core::asset::AssetId animations;   ///< AssetId::fromPath() of the file; none when empty.
+    std::vector<GraphMarker> markers;  ///< In the file's order.
+};
+
 /// @brief An animation graph, read from a `.animgraph` file (docs/animation/format.md): parameters, states and the
 /// transitions between them, in layers. The first state is where an animator starts; the first state of each other
 /// layer is where it starts.
@@ -125,6 +149,7 @@ struct AYLO_PLUGIN_ANIMATION_API AnimGraph {
     std::vector<GraphState> states;            ///< In the file's order; never empty.
     std::vector<GraphTransition> transitions;  ///< In the file's order, which is their priority.
     std::vector<GraphLayer> layers;            ///< The base layer first, then the `[layer]` sections in order.
+    std::vector<GraphClip> clips;              ///< The markers of clips, from the `[clip]` sections.
 
     /// @return The index of the state whose id is @p id, or none.
     [[nodiscard]] std::optional<std::size_t> findState(core::asset::AssetId id) const;
@@ -132,6 +157,8 @@ struct AYLO_PLUGIN_ANIMATION_API AnimGraph {
     [[nodiscard]] std::optional<std::size_t> findState(std::string_view name) const;
     /// @return The index of the layer named @p name, or none.
     [[nodiscard]] std::optional<std::size_t> findLayer(std::string_view name) const;
+    /// @return The markers of the clip @p clip of the file @p file, or null when it has none.
+    [[nodiscard]] const GraphClip* findClip(core::asset::AssetId file, core::asset::AssetId clip) const;
     /// @return The index of the parameter named @p name, or none.
     [[nodiscard]] std::optional<std::size_t> findParameter(std::string_view name) const;
 };
