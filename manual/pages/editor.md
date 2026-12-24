@@ -429,6 +429,16 @@ and the arrow of a crossfade under way is drawn thick. The parameters column the
 number, tick a bool, press **Fire** for a trigger, and watch the transitions pass. A clip clicked in the Animation
 panel stops the preview. With the preview's model there, the clip fields offer its clips by name.
 
+### While the game plays
+
+Press Play, then click a character in the Hierarchy: if its `aylo.Animator` runs a graph, the Animator panel opens
+that graph and follows the character. The state it plays is lit, with a bar for how far its clip is; the arrow of a
+crossfade under way is drawn thick; the parameters column shows the values the game gives them (a trigger reads `set`
+until a transition takes it), and each layer's tab its weight. Run the character: you see it leave `idle` for `run`
+as its `speed` grows. These values are the game's, so the panel shows them and does not change them; you can still
+edit the graph, and the character follows the change at once. In the Scene panel, the selected character's skeleton
+is drawn over its model, each bone a line from its parent.
+
 The editor keeps where you put each state in the file, as `editorX` and `editorY` on its `[state]` line; the game
 ignores them. Saving writes the whole file again in a fixed order, so the comments and the layout of a file written by
 hand are not kept.
