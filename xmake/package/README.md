@@ -12,6 +12,7 @@ to be installed, apart from the graphics driver of the machine (Vulkan) for a ga
 | `tools/aylo-sign` | Makes the keys and signatures of the native plugins of a game |
 | `templates/game/` | A game that runs: copy it to start yours |
 | `templates/star_catcher/` | The game the manual's Quickstart builds, finished, with the font and the sound it uses |
+| `templates/atelier/` | The 3D demo: a wooden mannequin you walk around a painter's studio, painting it with two brushes |
 | `manual/` | The manual, to read offline: open `manual/index.html` |
 | `manifest.json` | The version of this package, and the hash of every file in it |
 | `VERSION`, `LICENSE` | |

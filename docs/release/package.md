@@ -21,6 +21,7 @@ aylo-engine-<version>-<os>-<arch>/
 ├── tools/aylo-sign(.exe)   aylo-export(.exe): signs the game plugins, exports a game ([`export.md`](export.md))
 ├── templates/game/          a game that runs, from examples/games/template/game/
 ├── templates/star_catcher/  the manual's Quickstart game, from examples/games/star_catcher/game/
+├── templates/atelier/       the 3D demo, from examples/games/atelier/game/
 ├── manual/                  the manual, built for offline reading
 ├── README.md  LICENSE  VERSION
 └── manifest.json

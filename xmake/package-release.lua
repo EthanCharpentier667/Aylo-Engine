@@ -304,6 +304,8 @@ task("package-release")
         -- The game the manual's Quickstart builds, finished.
         os.cp(path.join(rootdir, "examples", "games", "star_catcher", "game"),
               path.join(stage, "templates", "star_catcher"))
+        -- The 3D demo. Its models carry their licence, in assets/models/.
+        os.cp(path.join(rootdir, "examples", "games", "atelier", "game"), path.join(stage, "templates", "atelier"))
 
         -- The text files of the zip.
         local readme = io.readfile(path.join(rootdir, "xmake", "package", "README.md"))

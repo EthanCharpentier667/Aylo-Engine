@@ -10,6 +10,8 @@ its window, all over the network.
 
 ## Run it
 
+The engine zip has the game too, in `templates/atelier/`. From the engine's repository:
+
 ```sh
 ./aylo-runtime --server examples/games/atelier/game
 ./aylo-runtime examples/games/atelier/game      # one per player
