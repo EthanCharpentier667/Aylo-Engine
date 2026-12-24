@@ -162,6 +162,44 @@ flowchart LR
     A14 --> A22
 ```
 
+## The pose (ANIM-03)
+
+`plugins/animation/Pose.hpp`, plain functions with no ECS and no renderer, which the server runs as well:
+
+- A `Pose` is one `BoneTransform` (translation, rotation, scale) per bone, each relative to its parent. `restPoseOf()`
+  gives the file's rest pose.
+- `bindClip()` binds a clip to a skeleton. With a clip of another file, each track finds the bone of the same name
+  (A13). A bone the target lacks is listed once in `missing`, for the animator to report.
+- `sampleClip()` writes the animated bones at a time, clamped to the keys:
+  - step keeps the previous key;
+  - linear interpolates, and slerps rotations the shorter way;
+  - cubic spline follows glTF's Hermite curve, and normalizes rotations.
+
+  At a key's time, it gives the key's exact value.
+- `blendPoses()` lerps and slerps two poses. `addPose()` adds an additive pose: its difference from a reference
+  (translation difference, rotation difference, scale ratio), scaled by a weight.
+- `toModelSpace()` composes parents first, then `jointMatrices()` multiplies each bone by its inverse bind matrix.
+  At the bind pose, every joint matrix is the identity.
+
+**One exporter per character.** Without retargeting, a bone's rest frame comes from the exporter. Blender's FBX export
+gives its armature a -90 degree X turn and a scale of 100, with bones in centimetres. Its glTF export does neither. So
+an FBX clip does not fit the same rig exported to glTF. Clips from files of the same exporter do fit: the Mixamo
+workflow, a character in one FBX and each animation in another (`Pose.AClipOfAnotherFileMovesTheBonesOfTheSameNames`).
+
+**Benchmark** (`DISABLED_PoseBenchmark` in `tests/plugins/PoseTests.cpp`):
+
+- The load:
+  - 100 characters of 60 bones in a chain;
+  - one clip of 30 linear keys per track, with translation, rotation and scale on every bone;
+  - each frame samples the clip, composes the pose and makes the joint matrices.
+- Release build, Apple M2, one thread: about **430 us per frame**, or 4.3 us per character (debug build: 22 ms).
+- To run it:
+
+  ```sh
+  xmake f -m release --Tests=y && xmake build plugins-tests
+  xmake run plugins-tests --gtest_also_run_disabled_tests --gtest_filter='*PoseBenchmark*'
+  ```
+
 ## Not in this plan
 
 Retargeting between different skeletons, morph targets (blend shapes), animation compression, GPU or compute

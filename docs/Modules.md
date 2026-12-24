@@ -178,7 +178,8 @@ architecture rules, and this file keeps the detail, which changes with every fea
       renderer): `AnimationAssets` (the skeletons and clips of model files, read with `model::loadAnimations` on first
       use or by the PreUpdate system `aylo.Animation.Read`), the engine calls `aylo.animation.load` and
       `aylo.animation.clips` (`AnimationCalls.hpp`) and their forms `engine.assets.animations` and
-      `engine.animation.clips` (`AnimationForms.luau`). Design and plan in `docs/animation/design.md`.
+      `engine.animation.clips` (`AnimationForms.luau`), and the pose (`Pose.hpp`: sampling a clip bound by bone name,
+      blending, additive poses, model space and joint matrices, no ECS). Design and plan in `docs/animation/design.md`.
     - `plugins/audio/` (`aylo::plugins::audio`) — `AudioPlugin`: `AudioRegistry` (starts the device the settings name,
       `"null"` always registered, as `NullAudioDevice`), `AudioConfig`, `AudioVolumes`, the `AudioAssets` resource (sounds by `AssetId`, opened
       and decoded by the device), the `AudioSource` and `AudioListener` components and the `PlaySound` / `PlayMusic` /
