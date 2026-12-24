@@ -38,6 +38,8 @@
 #include "plugins/physics/Collider3D.hpp"
 #include "plugins/physics/CollisionEvents.hpp"
 #include "plugins/physics/ComponentOptions.hpp"
+#include "plugins/physics/Joint.hpp"
+#include "plugins/physics/Joint3D.hpp"
 #include "plugins/physics/PhysicsCalls.hpp"
 #include "plugins/physics/PhysicsHandle.hpp"
 #include "plugins/physics/PhysicsSettings.hpp"
@@ -382,6 +384,27 @@ void sendContactEvents(ecs::ResMut<PhysicsWorld> world, ecs::EventWriter<Collisi
     }
 }
 
+/// @brief FixedUpdate, once the bodies are placed and before the step: keeps one joint per entity with a Joint and a
+/// 2D body, or a Joint3D and a 3D one.
+/// @details A joint whose other entity was despawned loses its component: the reference is cleared, and would name the
+/// world.
+void syncJoints(ecs::ResMut<PhysicsWorld> world, ecs::Commands& commands,
+                ecs::Query<const Joint, ecs::With<Collider>, ecs::Without<Collider3D>> joints,
+                ecs::Query<const Joint3D, ecs::With<Collider3D>> joints3D) {
+    world->beginJointPass();
+    for (auto [entity, joint] : joints) {
+        if (!world->setJoint(entity, joint)) {
+            commands.entity(entity).remove<Joint>();
+        }
+    }
+    for (auto [entity, joint] : joints3D) {
+        if (!world->setJoint3D(entity, joint)) {
+            commands.entity(entity).remove<Joint3D>();
+        }
+    }
+    world->endJointPass();
+}
+
 /// @brief FixedUpdate: steps the world by one fixed tick.
 void step(ecs::ResMut<PhysicsWorld> world, ecs::Res<ecs::Time> time) { world->step(time->fixedDelta); }
 }  // namespace
@@ -403,6 +426,8 @@ void PhysicsPlugin::build(ecs::App& app) {
     static_cast<void>(app.getWorld().getComponents().registerType<Velocity>());
     static_cast<void>(app.getWorld().getComponents().registerType<Collider3D>(kColliderOptions));
     static_cast<void>(app.getWorld().getComponents().registerType<Velocity3D>());
+    static_cast<void>(app.getWorld().getComponents().registerType<Joint>());
+    static_cast<void>(app.getWorld().getComponents().registerType<Joint3D>());
     static_cast<void>(app.getWorld().getComponents().registerType<PhysicsHandle>());
     ecs::Events& events = app.getWorld().getEvents();
     static_cast<void>(events.registerType<CollisionStarted>());
@@ -422,7 +447,9 @@ void PhysicsPlugin::build(ecs::App& app) {
         app.addSystem(ecs::Phase::kFixedUpdate, std::string{kSyncToPhysicsSystem}, &syncToPhysics)
             .after(std::string{kSyncBodiesSystem});
     }
-    app.addSystem(ecs::Phase::kFixedUpdate, std::string{kStepSystem}, &step).after(std::string{kSyncToPhysicsSystem});
+    app.addSystem(ecs::Phase::kFixedUpdate, std::string{kSyncJointsSystem}, &syncJoints)
+        .after(std::string{kSyncToPhysicsSystem});
+    app.addSystem(ecs::Phase::kFixedUpdate, std::string{kStepSystem}, &step).after(std::string{kSyncJointsSystem});
     app.addSystem(ecs::Phase::kFixedUpdate, std::string{kSyncFromPhysicsSystem}, &syncFromPhysics)
         .after(std::string{kStepSystem});
     app.addSystem(ecs::Phase::kFixedUpdate, std::string{kEventsSystem}, &sendContactEvents)

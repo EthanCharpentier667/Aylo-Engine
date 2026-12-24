@@ -25,8 +25,8 @@ namespace aylo::plugins::physics {
 ///
 /// @details Bodies come in two families that never touch: 2D (Collider, Transform2D, Velocity) and 3D (Collider3D,
 /// Transform3D, Velocity3D), sharing RigidBody; the systems below sync both, a 3D body as a root (no hierarchy).
-/// Registers RigidBody, Collider, Velocity, Collider3D and Velocity3D, so they can be found by name (Luau, replication)
-/// before any entity has them, and adds the TransformPlugin. Collider and RigidBody are replicated
+/// Registers RigidBody, Collider, Velocity, Joint, Collider3D, Velocity3D and Joint3D, so they can be found by name
+/// (Luau, replication) before any entity has them, and adds the TransformPlugin. Collider and RigidBody are replicated
 /// (ComponentOptions.hpp), through ECS options only: the physics knows nothing of the network. The server simulates;
 /// clients receive the Transforms and keep bodies that never step, only for scene queries (moveAndSlide() for
 /// prediction) and the debug view. In standalone, everything runs as on the server. Each fixed tick, in this order:
@@ -36,7 +36,9 @@ namespace aylo::plugins::physics {
 /// - "aylo.Physics.SyncToPhysics", on every side, moves kinematic bodies to their Transform2D, teleports the others
 ///   gameplay moved and gives the bodies the Velocities gameplay changed (a kinematic body with a Velocity moves at
 ///   it); in client mode, it teleports every body to its Transform2D instead;
-/// - "aylo.Physics.Step", on the server like those below, applies the forces and impulses queued on the PhysicsWorld
+/// - "aylo.Physics.SyncJoints", on the server like those below, keeps one joint per entity with a Joint or a Joint3D,
+///   where the bodies are once the two systems above placed them;
+/// - "aylo.Physics.Step" applies the forces and impulses queued on the PhysicsWorld
 ///   and steps it by Time::fixedDelta;
 /// - "aylo.Physics.SyncFromPhysics" writes the pose of the bodies that moved back to their Transform2D, and the
 /// velocity
@@ -54,7 +56,8 @@ class AYLO_PLUGIN_PHYSICS_API PhysicsPlugin : public ecs::Plugin {
     static constexpr std::string_view kName = "aylo.Physics";                         ///< The plugin's name.
     static constexpr std::string_view kSyncBodiesSystem = "aylo.Physics.SyncBodies";  ///< Creates and destroys bodies.
     static constexpr std::string_view kSyncToPhysicsSystem = "aylo.Physics.SyncToPhysics";  ///< Transform2D to body.
-    static constexpr std::string_view kStepSystem = "aylo.Physics.Step";                    ///< Steps the PhysicsWorld.
+    static constexpr std::string_view kSyncJointsSystem = "aylo.Physics.SyncJoints";  ///< Creates and removes joints.
+    static constexpr std::string_view kStepSystem = "aylo.Physics.Step";              ///< Steps the PhysicsWorld.
     static constexpr std::string_view kSyncFromPhysicsSystem =
         "aylo.Physics.SyncFromPhysics";                                       ///< Body to Transform2D.
     static constexpr std::string_view kEventsSystem = "aylo.Physics.Events";  ///< Sends the contact events.
