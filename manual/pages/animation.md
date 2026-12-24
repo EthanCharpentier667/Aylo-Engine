@@ -466,6 +466,8 @@ With hot reload on (a debug run), saving an `.animgraph` file reads it again. An
 still has stays in it and keeps its clip's time; one whose state is gone enters the first state. A file with a mistake
 is reported, and the animators keep the last graph that worked.
 
+The editor's [Animator panel](editor.md#animator) edits a graph as boxes and arrows, and previews it on a model.
+
 The whole format (every section, key and default) is in the [Reference](#the-animgraph-file).
 
 ## Attach things to bones
@@ -902,6 +904,7 @@ animator starts.
 | `x` | string | none | A `float` or `int` parameter: the state blends its `motion` lines by it |
 | `y` | string | none | With `x`, a second parameter: the motions are points on a plane |
 | `rootMotion` | `true`/`false` | `false` | The clip's root motion moves the entity instead of the model (see [root motion](#walk-with-the-feet-root-motion)). Only in the base layer |
+| `editorX`, `editorY` | number | none | Where the editor's [Animator panel](editor.md#animator) draws the state. The game ignores them |
 
 The `motion` lines of a blend state, at least one:
 
@@ -994,7 +997,7 @@ A graph file with a mistake is written on the error output as `[Animation] Anima
 | Message | Cause |
 |---|---|
 | `unknown section 'stat', expected animgraph, parameter, state, layer, transition or clip` | A misspelled section. |
-| `unknown 'colour' of a state, expected 'name', 'clip', 'animations', 'speed', 'loop', 'x', 'y', 'rootMotion'` | A key the section does not take. |
+| `unknown 'colour' of a state, expected 'name', 'clip', 'animations', 'speed', 'loop', 'x', 'y', 'rootMotion', 'editorX', 'editorY'` | A key the section does not take. |
 | `'clip' must be a string, in quotes` | `clip=Idle` instead of `clip="Idle"`. |
 | `only a state of the base layer moves the entity (rootMotion)` | `rootMotion=true` on a state after a `[layer]`. |
 | `unknown state 'run'` | A transition names a state the file does not declare. |
