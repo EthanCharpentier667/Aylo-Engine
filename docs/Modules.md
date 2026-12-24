@@ -200,6 +200,10 @@ architecture rules, and this file keeps the detail, which changes with every fea
       `TwoBoneIK` components of exposed bones and their solvers, run by `aylo.Animation.Constrain`. `BoneHitbox.hpp`: an entity
       that `aylo.Animation.PlaceHitboxes` puts on a bone in the world every frame, the body of a bone's collider. Design and plan
       in `docs/animation/design.md`.
+    - `plugins/ragdoll/` (`aylo::plugins::ragdoll`) — `RagdollPlugin` (`aylo.Ragdoll`, both sides): the bones of an animated
+      entity moved by bodies while its `Ragdoll` is active. `RagdollPlan.hpp`: the geometry, from the graph's `[ragdoll]`
+      section and a skeleton to capsules, joints and back to bones, no ECS. `Ragdoll.hpp`: the `Ragdoll` switch, the
+      `RagdollPart` of each body and the replicated `RagdollPose`. Design in `docs/animation/design.md`, Ragdoll.
     - `plugins/audio/` (`aylo::plugins::audio`) — `AudioPlugin`: `AudioRegistry` (starts the device the settings name,
       `"null"` always registered, as `NullAudioDevice`), `AudioConfig`, `AudioVolumes`, the `AudioAssets` resource (sounds by `AssetId`, opened
       and decoded by the device), the `AudioSource` and `AudioListener` components and the `PlaySound` / `PlayMusic` /

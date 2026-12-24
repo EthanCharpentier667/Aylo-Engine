@@ -162,6 +162,33 @@ interval = { name="hit", from=0.3, to=0.55, side="server" }
 
 `side` is `"server"`, `"client"` or `"both"` (the default). One `[clip]` section per clip and file.
 
+### `[ragdoll]`
+
+The bodies the bones become when an `aylo.Ragdoll` is active (`aylo.Ragdoll` plugin, [design.md](design.md#ragdoll-anim-16)).
+At most one section, with no key of its own and at least one entry, `body`:
+
+```text
+[ragdoll]
+body = { bone="hips", tip="spine", radius=0.12, mass=12 }
+body = { bone="head", radius=0.1, mass=5, swing=40, twist=40 }
+body = { bone="calf_l", joint="hinge", min=0, max=130 }
+```
+
+| Key | Value | Default | Meaning |
+|---|---|---|---|
+| `bone` | string | required | The bone the body moves, once in the section |
+| `tip` | string | the bone's first child | The bone its capsule reaches |
+| `radius` | number above 0 | `0.06` | The capsule's, in metres at the model's size |
+| `mass` | number above 0 | `3` | In kilograms |
+| `joint` | `"cone"`, `"hinge"` or `"fixed"` | `"cone"` | How it hangs from the body of its nearest ancestor in the list |
+| `swing`, `twist` | degrees, 0 to 180 | `45`, `20` | `"cone"` only: how far it leans, and turns on itself each way |
+| `min`, `max` | degrees, -180 to 0 and 0 to 180 | required | `"hinge"` only: its limits, by the right-hand rule around the axis |
+| `axisX`, `axisY`, `axisZ` | numbers, not all 0 | `1`, `0`, `0` | `"hinge"` only: the axis, in the bone's own axes; one given, the others are 0 |
+
+Angles are measured from the skeleton's rest pose. The body closest to the skeleton's root is the root of the ragdoll:
+it hangs from nothing, and its joint is not used. A bone the skeleton lacks is reported and left out. The format has no
+vector values, hence the three keys of the axis.
+
 ### `[transition]`
 
 | Key | Value | Default | Meaning |
@@ -256,7 +283,7 @@ animator whose `direct` is true (after `engine.animation.play`, `crossfade` or `
 `writeAnimGraph()` writes a graph back as text that `readAnimGraph()` reads to the same graph: the editor's Animator
 panel saves with it. The sections come in a fixed order: `[animgraph]` (always written, with `format` and `fade`), the
 parameters, the base layer's states, each `[layer]` followed by its states, the transitions in their order (their
-priority), then the `[clip]` sections. A value equal to its default is left out, and a transition's `fade` is written
+priority), the `[clip]` sections, then `[ragdoll]`. A value equal to its default is left out, and a transition's `fade` is written
 only when it differs from the graph's. Comments, blank lines and the order of a file written by hand are not kept.
 
 ## Errors

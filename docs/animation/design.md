@@ -2,7 +2,7 @@
 
 Goal: **a 3D character from a glTF or FBX file plays, blends and chains its animations, driven by a state machine a
 game edits in the editor and feeds from Luau, the same on the server and on every client.** Milestone `0.2.0-alpha`,
-except the ragdoll (`0.3.0-alpha`, it needs the physics joints).
+except the ragdoll (`0.3.0-alpha`, it needed the physics joints).
 
 Based on the code of 2026-12-23. A model is read by `aylo.Mesh` (`src/aylo/plugins/mesh/detail/`: cgltf for glTF,
 ufbx for FBX and OBJ), flattened into one `contract::renderer::StaticMeshDesc`, and drawn by `aylo.MeshRenderer` on
@@ -29,7 +29,7 @@ The answers of the design review of 2026-12-23.
 | A11 | **Animation events** are markers of a clip in the `.animgraph` (an instant, or a named interval), sent as an ECS event readable from Luau, on both sides; each marker says its side (`server`, `client`, `both`). | Footsteps (client: sound), hit windows (server: damage); placed in the editor on the clip's timeline. |
 | A12 | **Replication: parameters, and per layer the current state, the transition under way and the time.** Clients run the same graph locally, smooth between snapshots, and snap to the received state when they diverge. No bone pose on the network. | A handful of bytes per character; a missed trigger cannot leave a client in another state. |
 | A13 | **Clips from any file, matched by bone name.** A `.animgraph` names clips from other files (one FBX per Mixamo animation); a clip drives the bones of the same name, a bone it does not know keeps the bind pose and is reported once. No retargeting between different skeletons. | The Mixamo workflow, at the cost of a name lookup at load. Retargeting is a project of its own. |
-| A14 | **Bone hitboxes and ragdoll.** An exposed bone may carry a kinematic collider that follows it on the server; a hit reports the bone's entity. A ragdoll turns the exposed bones into bodies linked by joints (needs PHY3-03). | Headshots and hit reactions; ragdoll on death. |
+| A14 | **Bone hitboxes and ragdoll.** An exposed bone may carry a kinematic collider that follows it on the server; a hit reports the bone's entity. A ragdoll turns the bones a graph's `[ragdoll]` section names into bodies linked by joints, in a plugin of its own, `aylo.Ragdoll`. | Headshots and hit reactions; ragdoll on death. |
 | A15 | **The editor:** a preview viewport (its own camera, a model swapped by dropping a model or a capsule on it), clip preview (play, pause, scrub, speed), a node graph editor for the `.animgraph`, transition preview, the events timeline, a debug view while playing. The graph widget is **written for the editor on `ImDrawList`**, no node editor library. | What Unity's Animator and Godot's AnimationTree give. A state machine has no typed pins: a small widget of our own is simpler than adapting a pin-based library to ImGui 1.92 docking. |
 
 ## What a script sees (target)
@@ -97,7 +97,8 @@ when = { parameter="attack" }
 | `src/aylo/plugins/mesh/` | Skinned models: the joint matrices of an animated entity's pose go with its draw. |
 | `src/aylo/contract/renderer/` | `StaticMeshVertex` gains joints and weights (or a skinned vertex stream), the draw gains its joint matrices. |
 | `src/aylo/render/vulkan/`, `src/aylo/backend/raylib/` | Skinning in the vertex shaders of every mesh pass. |
-| `src/aylo/plugins/physics/` | Kinematic colliders following exposed bones; the ragdoll. |
+| `src/aylo/plugins/physics/` | The bodies of the hitboxes and of the ragdolls, and the joints. |
+| `src/aylo/plugins/ragdoll/` (new, `aylo.Ragdoll`, both sides) | The ragdoll: between the animation and the physics, which do not know each other. |
 | `src/aylo/editor/` | The preview viewport, the node graph widget (`gui/`), the Animator panel, the events timeline, the debug view. |
 
 ## Tasks
@@ -121,7 +122,7 @@ Each task is one pull request. The epic is #227.
 | ANIM-13 (#245) | Exposed bones: entities following bones, attachments, scripts overriding a bone after the animation | ANIM-06 |
 | ANIM-14 (#246) | Look-at and two-bone IK constraints | ANIM-13 |
 | ANIM-15 (#247) | Bone hitboxes: kinematic colliders following exposed bones on the server, hits naming the bone | ANIM-13 |
-| ANIM-16 (#257) | Ragdoll: exposed bones become bodies linked by joints, and back | ANIM-15, PHY3-03 |
+| ANIM-16 (#257) | Ragdoll: bones become bodies linked by joints, and back | ANIM-15, PHY3-03 |
 | ANIM-17 (#248) | Editor: the animation preview viewport (own camera, model swapped by drag and drop) and clip preview (play, pause, scrub, speed) | ANIM-06 |
 | ANIM-18 (#249) | Editor: the node graph widget on `ImDrawList` (nodes, arrows, pan, zoom, selection, box select, context menus) | |
 | ANIM-19 (#250) | Editor: the Animator panel edits a `.animgraph` (parameters, states, transitions, blend trees, layers, masks) with undo, redo and save; transitions and parameters previewed live | ANIM-08, ANIM-09, ANIM-17, ANIM-18 |
@@ -416,6 +417,44 @@ workflow, a character in one FBX and each animation in another (`Pose.AClipOfAno
   moves the kinematic body there at the next fixed step, so queries in Update meet the pose drawn the frame before.
 - **Naming the bone**: a hit, a ray, a shape cast or an overlap gives the hitbox's entity, whose `BoneHitbox` names
   the animated entity and the bone. The physics debug view draws hitboxes as any collider.
+
+## Ragdoll (ANIM-16)
+
+`aylo.Ragdoll` (`plugins/ragdoll/`, library `plugin-ragdoll`) requires `aylo.Animation` and `aylo.Physics`: the one place
+that knows both. A game that has no ragdoll does not load it.
+
+- **The description** is the `[ragdoll]` section of the graph ([format.md](format.md#ragdoll)): the rig's data, like
+  the masks and the markers, so every character of a rig shares it and it is hot reloaded. `makeRagdollPlan()`
+  (`RagdollPlan.hpp`, no ECS) binds it to a skeleton: one capsule per body from its bone to its tip, hung from the body of
+  the nearest ancestor that has one. The bones need not be exposed.
+- **The switch** is the `Ragdoll {active, blend, velocity}` component, replicated, written by the server.
+- **The joints' zero is the skeleton's rest pose**, not the pose the character died in: a limit means the same angle
+  whatever clip played. That is what `Joint3D::useRest` is for (`docs/physics/design.md`, Joints). A body bent past a
+  limit when it starts is brought back by the solver.
+- **The bodies** are entities (`RagdollPart {animator, bone}`, server only) with the usual physics components, so a
+  script pushes one as any body. They start with the entity's speed, measured between fixed ticks, plus `velocity`. They
+  collide with the world on the layers of the character's own collider, but not with each other nor with the
+  character's hitboxes: `PhysicsWorld::setCollisionGroup()`.
+- **The character's own `Collider3D`** is taken off while it is down and given back after: an invisible capsule standing
+  over a corpse would stop bullets and players.
+- **Systems**, all in PostUpdate, after Constrain and before PlaceHitboxes, ExposeBones and Propagate, so the hitboxes
+  and attachments follow the fallen bones:
+  - `aylo.Ragdoll.Follow` (server): writes `RagdollPose` from the bodies and puts the entity's `Transform3D` on the ground
+    under the root. In the frame that ends it, turns the entity to where the root faces (`headingOf()`: its turn from
+    rest, around the up axis alone).
+  - `aylo.Ragdoll.Pose` (both sides): puts the bones on the `RagdollPose`. The bones without a body keep the pose the
+    ragdoll started in. When the pose empties, blends each bone from the last fallen pose to the animation, the root in
+    the world (the entity may turn under it), over `blend` seconds.
+  - `aylo.Ragdoll.Switch` (server): spawns and despawns the bodies. After Pose, so a character that falls again while
+    it gets up starts from what was drawn.
+  - `aylo.Ragdoll.Tidy` (server): despawns the bodies whose character is gone, and puts its hitboxes in the bodies' group.
+- **Why PostUpdate** and not FixedUpdate: the pose exists there, and a system ordered against the physics in FixedUpdate
+  would have to be ordered against every script that writes a `Transform3D`.
+- **Network.** Clients do not simulate. `RagdollPose` holds the root's position and each listed bone's rotation in the
+  world (206 bytes for twelve bodies), sent while it changes: a ragdoll that sleeps costs nothing. A client draws it a
+  few hundredths of a second late, smoothed between snapshots, and does not depend on where the game shows the entity.
+- **Not done**: powered ragdolls (motors that hold a pose), partial ragdolls (an arm alone), self-collision, and an
+  editor for the section.
 
 ## Animation preview in the editor (ANIM-17)
 
