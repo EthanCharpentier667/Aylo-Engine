@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "Export.hpp"
+#include "aylo/ecs/schedule/RunMode.hpp"
 
 namespace aylo::engine {
 /// @brief The flags an executable was started with: `--name value`, `--name=value` or a bare `--name`.
@@ -74,4 +75,12 @@ class AYLO_ENGINE_API CommandLine {
 /// @throws exceptions::RuntimeError If the value is missing, is not a whole number that fits a `std::size_t`, or the
 /// flag is given more than once.
 [[nodiscard]] AYLO_ENGINE_API std::optional<std::size_t> takeFrameLimit(std::vector<std::string>& args);
+
+/// @brief Takes `--server` and `--standalone` out of @p args: the sides the runtime runs.
+///
+/// @param args The arguments, without the program name; the flags are removed, so the engine and the game never see
+/// them.
+/// @return The dedicated server with `--server`, both sides in one world with `--standalone`, a client without either.
+/// @throws exceptions::RuntimeError If both flags are given.
+[[nodiscard]] AYLO_ENGINE_API ecs::RunMode takeRunMode(std::vector<std::string>& args);
 }  // namespace aylo::engine

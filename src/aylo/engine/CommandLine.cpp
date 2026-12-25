@@ -25,11 +25,14 @@
 #include <utility>
 #include <vector>
 
+#include "aylo/ecs/schedule/RunMode.hpp"
 #include "aylo/engine/Exceptions.hpp"
 
 namespace {
 constexpr std::string_view kFlagPrefix = "--";
-constexpr std::string_view kTicksFlag = "--ticks";  ///< The runtime flag of takeFrameLimit().
+constexpr std::string_view kTicksFlag = "--ticks";            ///< The runtime flag of takeFrameLimit().
+constexpr std::string_view kServerFlag = "--server";          ///< The runtime flag of takeRunMode(): the server side.
+constexpr std::string_view kStandaloneFlag = "--standalone";  ///< The runtime flag of takeRunMode(): both sides.
 
 /// @return Whether @p argument names a flag (`--name`), rather than being a value (`-3` and `-` are values).
 bool isFlag(const std::string_view argument) { return argument.starts_with(kFlagPrefix); }
@@ -152,5 +155,19 @@ std::optional<std::size_t> takeFrameLimit(std::vector<std::string>& args) {
         throw exceptions::RuntimeError("--ticks is given more than once");
     }
     return count;
+}
+
+ecs::RunMode takeRunMode(std::vector<std::string>& args) {
+    const bool server = std::erase(args, kServerFlag) > 0;
+    const bool standalone = std::erase(args, kStandaloneFlag) > 0;
+
+    if (server && standalone) {
+        throw exceptions::RuntimeError(
+            "--server and --standalone cannot be given together: standalone runs both sides");
+    }
+    if (server) {
+        return ecs::RunMode::kServer;
+    }
+    return standalone ? ecs::RunMode::kStandalone : ecs::RunMode::kClient;
 }
 }  // namespace aylo::engine

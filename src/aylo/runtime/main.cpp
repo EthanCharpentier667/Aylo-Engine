@@ -6,9 +6,10 @@
 */
 
 // aylo-runtime: runs a game in `game/` (or the <directory> given first), with the plugins and backends its project.luau
-// names, loaded from their libraries. It runs the client side by default, and the headless server side with `--server`.
+// names, loaded from their libraries. It runs the client side by default, the headless server side with `--server`, and
+// both sides in one window, without a network, with `--standalone`.
 // Every other flag goes to project.luau as `engine.args`. The editor is another program, `aylo-editor`.
-//   aylo-runtime [--server] [--ticks <n>] [<directory>] [--<flag> <value>]...
+//   aylo-runtime [--server | --standalone] [--ticks <n>] [<directory>] [--<flag> <value>]...
 //   aylo-runtime --version
 
 #include <algorithm>
@@ -31,7 +32,6 @@
 
 namespace {
 constexpr int kErrorCode = 84;                          ///< What the program returns when it cannot run the game.
-constexpr std::string_view kServerFlag = "--server";    ///< Runs the server side, headless, instead of the client.
 constexpr std::string_view kVersionFlag = "--version";  ///< Prints the version of the engine and stops.
 
 /// @brief Prints what `--version` says: the version, the commit, the toolchain and the library ABI version.
@@ -44,17 +44,6 @@ void printVersion() {
     };
 
     std::cout << aylo::core::version::describe(info);
-}
-
-/// @brief Takes the server flag out of @p args.
-/// @param args The arguments, without the program name.
-/// @return Whether the flag was there: the engine and the game never see it.
-bool takeServerFlag(std::vector<std::string>& args) {
-    const auto [first, last] = std::ranges::remove(args, kServerFlag);
-    const bool found = first != last;
-
-    args.erase(first, last);
-    return found;
 }
 }  // namespace
 
@@ -69,10 +58,10 @@ int main(const int argc, char** argv) {
             printVersion();
             return 0;
         }
-        const bool server = takeServerFlag(args);
+        const aylo::ecs::RunMode mode = aylo::engine::takeRunMode(args);
         const std::optional<std::size_t> ticks = aylo::engine::takeFrameLimit(args);
         aylo::engine::Engine engine{{
-            .mode = server ? aylo::ecs::RunMode::kServer : aylo::ecs::RunMode::kClient,
+            .mode = mode,
             .args = std::move(args),
         }};
 
