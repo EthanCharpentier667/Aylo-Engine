@@ -3,9 +3,9 @@
 #
 #   .github/scripts/smoke-test.sh <aylo-engine-...zip>
 #
-# Checks the layout, the hashes of the manifest, the version the runtime reports, the dependencies of runtime/ (with
-# check-self-contained.sh), a server started on templates/game with a headless client connecting to it, aylo-sign, and
-# the editor (its layout and its version).
+# Checks the layout (with the offline manual: a zip made with --no-manual fails), the hashes of the manifest, the version
+# the runtime reports, the dependencies of runtime/ (with check-self-contained.sh), a server started on templates/game
+# with a headless client connecting to it, aylo-sign, and the editor (its layout and its version).
 # Run it on a machine with no toolchain (a bare container) for the answer that counts. Exits 1 if a check fails.
 
 if [ $# -ne 1 ] || [ ! -f "$1" ]; then
@@ -51,7 +51,7 @@ ok "unzipped to one folder: $(basename "$root")"
 # --- Layout -----------------------------------------------------------------------------------------------------------
 runtime="$root/runtime/aylo-runtime"
 for file in manifest.json README.md VERSION templates/game/project.luau runtime/licenses/THIRD_PARTY_NOTICES.md \
-            editor/licenses/THIRD_PARTY_NOTICES.md; do
+            editor/licenses/THIRD_PARTY_NOTICES.md manual/index.html; do
     if [ -f "$root/$file" ]; then ok "has $file"; else fail "missing $file"; fi
 done
 for file in runtime/aylo-runtime tools/aylo-sign editor/aylo-editor editor/aylo-runtime; do
