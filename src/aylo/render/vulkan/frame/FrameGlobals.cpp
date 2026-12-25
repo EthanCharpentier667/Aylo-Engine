@@ -69,9 +69,8 @@ void FrameGlobals::update(std::size_t frameIndex, const rendering::FrameUniforms
 }
 
 void FrameGlobals::bind(const vk::raii::CommandBuffer& commandBuffer, const pipeline::PipelineLayout& layout,
-                        std::size_t frameIndex) const {
-    commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, *layout.getLayout(), rendering::kFrameSet,
-                                     *_sets.at(frameIndex), {});
+                        std::size_t frameIndex, vk::PipelineBindPoint bindPoint) const {
+    commandBuffer.bindDescriptorSets(bindPoint, *layout.getLayout(), rendering::kFrameSet, *_sets.at(frameIndex), {});
 }
 
 }  // namespace aylo::render::vulkan::frame

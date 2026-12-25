@@ -124,8 +124,40 @@ bool ayloAreaAsPoint(uint index, vec3 position, vec3 n) {
     return true;
 }
 
-// The lit pixel, premultiplied: every light (by light() if the shader has one, else by the PBR model), the ambient
-// light and the emission.
+// Adds what light `index` gives the surface (n, v at position): by light() if the shader has one, else by the PBR model.
+// A light that does not reach it is left out before its shadow is read.
+void ayloAddLight(uint index, vec3 position, vec3 n, vec3 v) {
+    if (!ayloSetLight(index, position)) {
+#ifdef AYLO_CUSTOM_LIGHT
+        // light() sees an area light as one coming from its centre, LIGHT_COLOR such that LIGHT_COLOR * n.l is the
+        // irradiance the whole rectangle gives, as for a directional light.
+        if (ayloAreaAsPoint(index, position, n) && ATTENUATION > 0.0) {
+            SHADOW = ayloShadowOf(index, position, n);
+            light();
+        }
+#else
+        SHADOW = ayloShadowOf(index, position, n);
+        ayloAreaLight(index, position, n, v);
+#endif
+        return;
+    }
+    if (ATTENUATION <= 0.0) {
+        return;
+    }
+    SHADOW = ayloShadowOf(index, position, n);
+#ifdef AYLO_CUSTOM_LIGHT
+    light();
+#else
+    vec3 diffuse;
+    vec3 reflected;
+    ayloBrdf(n, v, LIGHT_DIR, ALBEDO, METALLIC, ROUGHNESS, SPECULAR, diffuse, reflected);
+    const vec3 received = LIGHT_COLOR * ATTENUATION * SHADOW;
+    DIFFUSE_LIGHT += diffuse * received;
+    SPECULAR_LIGHT += reflected * received;
+#endif
+}
+
+// The lit pixel, premultiplied: the lights of its cluster, the ambient light and the emission.
 vec4 ayloLightSurface(vec3 position) {
     const vec3 n = NORMAL;
     const vec3 v = VIEW_DIR;
@@ -133,30 +165,12 @@ vec4 ayloLightSurface(vec3 position) {
     SPECULAR_LIGHT = vec3(0.0);
     ENV_DIFFUSE = ayloLights.ambient.rgb + ayloSkyDiffuse(n);
     ENV_SPECULAR = ayloLights.ambient.rgb + ayloSkySpecular(reflect(-v, n), ROUGHNESS);
-    for (uint index = 0u; index < ayloLights.count.x; ++index) {
-        SHADOW = ayloShadowOf(index, position, n);
-        if (!ayloSetLight(index, position)) {
-#ifdef AYLO_CUSTOM_LIGHT
-            // light() sees an area light as one coming from its centre, LIGHT_COLOR such that LIGHT_COLOR * n.l is the
-            // irradiance the whole rectangle gives, as for a directional light.
-            if (ayloAreaAsPoint(index, position, n)) {
-                light();
-            }
-#else
-            ayloAreaLight(index, position, n, v);
-#endif
-            continue;
+    const uint cluster = ayloLightClusterOf(position);
+    const uint words = (ayloLights.count.x + 31u) / 32u;
+    for (uint word = 0u; word < words; ++word) {
+        for (uint bits = ayloLightClusters[cluster + word]; bits != 0u; bits &= bits - 1u) {
+            ayloAddLight((word * 32u) + uint(findLSB(bits)), position, n, v);
         }
-#ifdef AYLO_CUSTOM_LIGHT
-        light();
-#else
-        vec3 diffuse;
-        vec3 reflected;
-        ayloBrdf(n, v, LIGHT_DIR, ALBEDO, METALLIC, ROUGHNESS, SPECULAR, diffuse, reflected);
-        const vec3 received = LIGHT_COLOR * ATTENUATION * SHADOW;
-        DIFFUSE_LIGHT += diffuse * received;
-        SPECULAR_LIGHT += reflected * received;
-#endif
     }
     const vec3 f0 = mix(vec3(0.08 * SPECULAR), ALBEDO, METALLIC);
     const float nov = clamp(abs(dot(n, v)), 1e-4, 1.0);

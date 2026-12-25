@@ -76,6 +76,8 @@ inline constexpr std::uint32_t kSkyDiffuseBinding = 5;
 inline constexpr std::uint32_t kJointsBinding = 6;
 /// @brief The binding of the storage buffer of the calls' instances in kMeshDrawSet: which draw each one is.
 inline constexpr std::uint32_t kInstancesBinding = 7;
+/// @brief The binding of the storage buffer of the pictures' light clusters (LightClusters) in kMeshDrawSet.
+inline constexpr std::uint32_t kLightClustersBinding = 8;
 /// @brief Most shadow maps a frame has: the atlas cut in tiles of 512 texels.
 inline constexpr std::uint32_t kMaxShadowTiles = 64;
 
@@ -171,6 +173,12 @@ class AYLO_RENDER_VULKAN_API StaticMeshPass {
     /// @param lit Whether the frame has lights: models without a material are then drawn lit (staticmesh_lit.frag).
     /// @throws vk::SystemError If a bigger buffer cannot be created.
     void uploadLights(std::size_t frameIndex, std::span<const std::byte> bytes, bool lit);
+
+    /// @brief Points frame @p frameIndex's set 3 at the light clusters @p buffer: once, before the frame's first use.
+    void setLightClusters(std::size_t frameIndex, const memory::Buffer& buffer);
+
+    /// @return Frame @p frameIndex's set 3, for the pass that sorts its lights (LightClusters::record()).
+    [[nodiscard]] vk::DescriptorSet getSet(std::size_t frameIndex) const { return *_frames.at(frameIndex).set; }
 
     /// @brief Points frame @p frameIndex's set 3 at the sky's maps, read through @p sampler: call it when they are
     /// made again, once the frame's last use of its set is done.

@@ -84,6 +84,8 @@
 #include "postprocess/ScreenPass.hpp"
 #include "rendering/DynamicRendering.hpp"
 #include "rendering/FrameUniforms.hpp"
+#include "rendering/LightClusterGrid.hpp"
+#include "rendering/LightClusters.hpp"
 #include "rendering/LightData.hpp"
 #include "rendering/MaterialBinding.hpp"
 #include "rendering/ShaderLayout.hpp"
@@ -397,13 +399,16 @@ void VulkanRenderer::init(contract::platform::IPlatform& platform) {
     _meshDrawSetLayout = std::make_unique<descriptor::DescriptorSetLayout>(
         descriptor::DescriptorSetLayout::Builder{}
             .addBinding(rendering::kMeshDrawBinding, vk::DescriptorType::eStorageBuffer, materialStages)
-            .addBinding(rendering::kLightsBinding, vk::DescriptorType::eStorageBuffer, materialStages)
+            .addBinding(rendering::kLightsBinding, vk::DescriptorType::eStorageBuffer,
+                        materialStages | vk::ShaderStageFlagBits::eCompute)
             .addBinding(rendering::kShadowTilesBinding, vk::DescriptorType::eStorageBuffer, materialStages)
             .addBinding(rendering::kShadowAtlasBinding, vk::DescriptorType::eCombinedImageSampler, materialStages)
             .addBinding(rendering::kSkySpecularBinding, vk::DescriptorType::eCombinedImageSampler, materialStages)
             .addBinding(rendering::kSkyDiffuseBinding, vk::DescriptorType::eCombinedImageSampler, materialStages)
             .addBinding(rendering::kJointsBinding, vk::DescriptorType::eStorageBuffer, materialStages)
             .addBinding(rendering::kInstancesBinding, vk::DescriptorType::eStorageBuffer, materialStages)
+            .addBinding(rendering::kLightClustersBinding, vk::DescriptorType::eStorageBuffer,
+                        materialStages | vk::ShaderStageFlagBits::eCompute)
             .build(*_device));
     // Set 1 of a mesh holds its part's five textures (base colour, metallic-roughness, normal, occlusion, emissive): a
     // game mesh shader only reads the first, as TEXTURE.
@@ -546,6 +551,13 @@ void VulkanRenderer::createPasses() {
         _staticMeshPass = std::move(staticMeshPass);
     }
     _skyWritten.fill(0);  // the new pass's sets point at no sky yet
+    if (!_lightClusters) {
+        _lightClusters = std::make_unique<rendering::LightClusters>(*_device, *_allocator, *_shaders, *_meshLayout,
+                                                                    &_pipelineCache->getCache(), kFramesInFlight);
+    }
+    for (std::size_t frame = 0; frame < kFramesInFlight; ++frame) {
+        _staticMeshPass->setLightClusters(frame, _lightClusters->getBuffer(frame));
+    }
     if (!_environmentMaps) {
         // Its formats are the 3D pass's, which no swapchain changes.
         _environmentMaps = std::make_unique<rendering::EnvironmentMaps>(
@@ -1055,6 +1067,7 @@ vk::DescriptorSet VulkanRenderer::recordScene(const vk::raii::CommandBuffer& com
                                         .globals = _globals3D.get(),
                                         .buffers = &_sceneBuffers,
                                         .name = "Scene",
+                                        .picture = 0,
                                         .lineVertices = _sceneLineVertices,
                                         .keepDepth = keepDepth,
                                         .counted = true});
@@ -1225,7 +1238,13 @@ void VulkanRenderer::recordWorld3D(const vk::raii::CommandBuffer& commandBuffer,
         target.extent);
     rendering::setCamera(uniforms, view.getViewMatrix(), view.getProjection(),
                          std::holds_alternative<contract::renderer::Perspective>(target.view->projection));
+    rendering::setLightClusters(uniforms, target.view->projection, target.picture);
     target.globals->update(frameIndex, uniforms);
+    if (_lightsGiven) {
+        const command::CommandLabel clusters{*_device, commandBuffer, "Light clusters"};
+        target.globals->bind(commandBuffer, *_meshLayout, frameIndex, vk::PipelineBindPoint::eCompute);
+        _lightClusters->record(commandBuffer, _staticMeshPass->getSet(frameIndex));
+    }
     const World3DAttachments attachments = acquireWorld3D(commandBuffer, frameIndex, target);
     commandBuffer.beginRendering(rendering::renderingInfo(target.extent, {&attachments.color, 1}, &attachments.depth));
     target.globals->bind(commandBuffer, *_layout, frameIndex);
@@ -1567,6 +1586,7 @@ void VulkanRenderer::recordPreview(const vk::raii::CommandBuffer& commandBuffer,
                                     .globals = _previewGlobals3D.get(),
                                     .buffers = &_previewBuffers,
                                     .name = "Preview",
+                                    .picture = 1,
                                     .lineVertices = _lines3D.size()});
     }
     if (_previewWorld2D || !_preview3D) {

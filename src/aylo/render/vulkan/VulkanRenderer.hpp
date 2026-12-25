@@ -74,6 +74,7 @@
 #include "presentation/Swapchain.hpp"
 #include "rendering/DrawList.hpp"
 #include "rendering/EnvironmentMaps.hpp"
+#include "rendering/LightClusters.hpp"
 #include "rendering/Lines3DPass.hpp"
 #include "rendering/MaterialBinding.hpp"
 #include "rendering/MeshPass.hpp"
@@ -484,6 +485,7 @@ class AYLO_RENDER_VULKAN_API VulkanRenderer final : public contract::renderer::I
         frame::FrameGlobals* globals;            ///< The uniforms its view goes in.
         World3DBuffers* buffers;                 ///< The buffers it is drawn with.
         std::string_view name;                   ///< What it is, for the debug names.
+        std::uint32_t picture;                   ///< Which picture of the frame it is, for its light clusters.
         std::size_t lineVertices;                ///< How many of the uploaded line vertices it draws.
         bool keepDepth = false;  ///< Whether its depth is kept and left readable (a screen effect reads it).
         bool counted = false;    ///< Whether the models it draws and skips are the frame's stats.
@@ -700,6 +702,7 @@ class AYLO_RENDER_VULKAN_API VulkanRenderer final : public contract::renderer::I
     std::unique_ptr<rendering::MeshPass> _meshPass;                ///< Draws _mesh at endFrame(), over everything.
     std::unique_ptr<rendering::Lines3DPass> _lines3DPass;          ///< Draws _lines3D first, in the 3D world.
     std::unique_ptr<rendering::StaticMeshPass> _staticMeshPass;    ///< Draws _staticMeshDraws, in the 3D world.
+    std::unique_ptr<rendering::LightClusters> _lightClusters;      ///< Sorts the frame's lights by where they reach.
     std::unique_ptr<rendering::EnvironmentMaps> _environmentMaps;  ///< The sky and its light.
     std::array<std::uint64_t, kFramesInFlight> _skyWritten{};      ///< Per frame: the sky maps' version its set reads.
     std::unique_ptr<frame::FrameGlobals> _globals3D;               ///< The frame uniforms of the 3D world: its view.

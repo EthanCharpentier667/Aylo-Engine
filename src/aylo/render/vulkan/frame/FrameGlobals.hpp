@@ -55,11 +55,11 @@ class AYLO_RENDER_VULKAN_API FrameGlobals {
     /// @throws std::out_of_range If @p frameIndex is not lower than the number of frames in flight.
     void update(std::size_t frameIndex, const rendering::FrameUniforms& uniforms);
 
-    /// @brief Binds the set of frame @p frameIndex at set 0 for the graphics pipelines.
+    /// @brief Binds the set of frame @p frameIndex at set 0 for the pipelines of @p bindPoint.
     /// @param layout A pipeline layout whose set 0 is getSetLayout().
     /// @throws std::out_of_range If @p frameIndex is not lower than the number of frames in flight.
     void bind(const vk::raii::CommandBuffer& commandBuffer, const pipeline::PipelineLayout& layout,
-              std::size_t frameIndex) const;
+              std::size_t frameIndex, vk::PipelineBindPoint bindPoint = vk::PipelineBindPoint::eGraphics) const;
 
   private:
     // Destroyed in reverse order: the sets first (they give their descriptors back to the pool), the pool last.
