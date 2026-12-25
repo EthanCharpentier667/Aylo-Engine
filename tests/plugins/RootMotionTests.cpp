@@ -162,6 +162,74 @@ TEST(RootMotion, ARootLyingAlongTheGroundWalksStraight) {
     EXPECT_NEAR(lap.yaw, 0.0F, 1e-3F);
 }
 
+TEST(RootMotion, ACrossfadeMovesByTheStateEnteredOnly) {
+    Walker walker;
+    walker.graph.states.at(0).loop = false;
+    walker.graph.states.at(1).loop = false;
+    Animator animator{.skeleton = walker.model};
+    AnimatorPose pose;
+    const float step = walker.duration() / 20.0F;
+
+    // The walk is over, 2 m from where it started; the turn starts at the origin and stays there.
+    static_cast<void>(walk(walker, animator, pose, 25, step));
+    aylo::plugins::animation::enterState(animator, walker.graph, 1, 5.5F * step);
+
+    float turned = 0.0F;
+    for (int frame = 1; frame <= 20; ++frame) {
+        const auto moved = walk(walker, animator, pose, 1, step);
+        EXPECT_NEAR(glm::length(moved.translation), 0.0F, 1e-3F) << "a turn in place, frame " << frame;
+        EXPECT_NEAR(glm::length(glm::vec3{pose.model.at(walker.root())[3]}), 0.0F, 1e-3F)
+            << "the walk faded out stays on the entity too, frame " << frame;
+        turned += moved.yaw;
+    }
+    EXPECT_NEAR(turned, glm::half_pi<float>(), 1e-3F) << "the whole turn, whatever the fade";
+}
+
+TEST(RootMotion, ACrossfadeToAStateWithoutItKeepsTheModelOnTheEntity) {
+    Walker walker;
+    walker.graph.states.at(0).loop = false;
+    walker.graph.states.at(2).loop = false;
+    walker.graph.states.at(2).speed = 0.0F;  // still, at the start of the walk's clip
+    Animator animator{.skeleton = walker.model};
+    AnimatorPose pose;
+    const float step = walker.duration() / 20.0F;
+
+    static_cast<void>(walk(walker, animator, pose, 25, step));
+    aylo::plugins::animation::enterState(animator, walker.graph, 2, 5.5F * step);
+    for (int frame = 1; frame <= 10; ++frame) {
+        const AnimateResult result = animate(animator, pose, walker.assets, step, &walker.graph);
+        EXPECT_FALSE(result.movesRoot);
+        EXPECT_NEAR(pose.model.at(walker.root())[3].z, 0.0F, 1e-3F) << "frame " << frame;
+    }
+}
+
+TEST(RootMotion, AStateEnteredAgainDoesNotTakeItsWalkBack) {
+    for (const float fade : {0.0F, 0.2F}) {
+        Walker walker;
+        Animator animator{.skeleton = walker.model};
+        AnimatorPose pose;
+        const float step = walker.duration() / 20.0F;
+
+        const auto first = walk(walker, animator, pose, 15, step);
+        aylo::plugins::animation::enterState(animator, walker.graph, 0, fade);
+        const auto again = walk(walker, animator, pose, 10, step);
+        EXPECT_NEAR(first.translation.z, walkedAt(15 * step), 1e-3F);
+        EXPECT_NEAR(again.translation.z, walkedAt(10 * step), 1e-3F) << "fade " << fade;
+    }
+}
+
+TEST(RootMotion, ATimeSetByHandDoesNotMoveTheEntity) {
+    Walker walker;
+    Animator animator{.skeleton = walker.model};
+    AnimatorPose pose;
+    const float step = walker.duration() / 20.0F;
+
+    static_cast<void>(walk(walker, animator, pose, 4, step));
+    animator.time = 14 * step;  // as a client that catches up with its server does
+    const auto moved = walk(walker, animator, pose, 1, step);
+    EXPECT_NEAR(moved.translation.z, 2.0F * step, 1e-3F);
+}
+
 TEST(RootMotion, AStateWithoutItLeavesTheRootInThePose) {
     Walker walker;
     walker.graph.states.at(0).rootMotion = false;
