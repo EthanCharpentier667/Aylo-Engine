@@ -89,10 +89,12 @@ void drawExportPanel(EditorState& state) {
         ImGui::InputText("Output folder", panel.output.data(), panel.output.size());
         ImGui::InputTextWithHint("Name", "the game folder's", panel.name.data(), panel.name.size());
         ImGui::Checkbox("One pack (game.pak)", &panel.pack);
+        ImGui::Checkbox("Single-player (starts without a server)", &panel.standalone);
         if (ImGui::Button("Export")) {
-            panel.last =
-                shipping::runExport(state.session->exporter,
-                                    {.output = panel.output.data(), .name = panel.name.data(), .pack = panel.pack});
+            panel.last = shipping::runExport(state.session->exporter, {.output = panel.output.data(),
+                                                                       .name = panel.name.data(),
+                                                                       .pack = panel.pack,
+                                                                       .standalone = panel.standalone});
             state.status = panel.last->ok ? std::format("Exported to {}", panel.last->folder) : "Export failed";
         }
         if (panel.last) {
