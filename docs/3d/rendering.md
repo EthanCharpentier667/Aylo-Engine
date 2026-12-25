@@ -345,6 +345,28 @@ at the same level share a call.
 - **Skinned models.** The levels of one file share its skeleton. A listed model must have the bones of the first one
   (`MeshAssets::Entry::skeleton`), since they are drawn in one pose.
 
+### Multisampling (RND-04)
+
+`vulkan.msaa` (1, 2 or 4) is the samples per pixel of the 3D world, lowered to what the GPU can draw into with both
+a colour and a depth buffer (`chooseSampleCount()`). 1 is the default: nothing changes, and nothing is allocated.
+
+- **What is multisampled.** The scope of `recordWorld3D()` only: the sky, the models, the lines. Its pipelines are made
+  for
+  one `World3DFormat` (formats and samples), which the renderer keeps for its life. The 2D world is drawn after, on the
+  resolved image: its shapes and glyphs smooth their own edges.
+- **The buffers.** The scene and the preview each have a multisampled colour and depth buffer, transient (a tiled GPU
+  need not write them to memory), made again when the size changes (`acquireWorld3D()`).
+- **The resolve.** At the end of the scope, so before the screen effects: the colour is averaged into the scene's
+  half-float image. The average is of colours not tonemapped yet, so an edge against a very bright surface stays
+  rougher than the others.
+- **The depth.** The effects read one sample per pixel. When one does, the depth is resolved too, into the buffer they
+  already read: the first sample of each pixel, as an average of depths would be the depth of nothing. The colour
+  attachment output stage does that resolve, for depth as well: `kToResolvedDepth` and `kDepthToShaderRead` wait for it.
+
+The shadow maps are not multisampled, and an alpha cutout is still decided per pixel: `FXAA` smooths that one. raylib
+has
+no such setting.
+
 ## Not in this plan
 
 Reflection probes, global illumination, screen-space reflections, volumetrics, clustered or

@@ -64,7 +64,8 @@ const aylo::plugins::graphics::Backend backend = registry.createBackend(config);
 The `vulkan` settings fill a `VulkanRenderer::Config`: `engineName`, `layers`, `extraExtensions`, `debugging` (the
 DebugMessenger), `minSeverity`, `preferredDeviceType` (the type of GPU favored when several are suitable,
 `"discrete_gpu"` by default), `synchronizationValidation`, `bestPractices`, `virtualResolution` (`{ width, height }`,
-the resolution the game is designed for, see [Camera and sprites](#camera-and-sprites)) and `presentMode` (the swapchain's
+the resolution the game is designed for, see [Camera and sprites](#camera-and-sprites)), `msaa` (samples per pixel of
+the 3D world: 1, 2 or 4) and `presentMode` (the swapchain's
 present mode: `"fifo"` by default, synchronized to the vertical blank and always supported; `"mailbox"`, also
 synchronized to the vertical blank, but a newer image replaces the pending one instead of waiting for it;
 `"immediate"`, not synchronized and may tear, for benchmarks; FIFO when the surface does not support the requested
@@ -189,7 +190,8 @@ GPU.
 
 `setView3D()` and `drawLines3D()` fill the frame's 3D world (`docs/3d/design.md`). When a frame has a 3D view, the
 scene starts with a rendering scope of its own: the HDR scene image cleared, and a depth buffer (`D32_SFLOAT`, the
-scene's size, made again when it changes, `acquireDepth()`) cleared to 1. `rendering::Lines3DPass` draws the lines there
+scene's size, made again when it changes, `acquireWorld3D()`; multisampled with `vulkan.msaa`, `docs/3d/rendering.md`,
+*Multisampling*) cleared to 1. `rendering::Lines3DPass` draws the lines there
 (line list, depth test and writes, premultiplied blending, `shaders/lines3d.*`), with `_globals3D`: frame uniforms
 whose `viewProjection` is the 3D view's (`CameraView3D`, Vulkan's clip space). The 3D world is drawn in the letterboxed
 viewport of the 2D view. `rendering::StaticMeshPass` draws the static meshes there first, before the lines
