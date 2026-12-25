@@ -1,0 +1,9 @@
+[capsule format=1]
+
+[node path="."]
+aylo.Transform3D = {}
+atelier.Painter = {}
+atelier.PainterState = {}
+aylo.MeshRenderer = { mesh = "models/mannequin_rigged.glb", material = "materials/mannequin.material" }
+aylo.Animator = { skeleton = "models/mannequin_rigged.glb", graph = "models/mannequin.animgraph", applyRootMotion = false, exposedBones = ["Torso", "Hand.L", "Hand.R", "Foot.L", "Foot.R", "Head"] }
+aylo.Ragdoll = {}

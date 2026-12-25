@@ -1,0 +1,10 @@
+{
+  "shader": "shaders/sunbeam.glsl",
+  "values": {
+    "beamDir": [
+      0.285119,
+      -0.505068,
+      0.814625
+    ]
+  }
+}

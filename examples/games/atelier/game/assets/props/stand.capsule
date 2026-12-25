@@ -1,0 +1,6 @@
+[capsule format=1]
+
+[node path="."]
+aylo.Transform3D = {}
+aylo.MeshRenderer = { mesh = "models/stand.glb", material = "materials/mannequin.material" }
+atelier.Stand = {}

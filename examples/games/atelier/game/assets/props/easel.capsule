@@ -1,0 +1,6 @@
+[capsule format=1]
+
+[node path="."]
+aylo.Transform3D = {}
+aylo.MeshRenderer = { mesh = "models/easel.glb", material = "materials/easel.material", materials = ["materials/easel.material", "materials/canvas.material", "materials/canvas_side.material"] }
+atelier.Easel = {}
