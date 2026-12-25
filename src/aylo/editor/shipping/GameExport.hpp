@@ -19,9 +19,10 @@
 namespace aylo::editor::shipping {
 /// @brief What the Export panel asks for: where, under which name, and as a pack or a folder.
 struct ExportChoice {
-    std::string output;  ///< The folder the export goes in, as `<output>/<name>/`.
-    std::string name;    ///< The game's name; empty: the game folder's.
-    bool pack{true};     ///< The game in one `game.pak`; false: its folder.
+    std::string output;      ///< The folder the export goes in, as `<output>/<name>/`.
+    std::string name;        ///< The game's name; empty: the game folder's.
+    bool pack{true};         ///< The game in one `game.pak`; false: its folder.
+    bool standalone{false};  ///< A single-player game: it starts without looking for a server.
 };
 
 /// @brief What an export did, as the Export panel shows it.
@@ -43,6 +44,7 @@ struct ExportPanelState {
     std::array<char, 1024> output{};   ///< The output folder, as typed.
     std::array<char, 256> name{};      ///< The name, as typed.
     bool pack{true};                   ///< As a pack.
+    bool standalone{false};            ///< As a single-player game.
     std::optional<ExportResult> last;  ///< The last export, shown until the next.
 };
 

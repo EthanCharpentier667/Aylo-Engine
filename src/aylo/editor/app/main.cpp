@@ -140,6 +140,7 @@ int main(const int argc, char** argv) {
                 .engineVersion = std::string{aylo::build::kEngineVersion},
                 .debug = kIsRuntimeDebug,
                 .pack = choice.pack,
+                .standalone = choice.standalone,
             });
             aylo::editor::shipping::ExportResult result{.ok = true,
                                                         .folder = report.folder.generic_string(),
