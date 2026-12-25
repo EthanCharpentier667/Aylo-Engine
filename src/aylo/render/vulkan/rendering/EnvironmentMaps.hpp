@@ -25,6 +25,7 @@
 #include "render/vulkan/pipeline/GraphicsPipeline.hpp"
 #include "render/vulkan/pipeline/PipelineLayout.hpp"
 #include "render/vulkan/pipeline/ShaderCache.hpp"
+#include "render/vulkan/rendering/World3DFormat.hpp"
 
 namespace aylo::render::vulkan::rendering {
 
@@ -47,11 +48,10 @@ inline constexpr vk::Extent2D kSkyDiffuseExtent{64, 32};
 /// pass; they stay as they are otherwise. Barriers order them after the frames that still read the last ones.
 class AYLO_RENDER_VULKAN_API EnvironmentMaps {
   public:
-    /// @param sceneFormat, depthFormat The 3D pass's attachments, which the sky is drawn into.
+    /// @param format What the 3D world is drawn into, the sky first.
     /// @param framesInFlight The frames recorded at once: each has its own descriptor set for the image it reads.
     EnvironmentMaps(const core::Device& device, const memory::Allocator& allocator, pipeline::ShaderCache& shaders,
-                    vk::Format sceneFormat, vk::Format depthFormat, const vk::raii::PipelineCache* cache,
-                    std::size_t framesInFlight);
+                    const World3DFormat& format, const vk::raii::PipelineCache* cache, std::size_t framesInFlight);
     ~EnvironmentMaps() = default;
     EnvironmentMaps(const EnvironmentMaps&) = delete;
     EnvironmentMaps& operator=(const EnvironmentMaps&) = delete;

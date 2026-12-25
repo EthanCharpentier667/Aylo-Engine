@@ -169,20 +169,20 @@ vk::CullModeFlags cullModeOf(contract::renderer::CullMode cull) noexcept {
 /// premultiplied alpha, depth tested and written, no culling.
 pipeline::GraphicsPipeline buildPipeline(const core::Device& device, const vk::raii::ShaderModule& vertex,
                                          const vk::raii::ShaderModule& fragment, const pipeline::PipelineLayout& layout,
-                                         vk::Format colorFormat, vk::Format depthFormat,
-                                         const vk::raii::PipelineCache* cache,
+                                         const World3DFormat& format, const vk::raii::PipelineCache* cache,
                                          const contract::renderer::RenderState* state) {
     pipeline::GraphicsPipeline::Builder builder;
     builder.setShaders(vertex, fragment)
         .setVertexInput(kVertexBindings, kVertexAttributes)
         .setBlend(pipeline::GraphicsPipeline::BlendMode::kPremultipliedAlpha)
-        .setColorFormat(colorFormat)
-        .setDepth(depthFormat, true)
+        .setColorFormat(format.color)
+        .setDepth(format.depth, true)
+        .setSamples(format.samples)
         .setLayout(layout);
     if (state != nullptr) {
         builder.setBlend(blendModeOf(state->blend))
             .setCullMode(cullModeOf(state->cull))
-            .setDepth(depthFormat, state->depth == contract::renderer::DepthMode::kTestWrite)
+            .setDepth(format.depth, state->depth == contract::renderer::DepthMode::kTestWrite)
             .setDepthTest(state->depth != contract::renderer::DepthMode::kNoTest)
             .setDepthBias(state->depthBias, state->depthBiasSlope);
     }
@@ -193,15 +193,14 @@ pipeline::GraphicsPipeline buildPipeline(const core::Device& device, const vk::r
 
 StaticMeshPass::StaticMeshPass(const core::Device& device, const memory::Allocator& allocator,
                                pipeline::ShaderCache& shaders, const pipeline::PipelineLayout& layout,
-                               const descriptor::DescriptorSetLayout& drawSetLayout, vk::Format colorFormat,
-                               vk::Format depthFormat, const vk::raii::PipelineCache* cache, std::size_t framesInFlight,
+                               const descriptor::DescriptorSetLayout& drawSetLayout, const World3DFormat& format,
+                               const vk::raii::PipelineCache* cache, std::size_t framesInFlight,
                                vk::ImageView shadowAtlas, vk::ImageView fallback, vk::Sampler sampler)
     : _device{&device},
       _allocator{&allocator},
       _shaders{&shaders},
       _layout{&layout},
-      _colorFormat{colorFormat},
-      _depthFormat{depthFormat},
+      _format{format},
       _cache{cache},
       _pool{createPool(device, framesInFlight)},
       _frames(framesInFlight) {
@@ -252,7 +251,7 @@ const pipeline::GraphicsPipeline& StaticMeshPass::builtInPipeline(bool lit, bool
         slot.emplace(buildPipeline(*_device, _shaders->get("staticmesh.vert", aylo_shader_staticmesh_vert),
                                    lit ? _shaders->get("staticmesh_lit.frag", aylo_shader_staticmesh_lit_frag)
                                        : _shaders->get("staticmesh.frag", aylo_shader_staticmesh_frag),
-                                   *_layout, _colorFormat, _depthFormat, _cache, &state));
+                                   *_layout, _format, _cache, &state));
         _device->setName(*slot->getPipeline(), lit ? "Static mesh lit pipeline" : "Static mesh pipeline");
     }
     return *slot;
@@ -490,9 +489,9 @@ void StaticMeshPass::uploadLights(std::size_t frameIndex, std::span<const std::b
 
 pipeline::GraphicsPipeline StaticMeshPass::createMaterialPipeline(
     const core::Device& device, const vk::raii::ShaderModule& vertex, const vk::raii::ShaderModule& fragment,
-    bool /*instanceValues*/, const pipeline::PipelineLayout& layout, vk::Format colorFormat,
-    const vk::raii::PipelineCache* cache, const contract::renderer::RenderState& state) {
-    return buildPipeline(device, vertex, fragment, layout, colorFormat, kWorld3DDepthFormat, cache, &state);
+    const pipeline::PipelineLayout& layout, const World3DFormat& format, const vk::raii::PipelineCache* cache,
+    const contract::renderer::RenderState& state) {
+    return buildPipeline(device, vertex, fragment, layout, format, cache, &state);
 }
 
 GpuStaticMesh StaticMeshPass::upload(const memory::Allocator& allocator,

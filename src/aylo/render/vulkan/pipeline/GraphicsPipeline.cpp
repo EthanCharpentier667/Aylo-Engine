@@ -133,6 +133,11 @@ GraphicsPipeline::Builder& GraphicsPipeline::Builder::setDynamicDepthBias() {
     return *this;
 }
 
+GraphicsPipeline::Builder& GraphicsPipeline::Builder::setSamples(vk::SampleCountFlagBits samples) {
+    _samples = samples;
+    return *this;
+}
+
 GraphicsPipeline::Builder& GraphicsPipeline::Builder::setLayout(const PipelineLayout& layout) {
     _layout = &layout;
     return *this;
@@ -169,8 +174,7 @@ GraphicsPipeline GraphicsPipeline::Builder::build(const core::Device& device,
                                    .setDepthBiasConstantFactor(_depthBiasConstant)
                                    .setDepthBiasSlopeFactor(_depthBiasSlope)
                                    .setLineWidth(1.0F);
-    const auto multisample =
-        vk::PipelineMultisampleStateCreateInfo{}.setRasterizationSamples(vk::SampleCountFlagBits::e1);
+    const auto multisample = vk::PipelineMultisampleStateCreateInfo{}.setRasterizationSamples(_samples);
     const auto depth = vk::PipelineDepthStencilStateCreateInfo{}
                            .setDepthTestEnable(_depthFormat && _depthTest ? vk::True : vk::False)
                            .setDepthWriteEnable(_depthWrite ? vk::True : vk::False)

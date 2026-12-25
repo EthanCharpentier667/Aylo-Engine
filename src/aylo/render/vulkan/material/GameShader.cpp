@@ -70,7 +70,7 @@ const pipeline::GraphicsPipeline* GameShader::getPipeline(contract::renderer::Sh
                                                           const core::Device& device,
                                                           const pipeline::PipelineLayout& layout,
                                                           vk::Format colorFormat, const vk::raii::PipelineCache* cache,
-                                                          PipelineBuilder build,
+                                                          const PipelineBuilder& build,
                                                           const contract::renderer::RenderState& state) {
     Variant& variant = _variants.at(static_cast<std::size_t>(target));
     if (*variant.vertex == nullptr) {

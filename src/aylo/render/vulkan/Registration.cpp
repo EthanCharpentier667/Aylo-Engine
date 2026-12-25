@@ -8,6 +8,7 @@
 #include "Registration.hpp"
 
 #include <array>
+#include <cstdint>
 #include <format>
 #include <memory>
 #include <string>
@@ -91,11 +92,21 @@ vk::PresentModeKHR toPresentMode(std::string_view name) {
         std::format(R"(Setting 'vulkan.presentMode' must be "fifo", "mailbox" or "immediate", not "{}")", name));
 }
 
+/// @return The samples per pixel @p number asks for.
+/// @throws aylo::core::config::exceptions::SettingsException If it is not 1, 2 or 4.
+std::uint32_t toSampleCount(double number) {
+    if (number != 1.0 && number != 2.0 && number != 4.0) {
+        throw aylo::core::config::exceptions::SettingsException(
+            std::format("Setting 'vulkan.msaa' must be 1, 2 or 4, not {}", number));
+    }
+    return static_cast<std::uint32_t>(number);
+}
+
 /// @return The Config described by the "vulkan" section; missing keys keep the Config defaults.
 VulkanRenderer::Config toConfig(const aylo::core::config::Settings& settings) {
     settings.checkKeys({"engineName", "layers", "extraExtensions", "debugging", "minSeverity", "preferredDeviceType",
                         "synchronizationValidation", "bestPractices", "presentMode", "shaderDirectory", "pipelineCache",
-                        "virtualResolution"},
+                        "virtualResolution", "msaa"},
                        "vulkan");
     VulkanRenderer::Config config;
     config.engineName = settings.getString("engineName", config.engineName);
@@ -123,6 +134,9 @@ VulkanRenderer::Config toConfig(const aylo::core::config::Settings& settings) {
                 "Setting 'vulkan.virtualResolution' must be { width, height }, both positive");
         }
         config.virtualResolution = {static_cast<unsigned>(size.at(0)), static_cast<unsigned>(size.at(1))};
+    }
+    if (settings.has("msaa")) {
+        config.msaa = toSampleCount(settings.getNumber("msaa", 1.0));
     }
     if (settings.has("presentMode")) {
         config.presentMode = toPresentMode(settings.getString("presentMode", ""));

@@ -46,6 +46,13 @@ vk::RenderingAttachmentInfo withResolve(vk::RenderingAttachmentInfo attachment, 
         .setStoreOp(vk::AttachmentStoreOp::eDontCare);
 }
 
+vk::RenderingAttachmentInfo withDepthResolve(vk::RenderingAttachmentInfo attachment, vk::ImageView resolveView) {
+    return attachment.setResolveMode(vk::ResolveModeFlagBits::eSampleZero)
+        .setResolveImageView(resolveView)
+        .setResolveImageLayout(vk::ImageLayout::eDepthAttachmentOptimal)
+        .setStoreOp(vk::AttachmentStoreOp::eDontCare);
+}
+
 vk::RenderingInfo renderingInfo(vk::Extent2D extent, std::span<const vk::RenderingAttachmentInfo> colors,
                                 const vk::RenderingAttachmentInfo* depth) {
     return vk::RenderingInfo{}

@@ -38,6 +38,7 @@
 #include "render/vulkan/rendering/ShadowPlan.hpp"
 #include "render/vulkan/rendering/StaticMeshConstants.hpp"
 #include "render/vulkan/rendering/StaticMeshDrawData.hpp"
+#include "render/vulkan/rendering/World3DFormat.hpp"
 
 namespace aylo::render::vulkan::rendering {
 
@@ -56,10 +57,6 @@ struct GpuStaticMesh {
     /// Each part's set 1 (its textures), made the first time the part is drawn.
     mutable std::vector<std::unique_ptr<MeshPartTextures>> partTextures;
 };
-
-/// @brief The format of the 3D world's depth buffer, which the static mesh pipelines test against: supported as a depth
-/// attachment by every desktop GPU.
-inline constexpr vk::Format kWorld3DDepthFormat = vk::Format::eD32Sfloat;
 
 /// @brief The set of the frame's mesh draws (StaticMeshDrawData), in the static mesh pipelines' layout only.
 inline constexpr std::uint32_t kMeshDrawSet = 3;
@@ -129,15 +126,14 @@ class AYLO_RENDER_VULKAN_API StaticMeshPass {
 
     /// @param layout The static mesh layout (sets 0 to 3); must outlive the pass.
     /// @param drawSetLayout The layout of kMeshDrawSet: the draws and the lights; must outlive the pass.
-    /// @param colorFormat The format of the images drawn into: the scene's.
-    /// @param depthFormat The format of the depth attachment.
+    /// @param format What the 3D world is drawn into.
     /// @throws vk::SystemError If the descriptor pool or a buffer cannot be created.
     /// @param shadowAtlas The shadow atlas the lit shaders read (set 3, binding 3), with @p sampler.
     /// @param fallback What the shadow pass binds there instead: an image it does not write (a white pixel).
     StaticMeshPass(const core::Device& device, const memory::Allocator& allocator, pipeline::ShaderCache& shaders,
                    const pipeline::PipelineLayout& layout, const descriptor::DescriptorSetLayout& drawSetLayout,
-                   vk::Format colorFormat, vk::Format depthFormat, const vk::raii::PipelineCache* cache,
-                   std::size_t framesInFlight, vk::ImageView shadowAtlas, vk::ImageView fallback, vk::Sampler sampler);
+                   const World3DFormat& format, const vk::raii::PipelineCache* cache, std::size_t framesInFlight,
+                   vk::ImageView shadowAtlas, vk::ImageView fallback, vk::Sampler sampler);
     ~StaticMeshPass() = default;
     StaticMeshPass(const StaticMeshPass&) = delete;
     StaticMeshPass& operator=(const StaticMeshPass&) = delete;
@@ -145,12 +141,11 @@ class AYLO_RENDER_VULKAN_API StaticMeshPass {
     StaticMeshPass& operator=(StaticMeshPass&&) = delete;
 
     /// @return The pipeline of a game shader's ShaderTarget::kMesh variant (a `#pragma mesh` shader): the static mesh
-    /// vertices against kWorld3DDepthFormat, drawn as @p state says (culling, blending, depth, depth bias); a
-    /// GameShader::PipelineBuilder.
+    /// vertices drawn into @p format as @p state says (culling, blending, depth, depth bias).
     [[nodiscard]] static pipeline::GraphicsPipeline createMaterialPipeline(
         const core::Device& device, const vk::raii::ShaderModule& vertex, const vk::raii::ShaderModule& fragment,
-        bool instanceValues, const pipeline::PipelineLayout& layout, vk::Format colorFormat,
-        const vk::raii::PipelineCache* cache, const contract::renderer::RenderState& state);
+        const pipeline::PipelineLayout& layout, const World3DFormat& format, const vk::raii::PipelineCache* cache,
+        const contract::renderer::RenderState& state);
 
     /// @return @p desc uploaded into new buffers, written once (host-visible memory, like the other passes'), with its
     /// bounds; its tangents, colours and second UVs only if it has them.
@@ -273,8 +268,7 @@ class AYLO_RENDER_VULKAN_API StaticMeshPass {
     const memory::Allocator* _allocator;      ///< Allocates the buffers of draws.
     pipeline::ShaderCache* _shaders;          ///< The built-in shaders.
     const pipeline::PipelineLayout* _layout;  ///< The static mesh layout.
-    vk::Format _colorFormat;                  ///< What the pipelines draw into.
-    vk::Format _depthFormat;                  ///< What they test against.
+    World3DFormat _format;                    ///< What the pipelines draw into.
     const vk::raii::PipelineCache* _cache;    ///< Speeds up building them.
     /// The built-in pipelines, by lit, doubleSided and blended (builtInPipeline()).
     std::array<std::optional<pipeline::GraphicsPipeline>, 8> _builtIn;

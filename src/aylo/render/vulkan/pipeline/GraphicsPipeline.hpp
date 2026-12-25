@@ -88,6 +88,8 @@ class AYLO_RENDER_VULKAN_API GraphicsPipeline {
         /// @brief Makes the depth bias a dynamic state, set when recording (vkCmdSetDepthBias): one pipeline for every
         /// shadow map, each with its light's bias. Default: static.
         Builder& setDynamicDepthBias();
+        /// @brief Sets the samples per pixel of the attachments (MSAA). Default: 1.
+        Builder& setSamples(vk::SampleCountFlagBits samples);
         /// @brief Sets the layout: descriptor set layouts and push constant ranges. Required.
         Builder& setLayout(const PipelineLayout& layout);
 
@@ -119,6 +121,7 @@ class AYLO_RENDER_VULKAN_API GraphicsPipeline {
         float _depthBiasConstant = 0.0F;                                         ///< setDepthBias()'s constant.
         float _depthBiasSlope = 0.0F;                                            ///< setDepthBias()'s slope.
         bool _dynamicDepthBias = false;                                          ///< setDynamicDepthBias().
+        vk::SampleCountFlagBits _samples = vk::SampleCountFlagBits::e1;          ///< Samples per pixel.
         const PipelineLayout* _layout = nullptr;                                 ///< Not owned.
     };
 

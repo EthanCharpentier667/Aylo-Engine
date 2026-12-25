@@ -85,6 +85,7 @@
 #include "rendering/SpriteBatch.hpp"
 #include "rendering/SpritePass.hpp"
 #include "rendering/StaticMeshPass.hpp"
+#include "rendering/World3DFormat.hpp"
 #include "texture/SamplerCache.hpp"
 #include "texture/Texture.hpp"
 
@@ -140,6 +141,7 @@ class AYLO_RENDER_VULKAN_API VulkanRenderer final : public contract::renderer::I
                                                                      ///< renderer is destroyed. Relative: to the
                                                                      ///< user's cache directory's aylo folder
                                                                      ///< (getCacheDirectory()). Empty: not kept.
+        std::uint32_t msaa = 1;  ///< Samples per pixel of the 3D world: 1 (none), 2 or 4; lowered to what the GPU can.
         glm::uvec2 virtualResolution{0};  ///< The resolution the game is designed for, e.g. 1920x1080: the camera shows
                                           ///< that many world units at zoom 1 whatever the window size, letterboxed.
                                           ///< 0x0: the window's framebuffer size, without bars.
@@ -455,9 +457,18 @@ class AYLO_RENDER_VULKAN_API VulkanRenderer final : public contract::renderer::I
     /// @return A texture of @p size and the swapchain's format, drawn into and then sampled, named @p name.
     [[nodiscard]] texture::Texture makeTargetTexture(glm::uvec2 size, std::string_view name) const;
 
-    /// @return The depth buffer in @p slot, of @p extent: made again (the old one deferred) when the size changes.
-    [[nodiscard]] const memory::Image& acquireDepth(std::unique_ptr<memory::Image>& slot, std::size_t frameIndex,
-                                                    vk::Extent2D extent, const char* name);
+    /// @brief The buffers a picture of the 3D world is drawn with besides its image, of its size.
+    struct World3DBuffers {
+        std::unique_ptr<memory::Image> depth;  ///< Its depth, one sample per pixel: what the screen effects read.
+        std::unique_ptr<memory::Image> multisampledColor;  ///< With MSAA, what is drawn into, then resolved.
+        std::unique_ptr<memory::Image> multisampledDepth;  ///< With MSAA, what is tested against.
+    };
+
+    /// @return The attachment in @p slot, of @p extent and @p samples: made again (the old one deferred) when the size
+    /// changes.
+    [[nodiscard]] const memory::Image& acquireAttachment(std::unique_ptr<memory::Image>& slot, std::size_t frameIndex,
+                                                         vk::Extent2D extent, vk::Format format,
+                                                         vk::SampleCountFlagBits samples, std::string_view name);
 
     /// @brief What one picture of the 3D world is drawn from and into.
     struct World3DTarget {
@@ -467,12 +478,23 @@ class AYLO_RENDER_VULKAN_API VulkanRenderer final : public contract::renderer::I
         glm::vec2 viewSize;                      ///< The resolution the picture is designed for; 0x0: its own.
         glm::uvec2 framebufferSize;              ///< The size the viewport is fitted in.
         frame::FrameGlobals* globals;            ///< The uniforms its view goes in.
-        std::unique_ptr<memory::Image>* depth;   ///< Its depth buffer.
-        const char* depthName;                   ///< The depth buffer's debug name.
+        World3DBuffers* buffers;                 ///< The buffers it is drawn with.
+        std::string_view name;                   ///< What it is, for the debug names.
         std::size_t lineVertices;                ///< How many of the uploaded line vertices it draws.
         bool keepDepth = false;  ///< Whether its depth is kept and left readable (a screen effect reads it).
         bool counted = false;    ///< Whether the models it draws and skips are the frame's stats.
     };
+
+    /// @brief What a picture of the 3D world is recorded into.
+    struct World3DAttachments {
+        vk::RenderingAttachmentInfo color;  ///< The target's image, or the multisampled one resolved into it.
+        vk::RenderingAttachmentInfo depth;  ///< The depth buffer, multisampled or not.
+        vk::Image keptDepth;                ///< With World3DTarget::keepDepth, what holds the depth after; else null.
+    };
+
+    /// @return The attachments of @p target, ready to be drawn into.
+    [[nodiscard]] World3DAttachments acquireWorld3D(const vk::raii::CommandBuffer& commandBuffer,
+                                                    std::size_t frameIndex, const World3DTarget& target);
 
     /// @brief Records a picture of the frame's 3D world into its target, cleared to the clear colour, with its own
     /// scope and depth buffer: the first thing of the picture, under the 2D world.
@@ -675,8 +697,9 @@ class AYLO_RENDER_VULKAN_API VulkanRenderer final : public contract::renderer::I
     std::unique_ptr<frame::FrameGlobals> _globals3D;               ///< The frame uniforms of the 3D world: its view.
     std::unique_ptr<memory::Image> _shadowAtlas;  ///< Every shadow map of the frame, in tiles (kShadowAtlasSize).
     std::vector<std::unique_ptr<frame::FrameGlobals>> _shadowGlobals;  ///< The view of each shadow map, set 0.
-    std::unique_ptr<memory::Image> _sceneDepth;              ///< The 3D world's depth buffer, the scene's size.
-    std::unique_ptr<memory::Image> _previewDepth;            ///< The preview's depth buffer, its size.
+    rendering::World3DFormat _world3DFormat;                 ///< What every pipeline of the 3D world draws into.
+    World3DBuffers _sceneBuffers;                            ///< The scene's 3D buffers.
+    World3DBuffers _previewBuffers;                          ///< The preview's.
     std::unique_ptr<frame::FrameGlobals> _previewGlobals3D;  ///< The frame uniforms of the preview's 3D view.
     std::unique_ptr<rendering::ParticlePass> _particlePass;  ///< Draws _particleRanges at endFrame(), among _sprites.
     std::unique_ptr<particle::ParticleSimulationPass> _particleSimulation;  ///< Runs _simulations at endFrame().
