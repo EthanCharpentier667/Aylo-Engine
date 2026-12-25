@@ -327,9 +327,27 @@ The parts that bind the same mesh, part, pipeline and material set are drawn by 
   tint splits the run there, and a pose is drawn alone, as its joints are uniforms.
 - **What it shows.** `FrameStats::modelCalls` and `modelTriangles`, of the scene, in the editor's Stats panel.
 
+### Levels of detail (RND-03)
+
+The mesh plugin chooses them, not the renderer: a level is another static mesh, so both renderers have them, and models
+at the same level share a call.
+
+- **Where they come from.** `model::Model::levels`, read from glTF's `MSFT_lod`: the scene is flattened once per level,
+  each node with lower levels giving its place, under the same parent and following the same bone, to the one asked
+  for (or its last). A replacement the scene also holds is not drawn at its own place. Or `aylo.MeshLevels::meshes`,
+  other model files. ufbx also reads the LOD groups of FBX files; they are not used yet.
+- **The size.** `sizeInView()`: the longest side of the model's box, scaled, over the height the view shows at its
+  distance. `MSFT_screencoverage` is a share of the area, so its square root is taken. The longest side does not depend
+  on how the model is turned, so a model that spins stays at its level.
+- **The choice.** `chooseLevel()`, with a hysteresis of 10% toward more detail only. The level each entity was drawn at
+  is in the client resource `DrawnLevels`. The view is `graphics::Backend::view3D`, the frame's camera: the shadow maps and
+  the editor's preview draw the same level.
+- **Skinned models.** The levels of one file share its skeleton. A listed model must have the bones of the first one
+  (`MeshAssets::Entry::skeleton`), since they are drawn in one pose.
+
 ## Not in this plan
 
 Reflection probes, global illumination, screen-space reflections, volumetrics, clustered or
 deferred shading (the light list is capped; a clustered pass can replace it later without changing what a shader sees:
-`Charles-Mahoudeau/rtype#64`), LOD (`Charles-Mahoudeau/rtype#65`), a general render
+`Charles-Mahoudeau/rtype#64`), a general render
 graph for every pass (`Charles-Mahoudeau/rtype#57`), a shader graph editor, lit materials on raylib.
