@@ -169,7 +169,8 @@ bool ShaderHandles::createMaterial(core::asset::AssetId id, const ShaderAssets& 
                 throw exceptions::ShaderException{"one of its textures failed to load or was never asked for"};
             }
             const auto declared = std::ranges::find(compiled->textures, slot, &contract::renderer::ShaderTexture::slot);
-            if (declared != compiled->textures.end() && declared->layout != contract::renderer::TextureLayout::kFlat &&
+            if (entry != nullptr && declared != compiled->textures.end() &&
+                declared->layout != contract::renderer::TextureLayout::kFlat &&
                 entry->desc.layout != declared->layout) {
                 throw exceptions::ShaderException{
                     std::format("'{}' is a {}, and '{}' is not", declared->name,
