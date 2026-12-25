@@ -332,6 +332,41 @@ The duel game (`src/aylo/engine/main.cpp`) shows the whole loop: the server move
 along the obstacles, the lasers are dynamic bodies whose `CollisionStarted` ends the game, and the clients add the
 physics plugin too (so both sides register the same replicated components) plus the debug view on F3.
 
+### Determinism between platforms
+
+Prediction works only if the client computes what the server computed: a result that differs by one bit is a correction.
+Jolt is built without `CROSS_PLATFORM_DETERMINISTIC`, so the question is how often a client on another platform is
+corrected for that reason alone.
+
+`examples/plugins/PhysicsDeterminism` measures it. A machine records a server's run to a file; another takes each state
+of the file, applies the same input and compares the bytes of its result with the next state. The run has 8 characters
+in 3D and 8 in 2D, each walking for a minute (28 800 ticks per family) into slopes, stairs, turned boxes, boulders and
+pillars, then 150 boxes dropped in a heap that each machine steps by itself for 10 seconds.
+`.github/workflows/physics-measures.yml` runs it for every pair of Linux (x86-64, clang), Windows (x86-64, MSVC) and
+macOS (arm64, Apple Clang), with three builds: `off` (ours), `jolt` (`CROSS_PLATFORM_DETERMINISTIC`), `strict` (`jolt`,
+and the plugin's own code without fused operations).
+
+| Build | Pair | Corrected ticks, `moveAndSlide3D` | Corrected ticks, `moveAndSlide` | The boxes part at | Farthest box after 10 s |
+|---|---|---:|---:|---|---:|
+| `off` | same platform (3 pairs) | 0 | 0 | never | 0 m |
+| `off` | Linux and macOS | 0 | 0 | tick 114 | 10.5 m |
+| `off` | Linux and Windows | 0 | 0 | tick 1 | 14.0 m |
+| `off` | macOS and Windows | 0 | 0 | tick 1 | 15.0 m |
+| `jolt` | all 9 pairs | 0 | 0 | never | 0 m |
+| `strict` | all 9 pairs | 0 | 0 | never | 0 m |
+
+**Decision: `CROSS_PLATFORM_DETERMINISTIC` stays off.** It would remove no correction, since there is none: the scene
+queries `moveAndSlide` is made of already give the same bits everywhere. What differs is a simulation that each machine
+steps by itself, and only the server steps.
+
+- **It must change if a client ever steps** (predicted dynamic bodies, rollback, lockstep): two machines then part in
+  the first tick, and `jolt` alone is enough to keep them together. What it costs in time was not measured.
+- **The zeros were checked.** The characters stand on something for about half of their ticks, each at a thousand
+  different heights. A state of the file with its last bit flipped is counted, and so is another version of
+  `moveAndSlide3D` (263 ticks out of 28 800).
+- **What it covers**: these three compilers, with SSE2 on x86-64, as the package builds Jolt. Building it with
+  `inst_fmadd` or AVX2 on some machines only needs a new measure.
+
 ## 11. Debug view
 
 `physics::debug::PhysicsDebugPlugin`, client side, after the `GraphicsPlugin`, draws collider outlines, velocity
@@ -385,6 +420,52 @@ the whole plugin (sync + step + write-back + events), "step" Jolt's part of it:
   same machine agree within about 5 %. Capacities (`maxBodyPairs`, `maxContactConstraints`) are sized per room by the
   benchmark; a row would say "contacts dropped" if Jolt ran out.
 
+### A job pool for the rooms?
+
+Each room steps on its own thread, with Jolt's `JobSystemSingleThreaded`. Jolt can also split a step in jobs, run by a
+pool of threads that all the rooms would share. `examples/plugins/PhysicsJobPool` compares the two: every room ticks flat
+out on its own thread, with and without the pool (one thread per core but one). "Arena" is spheres that hardly touch,
+"piles" is stacks of boxes, where the solver has the most to do.
+
+```sh
+xmake f -m release --PhysicsJobPool=y && xmake run PhysicsJobPool   # --runs N, --steps N, --threads N, --jolt-pool
+```
+
+The median step of a room, on an Apple M2 (pool of 7, median of 5 runs of 300 steps), then what the pool does to the
+steps per second of the whole machine, all rooms together (above 1, the pool wins), there and on the runners of the CI
+(Linux and Windows: 4 threads, macOS: 3; they are shared machines, so read them as a trend):
+
+| Scene | Bodies per room | Rooms | Alone (ms) | Pool (ms) | M2 | Linux | Windows | macOS |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| arena | 100 | 1 | 0.033 | 0.075 | 0.44 | 0.59 | 0.87 | 0.63 |
+| arena | 100 | 4 | 0.025 | 0.119 | 0.21 | 0.58 | 0.37 | 0.95 |
+| arena | 100 | 8 | 0.027 | 0.100 | 0.44 | 0.68 | 0.07 | 0.97 |
+| arena | 1 000 | 1 | 0.286 | 0.213 | 1.34 | 1.40 | 1.57 | 1.72 |
+| arena | 1 000 | 4 | 0.288 | 0.411 | 0.72 | 0.81 | 0.87 | 0.92 |
+| arena | 1 000 | 8 | 0.292 | 0.350 | 0.82 | 0.85 | 0.80 | 0.94 |
+| arena | 5 000 | 1 | 1.584 | 0.851 | 1.85 | 1.89 | 1.90 | 2.21 |
+| arena | 5 000 | 4 | 1.697 | 1.918 | 0.85 | 0.86 | 0.81 | 0.95 |
+| arena | 5 000 | 8 | 1.762 | 2.573 | 0.73 | 0.95 | 0.94 | 0.98 |
+| piles | 100 | 1 | 0.091 | 0.112 | 0.82 | 1.16 | 1.48 | 1.35 |
+| piles | 100 | 4 | 0.094 | 0.171 | 0.56 | 0.79 | 1.04 | 0.91 |
+| piles | 100 | 8 | 0.095 | 0.124 | 0.87 | 0.83 | 0.51 | 0.89 |
+| piles | 1 000 | 1 | 1.049 | 0.439 | 2.38 | 2.19 | 2.23 | 2.08 |
+| piles | 1 000 | 4 | 1.116 | 1.126 | 0.98 | 0.91 | 0.82 | 0.98 |
+| piles | 1 000 | 8 | 1.141 | 1.564 | 0.81 | 0.97 | 0.96 | 0.81 |
+| piles | 5 000 | 1 | 5.364 | 1.732 | 3.06 | 2.55 | 2.76 | 2.48 |
+| piles | 5 000 | 4 | 5.968 | 5.693 | 1.04 | 0.93 | 0.78 | 0.89 |
+| piles | 5 000 | 8 | 8.359 | 9.776 | 0.86 | 0.96 | 1.41 | 1.03 |
+
+**Decision: one thread per room, no pool.**
+
+- **With several rooms the pool loses**, nearly everywhere: the rooms keep the cores busy already, and the jobs add
+  their own cost. The slowest steps (p99) get worse too.
+- **It only helps one big room alone on its machine**, from about 1 000 bodies: 1.3 to 3 times faster. There, a step is
+  0.3 to 5 ms of the 16.7 ms of a tick without it: nothing to win until a game simulates several thousand bodies in one
+  world. That would be a setting for that game, not the default.
+- **Jolt's own `JobSystemThreadPool` cannot be shared**: its queue holds 1 024 jobs, and with 8 rooms of 100 bodies
+  every thread ends up waiting for a place in it, for ever. The pool measured is one written for the program.
+
 ## 13. Using it from gameplay
 
 ```c++
@@ -413,8 +494,8 @@ const auto hit = world->raycast(muzzle, {1.0F, 0.0F}, 1000.0F, QueryFilter{.mask
 Errors (invalid shapes, layers or settings, a full world) throw `exceptions::PhysicsException`.
 
 Examples: `examples/plugins/physics` (headless scene: every body type, layers, events, a raycast, `moveAndSlide`),
-`examples/plugins/PhysicsDebug` (the debug view in a window), `examples/plugins/PhysicsBenchmark`, and the duel game in
-`src/aylo/engine/`. Tests: `tests/plugins/Physics*Tests.cpp` and `Jolt*Tests.cpp`.
+`examples/plugins/PhysicsDebug` (the debug view in a window), `examples/plugins/PhysicsBenchmark`, `examples/plugins/PhysicsJobPool` and
+`examples/plugins/PhysicsDeterminism` (the measures of sections 10 and 12), and the duel game in `src/aylo/engine/`. Tests: `tests/plugins/Physics*Tests.cpp` and `Jolt*Tests.cpp`.
 
 ## 14. Differences with the benchmark's plan
 
@@ -425,7 +506,7 @@ Examples: `examples/plugins/physics` (headless scene: every body type, layers, e
 | Prediction with `CharacterVirtual` or a shape cast | `moveAndSlide`, on `shapeCast` |
 | `debug_renderer` turned off for the server | Kept at its default: the option does not reach Jolt's CMake, and a mismatch aborts on Jolt's version check |
 | Open question: a `physics` target or an exception in `plugins` | Jolt is a private package of `plugins`; no public header includes it |
-| `cross_platform_deterministic` to measure | Not enabled: the server corrects |
+| `cross_platform_deterministic` to measure | Measured, and not enabled: prediction already gives the same bits on every platform ([Determinism between platforms](#determinism-between-platforms)) |
 
 ## 15. 3D bodies
 
