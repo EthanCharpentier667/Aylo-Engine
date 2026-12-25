@@ -82,7 +82,8 @@ xmake package-release            # builds aylo-runtime, aylo-sign and aylo-expor
 ```
 
 The output is in `build/package/`. Options: `--no-build` packages what is already built, `--no-manual` leaves the manual
-out (also left out, with a warning, when `uvx` is not installed). The task refuses a build that is not a release build.
+out. Without it the task needs `uvx`, from [uv](https://docs.astral.sh/uv/), and stops at once when it is not
+installed: a release never misses its manual silently. The task refuses a build that is not a release build.
 It then:
 
 1. copies the runtime, `lib/` and `plugins/` as the build made them, leaving out the libraries made for the tests,

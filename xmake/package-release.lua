@@ -38,6 +38,11 @@ task("package-release")
         if config.mode() ~= "release" then
             raise("the package is a release build: run `xmake f -m release` first (the mode is " .. tostring(config.mode()) .. ")")
         end
+        -- Checked before the long build: a release without its manual is an error, not a warning nobody reads.
+        local uvx = not option.get("no-manual") and find_tool("uvx") or nil
+        if not uvx and not option.get("no-manual") then
+            raise("uvx builds the offline manual and is not installed: install uv (https://docs.astral.sh/uv/), or leave the manual out with --no-manual")
+        end
         if not option.get("no-build") then
             -- One target per call: `xmake build` takes a single target.
             for _, name in ipairs({layout.runtimeProgram, "aylo-sign", "aylo-export", layout.editorProgram}) do
@@ -321,13 +326,8 @@ task("package-release")
         if option.get("no-manual") then
             cprint("${yellow}warning: --no-manual: the zip has no offline manual")
         else
-            local uvx = find_tool("uvx")
-            if uvx then
-                os.vrunv(uvx.program, {"zensical", "build", "-f", path.join(rootdir, "manual", "mkdocs.yml")})
-                os.cp(path.join(rootdir, "manual", "site"), path.join(stage, "manual"))
-            else
-                cprint("${yellow}warning: uvx is not installed: the zip has no offline manual")
-            end
+            os.vrunv(uvx.program, {"zensical", "build", "-f", path.join(rootdir, "manual", "mkdocs.yml")})
+            os.cp(path.join(rootdir, "manual", "site"), path.join(stage, "manual"))
         end
 
         -- Strips what is not yet, keeping the debug information of what has some in the symbols zip.
