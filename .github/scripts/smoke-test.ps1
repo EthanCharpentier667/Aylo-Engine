@@ -46,6 +46,9 @@ try {
                       'editor\licenses\by-library\aylo-editor.exe.md', 'manual\index.html') {
         if (Test-Path -LiteralPath (Join-Path $root $file) -PathType Leaf) { Ok "has $file" } else { Fail "missing $file" }
     }
+    $manual = Join-Path $root 'manual\index.html'
+    $version = (Get-Content -LiteralPath (Join-Path $root 'VERSION') -Raw).Trim()
+    if ((Test-Path -LiteralPath $manual) -and (Select-String -LiteralPath $manual -SimpleMatch $version -Quiet)) { Ok 'the manual names its version' } else { Fail 'manual\index.html does not name the version of VERSION' }
     foreach ($folder in 'runtime\plugins', 'runtime\plugins\backends', 'editor\plugins', 'editor\plugins\backends', 'templates\game\scripts', 'templates\game\assets') {
         if (Test-Path -LiteralPath (Join-Path $root $folder) -PathType Container) { Ok "has $folder\" } else { Fail "missing $folder\" }
     }
