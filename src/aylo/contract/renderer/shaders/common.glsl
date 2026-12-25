@@ -27,8 +27,9 @@ layout(set = 1, binding = 0) uniform sampler2D TEXTURE;
 
 #ifdef AYLO_MESH
 // What one static mesh draw is (StaticMeshDrawData in the Vulkan renderer, std430): the frame's draws in a storage
-// buffer at set 3, binding 0, indexed by the push constants' `draw`, so both stages read the model's matrices, bounds
-// and instance values. The part's base colour travels with the index: it changes per part, the rest per draw.
+// buffer at set 3, binding 0, so both stages read the model's matrices, bounds and instance values. The draws of one
+// part with one material are the instances of one call: `ayloMeshInstance` gives each its draw. The part's material is
+// in the push constants: it is the same for the whole call.
 struct AyloMeshDraw {
     mat4 model;         // The model's space to the world's.
     mat4 inverseModel;  // The world's space to the model's.
@@ -41,6 +42,11 @@ struct AyloMeshDraw {
 };
 layout(set = 3, binding = 0, std430) readonly buffer AyloMeshDraws {
     AyloMeshDraw ayloMeshDraws[];
+};
+// The draws of the frame's calls at set 3, binding 7, one call after the other: indices into ayloMeshDraws, read at
+// gl_InstanceIndex, which starts at the call's first instance.
+layout(set = 3, binding = 7, std430) readonly buffer AyloMeshInstances {
+    uint ayloMeshInstance[];
 };
 // The joint matrices of the frame's skinned draws at set 3, binding 6, one after the other: each draw reads its own
 // from `skin.x`, each the joint's pose in the model's space times its inverse bind matrix.
@@ -84,10 +90,10 @@ layout(push_constant) uniform AyloMeshPart {
     vec4 emissive;     // rgb: the light it gives off; w: the normal map's scale.
     vec4 surface;      // x: metallic, y: roughness, z: occlusion strength, w: alpha cutoff.
     vec4 uvTransform;  // xy: offset, zw: scale of its texture coordinates.
-    uint draw;         // The draw's index in ayloMeshDraws.
     uint flags;        // Which maps it has (ayloPartHas*), and its alpha mode in bits 4 and 5.
     float uvRotation;  // The rotation of its texture coordinates, radians.
-    uint padding;
+    uint padding0;
+    uint padding1;
 } ayloPart;
 const uint ayloPartHasMetallicRoughness = 1u;
 const uint ayloPartHasNormal = 2u;
@@ -117,13 +123,16 @@ vec2 UV2;                  // The second set of texture coordinates (lightmaps);
 #define INV_VIEW_MATRIX ayloFrame.inverseView          // Camera to world space.
 #define INV_PROJECTION_MATRIX ayloFrame.inverseProjection  // Clip to camera space.
 
-// Fills the built-ins of the draw, at the start of both stages' main().
-void ayloLoadMeshDraw() {
-    MODEL_MATRIX = ayloMeshDraws[ayloPart.draw].model;
-    INV_MODEL_MATRIX = ayloMeshDraws[ayloPart.draw].inverseModel;
-    NORMAL_MATRIX = mat3(ayloMeshDraws[ayloPart.draw].normal);
-    AABB_MIN = ayloMeshDraws[ayloPart.draw].boundsMin.xyz;
-    AABB_MAX = ayloMeshDraws[ayloPart.draw].boundsMax.xyz;
+uint ayloDraw;             // The draw's index in ayloMeshDraws.
+
+// Fills the built-ins of the draw at `index` in ayloMeshDraws, at the start of both stages' main().
+void ayloLoadMeshDraw(uint index) {
+    ayloDraw = index;
+    MODEL_MATRIX = ayloMeshDraws[ayloDraw].model;
+    INV_MODEL_MATRIX = ayloMeshDraws[ayloDraw].inverseModel;
+    NORMAL_MATRIX = mat3(ayloMeshDraws[ayloDraw].normal);
+    AABB_MIN = ayloMeshDraws[ayloDraw].boundsMin.xyz;
+    AABB_MAX = ayloMeshDraws[ayloDraw].boundsMax.xyz;
 }
 #else
 vec2 VERTEX;  // Vertex stage: the vertex, in world units.

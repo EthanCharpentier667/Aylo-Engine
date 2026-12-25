@@ -26,8 +26,7 @@ constexpr std::uint32_t kAlphaModeShift = 4U;
 
 }  // namespace
 
-StaticMeshConstants StaticMeshConstants::of(const contract::renderer::StaticMeshPart& part,
-                                            std::uint32_t draw) noexcept {
+StaticMeshConstants StaticMeshConstants::of(const contract::renderer::StaticMeshPart& part) noexcept {
     using contract::renderer::TextureId;
     const auto has = [](TextureId texture, std::uint32_t flag) { return texture != TextureId{} ? flag : 0U; };
     return StaticMeshConstants{
@@ -35,7 +34,6 @@ StaticMeshConstants StaticMeshConstants::of(const contract::renderer::StaticMesh
         .emissive = glm::vec4{part.emissive, part.normalScale},
         .surface = glm::vec4{part.metallic, part.roughness, part.occlusionStrength, part.alphaCutoff},
         .uvTransform = part.uvTransform,
-        .draw = draw,
         .flags = has(part.metallicRoughnessTexture, kHasMetallicRoughness) | has(part.normalTexture, kHasNormal) |
                  has(part.occlusionTexture, kHasOcclusion) | has(part.emissiveTexture, kHasEmissive) |
                  (static_cast<std::uint32_t>(part.alphaMode) << kAlphaModeShift),

@@ -10,6 +10,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <glm/ext/matrix_float4x4.hpp>
 #include <glm/ext/vector_float4.hpp>
 #include <memory>
@@ -76,6 +77,8 @@ inline constexpr std::uint32_t kSkySpecularBinding = 4;
 inline constexpr std::uint32_t kSkyDiffuseBinding = 5;
 /// @brief The binding of the storage buffer of the frame's joint matrices in kMeshDrawSet.
 inline constexpr std::uint32_t kJointsBinding = 6;
+/// @brief The binding of the storage buffer of the calls' instances in kMeshDrawSet: which draw each one is.
+inline constexpr std::uint32_t kInstancesBinding = 7;
 /// @brief Most shadow maps a frame has: the atlas cut in tiles of 512 texels.
 inline constexpr std::uint32_t kMaxShadowTiles = 64;
 
@@ -105,6 +108,14 @@ class AYLO_RENDER_VULKAN_API StaticMeshPass {
         std::uint32_t jointCount{0};  ///< How many; 0 when the mesh has no skin or the draw gave none.
         /// Its box in the world, out of which it is not drawn; none: always drawn.
         std::optional<contract::renderer::StaticMeshBounds> box;
+        std::uint32_t layer{0};  ///< Which pass of its model it is (MeshDrawKey::layer).
+    };
+
+    /// @brief What a picture took to draw.
+    struct Drawn {
+        std::uint32_t parts{0};      ///< Parts of models drawn.
+        std::uint32_t calls{0};      ///< Draw calls, each of one part and material, for one model or more.
+        std::uint64_t triangles{0};  ///< Their triangles.
     };
 
     /// @brief What the parts' textures are found and allocated with.
@@ -155,6 +166,11 @@ class AYLO_RENDER_VULKAN_API StaticMeshPass {
     /// @throws vk::SystemError If a bigger buffer cannot be created.
     void upload(std::size_t frameIndex, std::span<const Draw> draws, std::span<const glm::mat4> joints = {});
 
+    /// @brief Makes room in frame @p frameIndex for the calls of @p pictures pictures and shadow maps of its draws:
+    /// after its upload(), before its set is bound.
+    /// @throws vk::SystemError If a bigger buffer cannot be created.
+    void reservePictures(std::size_t frameIndex, std::size_t pictures);
+
     /// @brief Writes the packed lights @p bytes (packLights()) into frame @p frameIndex's buffer of lights, grown if
     /// needed. Once per frame, after that frame's fence was waited for.
     /// @param lit Whether the frame has lights: models without a material are then drawn lit (staticmesh_lit.frag).
@@ -188,10 +204,8 @@ class AYLO_RENDER_VULKAN_API StaticMeshPass {
     /// attachment; the frame's set 0 (the 3D view) must be bound. A draw with a game material is drawn with its
     /// pipeline and set 2, the others with the built-in one of their part. The opaque draws go first, then the blended
     /// ones back to front from @p viewpoint, without those out of its frustum (orderMeshDraws()).
-    /// @return How many parts it drew.
-    std::uint32_t record(const vk::raii::CommandBuffer& commandBuffer, std::size_t frameIndex,
-                         const vk::Viewport& viewport, const vk::Rect2D& scissor, const MeshViewpoint& viewpoint,
-                         const PartTextureSource& textures);
+    Drawn record(const vk::raii::CommandBuffer& commandBuffer, std::size_t frameIndex, const vk::Viewport& viewport,
+                 const vk::Rect2D& scissor, const MeshViewpoint& viewpoint, const PartTextureSource& textures);
 
   private:
     /// @brief What one frame in flight draws.
@@ -204,7 +218,10 @@ class AYLO_RENDER_VULKAN_API StaticMeshPass {
         std::optional<memory::Buffer> shadowTiles;   ///< Its ShadowTile, kMaxShadowTiles of them.
         std::optional<memory::Buffer> joints;        ///< Its joint matrices; one identity until a frame has more.
         std::vector<Draw> draws;                     ///< The draws of its last upload().
-        std::vector<MeshDrawKey> keys;               ///< Where each draw is and whether it is blended, to order them.
+        std::vector<MeshDrawKey> keys;               ///< What each draw binds and where it is, to order them.
+        MeshDrawOrder order;                         ///< Their order, of its last upload().
+        std::optional<memory::Buffer> instances;     ///< The draws of each call recorded, one picture after another.
+        std::size_t instanceCount{0};                ///< How many of them are written.
     };
 
     /// @brief Default vertex data, for meshes without their own: one buffer of the tangents, then the colours, the
@@ -219,6 +236,15 @@ class AYLO_RENDER_VULKAN_API StaticMeshPass {
     /// @return The built-in pipeline for a part, @p lit or not, culling its back faces unless @p doubleSided, blended
     /// if @p blended; built the first time.
     const pipeline::GraphicsPipeline& builtInPipeline(bool lit, bool doubleSided, bool blended);
+
+    /// @return The pipeline that draws @p draw in a picture: its game material's, or the built-in one of its part.
+    const pipeline::GraphicsPipeline& pipelineOf(const Draw& draw, bool lit);
+
+    /// @brief Records the calls of _batches, whose draws are in _instances, into frame @p frameIndex's set @p set, each
+    /// with the pipeline @p findPipeline gives its draws: none are drawn for a null one.
+    Drawn recordBatches(const vk::raii::CommandBuffer& commandBuffer, std::size_t frameIndex, vk::DescriptorSet set,
+                        const PartTextureSource& textures,
+                        const std::function<const pipeline::GraphicsPipeline*(const Draw&)>& findPipeline);
 
     /// @return The built-in shadow pipeline of a part: cut out by its alpha if @p cutout, culling @p cull.
     const pipeline::GraphicsPipeline& builtInShadowPipeline(bool cutout, contract::renderer::CullMode cull);
@@ -258,7 +284,8 @@ class AYLO_RENDER_VULKAN_API StaticMeshPass {
     std::vector<Frame> _frames;                ///< One per frame in flight.
     Defaults _defaults;                        ///< Vertex data of meshes without their own.
     std::vector<StaticMeshDrawData> _staging;  ///< The draws of an upload(), reused.
-    std::vector<std::uint32_t> _order;         ///< The order of a record(), reused.
+    std::vector<std::uint32_t> _instances;     ///< The draws of a picture's calls, reused.
+    std::vector<MeshBatch> _batches;           ///< A picture's calls, reused.
 };
 
 }  // namespace aylo::render::vulkan::rendering

@@ -186,7 +186,7 @@ float ayloShadowMap(uint index, vec3 position, vec3 n) {
 float ayloShadowOf(uint index, vec3 position, vec3 n) {
     const AyloLight light = ayloLights.light[index];
     const uint first = uint(light.right.w + 0.5);
-    if (first == 0u || ayloMeshDraws[ayloPart.draw].boundsMin.w < 0.5) {
+    if (first == 0u || ayloMeshDraws[ayloDraw].boundsMin.w < 0.5) {
         return 1.0;
     }
     const uint kind = uint(light.direction.w + 0.5);

@@ -9,15 +9,18 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <glm/ext/matrix_float4x4.hpp>
 #include <glm/ext/vector_float2.hpp>
 #include <glm/ext/vector_float3.hpp>
 #include <glm/ext/vector_float4.hpp>
 #include <glm/ext/vector_uint4.hpp>
 #include <glm/ext/vector_uint4_sized.hpp>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <span>
@@ -59,8 +62,8 @@ using contract::renderer::StaticMeshVertex;
 static_assert(sizeof(StaticMeshVertex) == 32 && offsetof(StaticMeshVertex, normal) == 12 &&
                   offsetof(StaticMeshVertex, uv) == 24,
               "StaticMeshVertex must stay tightly packed: the pipeline's attribute offsets assume it");
-static_assert(sizeof(StaticMeshConstants) == 80 && offsetof(StaticMeshConstants, draw) == 64 &&
-                  offsetof(StaticMeshConstants, uvRotation) == 72,
+static_assert(sizeof(StaticMeshConstants) == 80 && offsetof(StaticMeshConstants, flags) == 64 &&
+                  offsetof(StaticMeshConstants, uvRotation) == 68,
               "StaticMeshConstants must match AyloMeshPart of common.glsl");
 static_assert(sizeof(StaticMeshConstants) <= kMaxPushConstantsSize, "The push constants must fit the shared range");
 
@@ -107,12 +110,28 @@ constexpr std::size_t defaultWeightsOffset(std::size_t capacity) noexcept {
     return defaultJointsOffset(capacity) + (capacity * sizeof(glm::u16vec4));
 }
 
+/// @return What orders @p draw, whose box is centred on @p center.
+MeshDrawKey makeKey(const StaticMeshPass::Draw& draw, const glm::vec3& center) {
+    const contract::renderer::RenderState& state = draw.material.state;
+    const bool custom = draw.material.pipeline != nullptr;
+    const bool blendedPart = draw.mesh->parts.at(draw.part).alphaMode == contract::renderer::AlphaMode::kBlend;
+    return MeshDrawKey{
+        .box = draw.box,
+        .center = center,
+        .transparent = custom ? contract::renderer::isTransparent(state) : blendedPart,
+        .castsShadow = draw.castShadows,
+        .keepsPlace = custom && draw.layer == 0 && state.depth != contract::renderer::DepthMode::kTestWrite,
+        .layer = draw.layer,
+        .binding = MeshBinding{
+            .mesh = draw.mesh, .part = draw.part, .pipeline = draw.material.pipeline, .material = draw.material.set}};
+}
+
 /// @return A pool for one set of one storage buffer per frame in flight.
 descriptor::DescriptorPool createPool(const core::Device& device, std::size_t framesInFlight) {
     const auto frames = static_cast<std::uint32_t>(framesInFlight);
-    // Two sets per frame (the pictures' and the shadow pass's), each with four buffers, the atlas and the sky's two
+    // Two sets per frame (the pictures' and the shadow pass's), each with five buffers, the atlas and the sky's two
     // maps.
-    const std::array sizes{vk::DescriptorPoolSize{vk::DescriptorType::eStorageBuffer, frames * 8},
+    const std::array sizes{vk::DescriptorPoolSize{vk::DescriptorType::eStorageBuffer, frames * 10},
                            vk::DescriptorPoolSize{vk::DescriptorType::eCombinedImageSampler, frames * 6}};
     return descriptor::DescriptorPool{device, frames * 2, sizes};
 }
@@ -217,6 +236,7 @@ StaticMeshPass::StaticMeshPass(const core::Device& device, const memory::Allocat
         frame.joints->write(std::as_bytes(std::span{&identity, 1}));
         device.setName(*frame.joints->getBuffer(), "Joint matrices");
         writeBuffer(frame, kJointsBinding, *frame.joints);
+        reservePictures(index, 1);
         uploadLights(index, noLights, false);
     }
 }
@@ -324,20 +344,44 @@ void StaticMeshPass::recordShadows(const vk::raii::CommandBuffer& commandBuffer,
     commandBuffer.setScissor(0, scissor);
     // A constant bias of a few depth steps and one along the slope, both scaled by the light's.
     commandBuffer.setDepthBias(1.25F * tile.bias.z, 0.0F, 1.75F * tile.bias.z);
+    _instances.clear();
+    batchCasters(frame.keys, frame.order, contract::renderer::Frustum3D{tile.viewProjection}, _instances, _batches);
+    recordBatches(commandBuffer, frameIndex, *frame.shadowSet, textures,
+                  [this](const Draw& draw) { return shadowPipelineOf(draw, draw.mesh->parts.at(draw.part)); });
+}
+
+const pipeline::GraphicsPipeline& StaticMeshPass::pipelineOf(const Draw& draw, bool lit) {
+    if (draw.material.pipeline != nullptr) {
+        return *draw.material.pipeline;
+    }
+    const contract::renderer::StaticMeshPart& part = draw.mesh->parts.at(draw.part);
+    return builtInPipeline(lit, part.doubleSided, part.alphaMode == contract::renderer::AlphaMode::kBlend);
+}
+
+StaticMeshPass::Drawn StaticMeshPass::recordBatches(
+    const vk::raii::CommandBuffer& commandBuffer, std::size_t frameIndex, vk::DescriptorSet set,
+    const PartTextureSource& textures,
+    const std::function<const pipeline::GraphicsPipeline*(const Draw&)>& findPipeline) {
+    Frame& frame = _frames.at(frameIndex);
+    Drawn drawn;
+    const std::span<const std::byte> bytes = std::as_bytes(std::span{_instances});
+    const std::size_t offset = frame.instanceCount * sizeof(std::uint32_t);
+    if (_batches.empty() || !frame.instances || offset + bytes.size() > frame.instances->getSize()) {
+        return drawn;
+    }
+    frame.instances->write(bytes, offset);
+    const auto firstInstance = static_cast<std::uint32_t>(frame.instanceCount);
+    frame.instanceCount += _instances.size();
+    // Every mesh pipeline shares the static mesh layout: the draws' set stays bound across them.
     const vk::PipelineLayout layout = *_layout->getLayout();
-    commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, layout, kMeshDrawSet, *frame.shadowSet, {});
+    commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, layout, kMeshDrawSet, set, {});
     const vk::ShaderStageFlags stages = vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment;
     const pipeline::GraphicsPipeline* boundPipeline = nullptr;
     const GpuStaticMesh* boundMesh = nullptr;
-    const std::optional<contract::renderer::Frustum3D> covered{std::in_place, tile.viewProjection};
-    for (std::uint32_t index = 0; index < frame.draws.size(); ++index) {
-        const Draw& draw = frame.draws.at(index);
-        if (!draw.castShadows || draw.mesh == nullptr || draw.part >= draw.mesh->parts.size() ||
-            !isSeen(draw.box, covered)) {
-            continue;
-        }
-        const contract::renderer::StaticMeshPart& part = draw.mesh->parts.at(draw.part);
-        const pipeline::GraphicsPipeline* used = shadowPipelineOf(draw, part);
+    for (const MeshBatch& batch : _batches) {
+        // The draws of a call bind the same: any of them tells what.
+        const Draw& draw = frame.draws.at(_instances.at(batch.first));
+        const pipeline::GraphicsPipeline* used = findPipeline(draw);
         if (used == nullptr) {
             continue;
         }
@@ -353,11 +397,16 @@ void StaticMeshPass::recordShadows(const vk::raii::CommandBuffer& commandBuffer,
             bindMesh(commandBuffer, *draw.mesh);
             boundMesh = draw.mesh;
         }
+        const contract::renderer::StaticMeshPart& part = draw.mesh->parts.at(draw.part);
         commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, layout, kTextureSet,
                                          partTexturesOf(draw, frameIndex, textures), {});
-        commandBuffer.pushConstants<StaticMeshConstants>(layout, stages, 0, StaticMeshConstants::of(part, index));
-        commandBuffer.drawIndexed(part.indexCount, 1, part.indexOffset, 0, 0);
+        commandBuffer.pushConstants<StaticMeshConstants>(layout, stages, 0, StaticMeshConstants::of(part));
+        commandBuffer.drawIndexed(part.indexCount, batch.count, part.indexOffset, 0, firstInstance + batch.first);
+        drawn.parts += batch.count;
+        drawn.triangles += static_cast<std::uint64_t>(batch.count) * (part.indexCount / 3);
+        ++drawn.calls;
     }
+    return drawn;
 }
 
 void StaticMeshPass::ensureDefaults(std::uint32_t vertices) {
@@ -488,34 +537,30 @@ GpuStaticMesh StaticMeshPass::upload(const memory::Allocator& allocator,
 
 void StaticMeshPass::upload(std::size_t frameIndex, std::span<const Draw> draws, std::span<const glm::mat4> joints) {
     Frame& frame = _frames.at(frameIndex);
-    frame.draws.assign(draws.begin(), draws.end());
-    if (draws.empty()) {
+    frame.instanceCount = 0;
+    frame.draws.clear();
+    std::ranges::copy_if(draws, std::back_inserter(frame.draws),
+                         [](const Draw& draw) { return draw.mesh != nullptr && draw.part < draw.mesh->parts.size(); });
+    if (frame.draws.empty()) {
         return;
     }
     uploadJoints(frame, joints);
     _staging.clear();
     frame.keys.clear();
-    for (const Draw& draw : draws) {
-        const contract::renderer::StaticMeshBounds bounds =
-            draw.mesh != nullptr ? draw.mesh->bounds : contract::renderer::StaticMeshBounds{};
+    for (const Draw& draw : frame.draws) {
+        const contract::renderer::StaticMeshBounds bounds = draw.mesh->bounds;
         StaticMeshDrawData data =
             makeStaticMeshDrawData(draw.world, draw.color, bounds, draw.instanceValues, draw.receiveShadows);
-        data.skin = skinRangeOf(draw.mesh != nullptr && draw.mesh->joints.has_value(), draw.firstJoint, draw.jointCount,
-                                joints.size());
+        data.skin = skinRangeOf(draw.mesh->joints.has_value(), draw.firstJoint, draw.jointCount, joints.size());
         _staging.push_back(data);
         const glm::vec3 center = glm::vec3{draw.world * glm::vec4{(bounds.min + bounds.max) * 0.5F, 1.0F}};
-        const bool blendedPart = draw.mesh != nullptr && draw.part < draw.mesh->parts.size() &&
-                                 draw.mesh->parts.at(draw.part).alphaMode == contract::renderer::AlphaMode::kBlend;
-        frame.keys.push_back(MeshDrawKey{.box = draw.box,
-                                         .center = center,
-                                         .transparent = draw.material.pipeline != nullptr
-                                                            ? contract::renderer::isTransparent(draw.material.state)
-                                                            : blendedPart});
+        frame.keys.push_back(makeKey(draw, center));
     }
+    orderMeshDraws(frame.keys, frame.order);
     const std::span<const std::byte> bytes = std::as_bytes(std::span{_staging});
     if (!frame.buffer || frame.buffer->getSize() < bytes.size()) {
         std::size_t capacity = kInitialDraws;
-        while (capacity < draws.size()) {
+        while (capacity < frame.draws.size()) {
             capacity *= 2;
         }
         // The frame's fence was waited for: neither its old buffer nor its set is in use any more.
@@ -526,6 +571,19 @@ void StaticMeshPass::upload(std::size_t frameIndex, std::span<const Draw> draws,
         writeBuffer(frame, kMeshDrawBinding, *frame.buffer);
     }
     frame.buffer->write(bytes);
+}
+
+void StaticMeshPass::reservePictures(std::size_t frameIndex, std::size_t pictures) {
+    Frame& frame = _frames.at(frameIndex);
+    const std::size_t wanted = frame.draws.size() * pictures * sizeof(std::uint32_t);
+    if (frame.instances && frame.instances->getSize() >= wanted) {
+        return;
+    }
+    // The frame's fence was waited for: neither its old buffer nor its set is in use any more.
+    frame.instances.emplace(*_allocator, std::bit_ceil(std::max(wanted, kInitialDraws * sizeof(std::uint32_t))),
+                            vk::BufferUsageFlagBits::eStorageBuffer, memory::Allocator::MemoryAccess::kStaging);
+    _allocator->getDevice().setName(*frame.instances->getBuffer(), "Static mesh instances");
+    writeBuffer(frame, kInstancesBinding, *frame.instances);
 }
 
 void StaticMeshPass::uploadJoints(Frame& frame, std::span<const glm::mat4> joints) {
@@ -547,53 +605,19 @@ void StaticMeshPass::uploadJoints(Frame& frame, std::span<const glm::mat4> joint
     frame.joints->write(bytes);
 }
 
-std::uint32_t StaticMeshPass::record(const vk::raii::CommandBuffer& commandBuffer, std::size_t frameIndex,
-                                     const vk::Viewport& viewport, const vk::Rect2D& scissor,
-                                     const MeshViewpoint& viewpoint, const PartTextureSource& textures) {
+StaticMeshPass::Drawn StaticMeshPass::record(const vk::raii::CommandBuffer& commandBuffer, std::size_t frameIndex,
+                                             const vk::Viewport& viewport, const vk::Rect2D& scissor,
+                                             const MeshViewpoint& viewpoint, const PartTextureSource& textures) {
     const Frame& frame = _frames.at(frameIndex);
     if (frame.draws.empty() || !frame.buffer) {
-        return 0;
+        return {};
     }
-    std::uint32_t drawn = 0;
-    orderMeshDraws(frame.keys, viewpoint, _order);
     commandBuffer.setViewport(0, viewport);
     commandBuffer.setScissor(0, scissor);
-    const vk::ShaderStageFlags stages = vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment;
-    // Every mesh pipeline shares the static mesh layout: the draws' set stays bound across them.
-    const vk::PipelineLayout layout = *_layout->getLayout();
-    commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, layout, kMeshDrawSet, *frame.set, {});
-    const pipeline::GraphicsPipeline* boundPipeline = nullptr;
-    const GpuStaticMesh* boundMesh = nullptr;
-    for (const std::uint32_t index : _order) {
-        const Draw& draw = frame.draws.at(index);
-        if (draw.mesh == nullptr || draw.part >= draw.mesh->parts.size()) {
-            continue;
-        }
-        const contract::renderer::StaticMeshPart& part = draw.mesh->parts.at(draw.part);
-        const pipeline::GraphicsPipeline& used =
-            draw.material.pipeline != nullptr
-                ? *draw.material.pipeline
-                : builtInPipeline(frame.lit, part.doubleSided, part.alphaMode == contract::renderer::AlphaMode::kBlend);
-        if (&used != boundPipeline) {
-            used.bind(commandBuffer);
-            boundPipeline = &used;
-        }
-        if (draw.material.pipeline != nullptr) {
-            commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, layout, kMaterialSet, draw.material.set,
-                                             {});
-        }
-        if (draw.mesh != boundMesh) {
-            // The parts of one mesh follow each other: their buffers are bound once.
-            bindMesh(commandBuffer, *draw.mesh);
-            boundMesh = draw.mesh;
-        }
-        commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, layout, kTextureSet,
-                                         partTexturesOf(draw, frameIndex, textures), {});
-        commandBuffer.pushConstants<StaticMeshConstants>(layout, stages, 0, StaticMeshConstants::of(part, index));
-        commandBuffer.drawIndexed(part.indexCount, 1, part.indexOffset, 0, 0);
-        ++drawn;
-    }
-    return drawn;
+    _instances.clear();
+    batchPicture(frame.keys, frame.order, viewpoint, _instances, _batches);
+    return recordBatches(commandBuffer, frameIndex, *frame.set, textures,
+                         [this, lit = frame.lit](const Draw& draw) { return &pipelineOf(draw, lit); });
 }
 
 }  // namespace aylo::render::vulkan::rendering
