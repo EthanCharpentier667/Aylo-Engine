@@ -88,6 +88,15 @@ TEST(SettingsLoader, StoresScalars) {
     EXPECT_DOUBLE_EQ(settings.getNumber("window.width", 0), 800);
 }
 
+TEST(SettingsLoader, AGameChoosesItsAntialiasing) {
+    // manual/pages/3d.md: "Smooth edges".
+    const auto settings = run(R"(
+        engine.settings.vulkan.msaa = 4
+    )");
+
+    EXPECT_DOUBLE_EQ(settings.section("vulkan").getNumber("msaa", 1), 4);
+}
+
 TEST(SettingsLoader, FlattensNestedTablesIntoDottedKeys) {
     const auto settings = run(R"(
         engine.settings.audio = { volume = { music = 0.5 } }

@@ -57,6 +57,18 @@ TEST(DynamicRendering, ResolveAveragesAndDiscardsTheMultisampledImage) {
     EXPECT_EQ(color.storeOp, vk::AttachmentStoreOp::eDontCare);
 }
 
+TEST(DynamicRendering, ADepthResolveKeepsOneSample) {
+    const vk::RenderingAttachmentInfo depth =
+        rendering::withDepthResolve(rendering::depthAttachment(vk::ImageView{}), vk::ImageView{});
+    EXPECT_EQ(depth.resolveMode, vk::ResolveModeFlagBits::eSampleZero);
+    EXPECT_EQ(depth.resolveImageLayout, vk::ImageLayout::eDepthAttachmentOptimal);
+    EXPECT_EQ(depth.loadOp, vk::AttachmentLoadOp::eClear);
+    EXPECT_EQ(depth.storeOp, vk::AttachmentStoreOp::eDontCare);
+    // The colour attachment output stage writes it, not the depth tests.
+    EXPECT_TRUE(rendering::kToResolvedDepth.dstStage & vk::PipelineStageFlagBits2::eColorAttachmentOutput);
+    EXPECT_TRUE(rendering::kDepthToShaderRead.srcStage & vk::PipelineStageFlagBits2::eColorAttachmentOutput);
+}
+
 TEST(DynamicRendering, RenderingInfoCoversTheWholeExtent) {
     const std::array colors{rendering::colorAttachment(vk::ImageView{}, vk::ClearColorValue{})};
     const vk::RenderingAttachmentInfo depth = rendering::depthAttachment(vk::ImageView{});
