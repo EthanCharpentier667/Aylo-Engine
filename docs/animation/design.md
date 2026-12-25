@@ -211,7 +211,9 @@ workflow, a character in one FBX and each animation in another (`Pose.AClipOfAno
     the id a script's string becomes);
   - `time`, `speed`, `loop`, `playing`, of the base layer;
   - `timeScale`, which multiplies the time of everything (see [Speeds](#speeds-317));
-  - the crossfade: `fromAnimations`, `fromClip`, `fromTime`, `fade`, `fadeDuration`.
+  - the crossfade: `fromAnimations`, `fromClip`, `fromTime`, `fromSpeed`, `fromLoop`, `fade`, `fadeDuration`. The clip
+    faded out keeps the speed and loop it had: `speed` and `loop` are already the entered clip's. Whatever starts a
+    crossfade (`enterState()`, `play` and `crossfade`, `followSync()`) copies them before it changes those.
 
   Each process advances it, so the server and the clients compute the same pose from the same values. A game adds it
   on each side, or in a capsule; the server's choices reach the clients through `aylo.AnimatorSync` (ANIM-10).
