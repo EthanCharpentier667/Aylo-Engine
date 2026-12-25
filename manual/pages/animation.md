@@ -490,7 +490,8 @@ The entity needs an `aylo.Collider3D` and a kinematic `aylo.RigidBody`. `aylo.Ro
 frame: read it once a frame, in `Update`, not in `FixedUpdate`, which may run twice in a frame or not at all.
 
 Only a state of the base layer moves the entity. In a crossfade, the motion is the one of the state being entered;
-while a script drives the animator with `play` or `crossfade`, there is none.
+while a script drives the animator with `play` or `crossfade`, there is none. Setting the animator's `time` yourself
+does not move the entity either: only the time that passes does.
 
 ### Back to the direct functions
 
