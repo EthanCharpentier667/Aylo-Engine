@@ -68,6 +68,9 @@ engine.ecs.system("game.HeroMoves", {
 
 Calling `play` or `crossfade` every frame is fine: a clip already playing goes on, without starting again.
 
+While it fades out, the clip you leave goes on as it was: at its own speed, and held on its last pose if it does not
+loop and is over. The `loop` and `speed` you pass are those of the new clip.
+
 ### Clips from other files
 
 A Mixamo character comes as one file for the character and one file per animation. Ask for each file, and name the
@@ -900,6 +903,7 @@ bones) fits in both.
 | `loop` | boolean | `true` | Whether the clip starts again at its end; `false` stops on its last key |
 | `playing` | boolean | `true` | `false`: the time of the base layer stands still; the layers above it go on |
 | `fromAnimations`, `fromClip`, `fromTime` | asset, asset, number | none | The clip being faded out, during a crossfade |
+| `fromSpeed`, `fromLoop` | number, boolean | `1`, `true` | The `speed` and `loop` that clip was playing with: it keeps them while it fades out, so a clip that is over stays on its last pose |
 | `fade`, `fadeDuration` | number | `0` | Seconds since the crossfade started, and how long it lasts; `0`: no crossfade |
 | `graph` | asset | none | An `.animgraph` file that picks the clip; none: your scripts do |
 | `state` | asset | none | The graph's current state, as `engine.assetId("walk")` |
