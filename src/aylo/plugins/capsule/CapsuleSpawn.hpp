@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <span>
 
 #include "aylo/ecs/command/Commands.hpp"
@@ -21,8 +22,8 @@ struct LoadedCapsule;
 
 /// @brief Records spawning a capsule: one entity per node of this side, each a copy of its values (the server-only or
 /// client-only ones left out on the other side), parented to its parent node's entity; a CapsuleInstance on the root.
-/// On the server (and standalone), a root with a replicated component also gets a SpawnedCapsule, so the clients spawn
-/// its client part (spawnClientPart()).
+/// On the server, the root and the nodes the clients need (detail::isSent()) also get a SpawnedCapsule, so the clients
+/// spawn their client part (spawnClientPart()); standalone, only the root does.
 /// @details The entities are reserved at once; their components are added when the commands are applied. A system
 /// spawns with its Commands and a read of the Capsules resource:
 /// @code
@@ -37,18 +38,22 @@ struct LoadedCapsule;
 AYLO_PLUGIN_CAPSULE_API ecs::Commands::EntityCommands spawnCapsule(ecs::Commands& commands, const Capsules& capsules,
                                                                    CapsuleId id);
 
-/// @brief Records spawning, into a root the server spawned and replicated to this client, the part of its capsule the
-/// server cannot send: the root's values of the components that are not replicated (its sprite, its sound), its
-/// `side=client` child nodes with their subtrees, its Name and its CapsuleInstance. The root's replicated components,
-/// and its `server` and `both` children, are the server's: they come through replication.
-/// @details The system `aylo.Capsule.SpawnReplicated` calls it for each root with a SpawnedCapsule and no
-/// CapsuleInstance.
-/// @throws exceptions::CapsuleException As spawnCapsule(); nothing is recorded then.
-AYLO_PLUGIN_CAPSULE_API void spawnClientPart(ecs::Commands& commands, const Capsules& capsules, ecs::Entity root,
-                                             CapsuleId id);
+/// @brief Records spawning, into the entity of a node the server spawned and replicated to this client, the part of the
+/// node the server cannot send: its values of the components that are not replicated (its transform, its sprite), its
+/// `side=client` children with their subtrees, its Name, and a CapsuleInstance on a capsule's root. Its replicated
+/// components, and its `server` and `both` children, are the server's: they come through replication, each child with a
+/// SpawnedCapsule of its own.
+/// @details The system `aylo.Capsule.SpawnReplicated` calls it for each entity that arrives with a SpawnedCapsule.
+/// @param entity The node's entity on this client.
+/// @param node The index of the node in the capsule; 0 for its root.
+/// @throws exceptions::CapsuleException As spawnCapsule(), or when the capsule has no such node; nothing is recorded
+/// then.
+AYLO_PLUGIN_CAPSULE_API void spawnClientPart(ecs::Commands& commands, const Capsules& capsules, ecs::Entity entity,
+                                             CapsuleId id, std::uint32_t node = 0);
 
 /// @brief Records switching to a capsule: despawns the root `loaded` names (the level being played, if any and alive),
-/// spawns the capsule (spawnCapsule()) and makes `loaded` name it. Entities outside the old capsule's tree stay.
+/// spawns the capsule (as spawnCapsule(), but every side loads its own copy: CapsuleInstance::shared) and makes
+/// `loaded` name it. Entities outside the old capsule's tree stay.
 /// @return The new root's commands.
 /// @throws exceptions::CapsuleException As spawnCapsule(); nothing is recorded and `loaded` is unchanged then.
 AYLO_PLUGIN_CAPSULE_API ecs::Commands::EntityCommands loadCapsule(ecs::Commands& commands, const Capsules& capsules,

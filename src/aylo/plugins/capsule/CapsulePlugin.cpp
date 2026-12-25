@@ -123,13 +123,15 @@ void reloadCapsules(
     }
 }
 
-/// @brief Update, on a client: spawns into each root the server spawned (a SpawnedCapsule, no CapsuleInstance yet) the
-/// part of its capsule the server cannot send. A capsule this client does not know is reported, once.
-void spawnReplicated(ecs::Commands& commands, ecs::Res<Capsules> capsules,
-                     ecs::Query<const SpawnedCapsule, ecs::Without<CapsuleInstance>> roots) {
-    for (auto [entity, spawned] : roots) {
+/// @brief Update, on a client: spawns into each entity that arrived with a SpawnedCapsule the part of its node the
+/// server cannot send. Standalone, a root has its CapsuleInstance already: it is complete. A capsule or a node this
+/// client does not know is reported, once.
+void spawnReplicated(
+    ecs::Commands& commands, ecs::Res<Capsules> capsules,
+    ecs::Query<const SpawnedCapsule, ecs::Added<SpawnedCapsule>, ecs::Without<CapsuleInstance>> nodes) {
+    for (auto [entity, spawned] : nodes) {
         try {
-            spawnClientPart(commands, *capsules, entity, spawned.capsule);
+            spawnClientPart(commands, *capsules, entity, spawned.capsule, spawned.node);
         } catch (const exceptions::CapsuleException& error) {  // bytes from the server: never more than a message
             std::cerr << std::format("[capsule] entity {} the server spawned has no client part: {}\n",
                                      entity.getIndex(), error.what());
