@@ -4,7 +4,8 @@ The Atelier is the engine's 3D demo, written only in Luau, in `examples/games/at
 its stand in a painter's studio. It wakes up, falls off, gets up, looks at its hands and takes its two brushes; then you
 walk it around the room and paint. This page follows one character through the [animation](animation.md) features: a
 state machine, layers, markers, root motion, a ragdoll, bones, inverse kinematics, and a strike that acts only during
-its window, all over the network.
+its window, all over the network. The studio around it is a [scene](capsules.md) you open and change in the
+[editor](editor.md).
 
 ![The mannequin on its stand, in the studio](images/atelier.webp)
 
@@ -15,6 +16,7 @@ The engine zip has the game too, in `templates/atelier/`. From the engine's repo
 ```sh
 ./aylo-runtime --server examples/games/atelier/game
 ./aylo-runtime examples/games/atelier/game      # one per player
+./aylo-editor examples/games/atelier/game       # the scene in the editor: press Play
 ```
 
 | Input | Does |
@@ -33,23 +35,29 @@ game/
   project.luau            settings
   scripts/
     shared/               required by both sides
-      main.luau           the replicated components, the aim packet, the input actions
+      main.luau           loads the scene; the replicated components, the aim packet, the input actions
       rules.luau          the constants: sizes, speeds, and the moments of the clips
-      mannequin.luau      the model, its clips, its graph, and the animator both sides give it
       surfaces.luau       what can be painted, as planes, and how far an arm reaches
-      turn.luau           rotations of a brush
+      turn.luau, curve.luau                    rotations of a brush, values along a smooth curve
+    behaviours/           what a node of the scene does by itself
+      easel.luau          tells where the canvas is, wherever the scene puts the easel
+      stand.luau          tips over as the first mannequin comes off it
+      studio_camera.luau  the shots of the cutscene, then the view behind your mannequin
     server/
       main.luau           players, cutscene, fall, walk, brushes, animation
       paint.luau          the strokes
     client/
       main.luau           requires the files below
       look.luau           the screen effects that make the picture look painted
-      room, props, plants, outside, lights     the studio
-      painter.luau        the mannequins and their brushes
+      painters.luau       the mannequins, where the server says
+      brushes.luau        their brushes: on the floor, in the hands, on the back
       arm.luau, feet.luau the inverse kinematics of the arm that paints and of the feet
       strokes.luau, splats.luau                the paint
-      camera.luau, aim.luau, dust.luau         the view, the cursor, the dust
+      aim.luau, dust.luau the cursor, the dust
   assets/                 models, materials, shaders, textures
+    scenes/studio.scene                        the studio: the room, what lies in it, the lights, the camera
+    actors/mannequin.actor                     a player's mannequin
+    props/                                     what the scene places: the easel, the stand, a paint pot, the plants
     models/mannequin.animgraph                 the state machine, the ragdoll, the markers
 ```
 
@@ -59,23 +67,102 @@ them to play or to change the scripts.
 ## The plugins
 
 ```luau
-engine.settings.plugins = { "aylo.Input", "aylo.graphics", "aylo.Shader", "aylo.Mesh", "aylo.Animation", "aylo.Physics", "aylo.Ragdoll" }
+engine.settings.plugins = { "aylo.Input", "aylo.graphics", "aylo.Shader", "aylo.Mesh", "aylo.Animation", "aylo.Physics", "aylo.Ragdoll", "aylo.Capsule" }
 engine.settings.physics.gravity3D = { 0, -32, 0 }
 ```
 
 Both sides list them: the server plays the animations too, without drawing. The client adds `aylo.Ui`, to know where the
 cursor is. Gravity is more than three times the Earth's: only the mannequin falls, and a small wooden figure should drop hard.
 
-## One animator on each side
+## The studio is a scene
 
-`shared/mannequin.luau` loads the clips and the graph, and gives the same animator to both sides:
+Open the game in the editor: `studio.scene` is there, with its nodes in the Hierarchy. Move a pot, change the colour of a
+light, drag a `props/plant_big.capsule` from the Assets, save, and the game has it. No script builds the room.
+
+`shared/main.luau` loads the scene when the game starts, on both sides:
 
 ```luau
-mannequin.body = engine.assets.mesh("models/mannequin_rigged.glb")
-mannequin.clips = engine.assets.animations("models/mannequin_rigged.glb")
-mannequin.graph = engine.assets.animgraph("models/mannequin.animgraph")
+engine.ecs.system("atelier.LoadScene", {
+	phase = "Startup",
+	side = "both",
+	run = function(ctx)
+		engine.capsule.load(ctx, "scenes/studio.scene")
+	end,
+})
+```
 
-return { skeleton = mannequin.clips, graph = mannequin.graph, applyRootMotion = false, exposedBones = exposed }
+`engine.settings.editor.scene` in `project.luau` names the same file, so the editor opens it.
+
+**Each node says its side.** What is only drawn (`Room`, `Paint`, `Plants`, `Lights`, `Camera`) is `side=client`. The
+boxes under `Collision`, which the ragdoll falls on, are the server's. `Stand` and `Easel` are `both`: each side has its
+copy.
+
+**One prop, several times.** The three pots are instances of `props/paint_pot.capsule`. Each writes only what differs: its
+place, and for two of them, the materials of its colour.
+
+```text
+[node path="Paint/OchrePot" instance="props/paint_pot.capsule" side=client]
+aylo.Transform3D = { position = (-1.1, 0, -1.15), rotation = (0, -0.573576, 0, 0.819152) }
+aylo.MeshRenderer = { materials = ["materials/tin.material", "materials/label_ochre.material", "materials/pot_paint_ochre.material", "materials/tin.material"] }
+```
+
+**A [Behaviour](behaviours.md) links a node to the scripts.** The brushes can paint the canvas, so the rules must know
+where it is. The easel carries `atelier.Easel`, whose `onStart` says it. Move the easel in the editor, and the canvas you
+paint moves with it:
+
+```luau
+local Easel = engine.behaviour("atelier.Easel", { fields = {}, side = "both" })
+
+function Easel:onStart()
+	local transform = self:getComponent("aylo.Transform3D")
+	surfaces.placeEasel(transform.position, transform.rotation)
+end
+```
+
+Two more nodes move by themselves, on the clients only: `Stand` carries `atelier.Stand`, and `Camera` carries
+`atelier.StudioCamera`. The fields of a Behaviour are in the Inspector, so you can set how the camera follows without
+opening a script:
+
+```luau
+local StudioCamera = engine.behaviour("atelier.StudioCamera", {
+	fields = {
+		offset = "vec3", -- where it follows from: metres from the mannequin's feet, in the room's axes
+		lookHeight = "f32", -- what it looks at: metres over the mannequin's feet
+		smoothing = "f32", -- how fast it follows: higher is tighter
+	},
+	defaults = { offset = { x = 0, y = 1.9, z = 3 }, lookHeight = 1, smoothing = 4 },
+	side = "client",
+	after = { "atelier.WatchPainters" },
+})
+```
+
+## The mannequin is an actor
+
+`actors/mannequin.actor` holds all that a mannequin is: its model, its animator, its ragdoll and its game data. The
+server spawns one for each player:
+
+```luau
+local painter = engine.capsule.spawn(ctx, "actors/mannequin.actor", {
+	["atelier.Painter"] = { position = rules.tbl(position), tip = rules.tbl(position), phase = rules.onStand },
+	["aylo.Transform3D"] = { position = position },
+})
+ctx.commands:add(painter, "net.Owner", { client = client })
+ctx.commands:add(painter, "net.PlayerInput", {})
+```
+
+It reaches the clients [with its look](capsules.md#actors-the-server-spawns): no client script adds the model. Its two
+brushes are nodes of the actor, `BlueBrush` and `RedBrush`. They are `side=client`, so each client spawns its own, and the
+server knows nothing of them.
+
+The server keeps the list of the connected players, and gives a mannequin to each one that has none. It does not spawn it
+when `net.ClientConnected` arrives: in the editor, you are connected while you edit the scene, before Play.
+
+## One animator on each side
+
+The actor gives the same animator to both sides:
+
+```text
+aylo.Animator = { skeleton = "models/mannequin_rigged.glb", graph = "models/mannequin.animgraph", applyRootMotion = false, exposedBones = ["Torso", "Hand.L", "Hand.R", "Foot.L", "Foot.R", "Head"] }
 ```
 
 The server sets the parameters of the graph. The clients' animators follow it by themselves: no script sends an
@@ -135,11 +222,11 @@ end
 ragdoll.active = falls
 ```
 
-A ragdoll needs something to land on: `atelier.SpawnRoomBodies` spawns the floor and the walls as
-[`aylo.Collider3D`](physics.md#3d-bodies) boxes, on the server.
+A ragdoll needs something to land on: the floor and the walls are [`aylo.Collider3D`](physics.md#3d-bodies) boxes, the
+nodes under `Collision` in the scene, on the server.
 
-**The camera is a client's business.** `client/camera.luau` reads the phase and its time, and glides along a list of
-shots.
+**The camera is a client's business.** `behaviours/studio_camera.luau` reads the phase and its time, and glides along a
+list of shots.
 
 ## Painting: a strike and its window
 
@@ -190,7 +277,7 @@ engine.ecs.component("atelier.Stroke", {
 
 ## Brushes in the hands
 
-The client exposes the bones it needs (`"Torso"`, `"Hand.L"`, `"Hand.R"`, the feet and the head).
+The actor exposes the bones the scripts need (`"Torso"`, `"Hand.L"`, `"Hand.R"`, the feet and the head).
 
 - **The arm** (`arm.luau`). While the server says the bristles are near a surface, an
   [`aylo.TwoBoneIK`](animation.md#feet-on-the-ground-eyes-on-a-target-ik-and-look-at) brings the hand where it holds the
@@ -198,8 +285,9 @@ The client exposes the bones it needs (`"Torso"`, `"Hand.L"`, `"Hand.R"`, the fe
   smoothly, so the arm leaves its clip and comes back to it without a jump.
 - **The feet** (`feet.luau`). The clip `Walk` has the markers `plantLeft` and `liftLeft`, and the same for the right.
   Between the two, an `aylo.TwoBoneIK` holds the foot where it landed: it does not slide.
-- **The brushes** (`painter.luau`) are not children of the hands: one goes from the floor to a hand to the back, and
-  points where the paint is. `atelier.HoldBrushes` places them each frame, once the bones have moved:
+- **The brushes** (`brushes.luau`) are children of the mannequin, not of its hands: one goes from the floor to a hand to
+  the back, and points where the paint is. `atelier.HoldBrushes` places them each frame, once the bones have moved. It is
+  a system and not a Behaviour, because a Behaviour has no hook in `PostUpdate`:
 
     ```luau
     phase = "PostUpdate",
