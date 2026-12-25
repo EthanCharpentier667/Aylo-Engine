@@ -42,7 +42,15 @@ inline constexpr float kLevelHysteresis = 1.1F;
 
 /// @brief The level each model was drawn at in the last frame, for chooseLevel(), as a resource only the MeshPlugin
 /// uses; one that is not listed was drawn at 0.
+/// @details Its moves are declared noexcept: MSVC's std::unordered_map may throw when moved, and a resource must not.
 struct DrawnLevels {
+    DrawnLevels() = default;
+    ~DrawnLevels() = default;
+    DrawnLevels(const DrawnLevels& other) = delete;
+    DrawnLevels& operator=(const DrawnLevels& other) = delete;
+    DrawnLevels(DrawnLevels&& other) noexcept = default;
+    DrawnLevels& operator=(DrawnLevels&& other) noexcept = default;
+
     std::unordered_map<ecs::Entity, std::size_t> levels;  ///< By entity.
 };
 
