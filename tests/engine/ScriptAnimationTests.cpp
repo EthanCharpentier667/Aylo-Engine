@@ -140,6 +140,8 @@ TEST(ScriptAnimation, AScriptPlaysCrossfadesAndStopsAnAnimator) {
                         local clip = engine.animation.clips(ctx, bend)[1]
                         engine.animation.crossfade(animator, clip, 0.25, { animations = bend, loop = false })
                         probe.fadesFromBend = animator.fromClip == engine.assetId("Bend") and animator.animations == bend
+                        -- The clip faded out keeps the speed and the loop it had, whatever the options say.
+                        probe.keepsBend = animator.fromSpeed == 0.5 and animator.fromLoop == true
                         probe.fades = animator.fadeDuration == 0.25 and animator.time == 0 and animator.loop == false
                     elseif probe.frame == 3 then
                         engine.animation.stop(animator)
@@ -160,6 +162,7 @@ TEST(ScriptAnimation, AScriptPlaysCrossfadesAndStopsAnAnimator) {
         assert(probe.playsBend, "plays Bend")
         assert(probe.noFade, "no fade")
         assert(probe.fadesFromBend, "fades from Bend")
+        assert(probe.keepsBend, "keeps Bend's speed and loop")
         assert(probe.fades, "fades")
         assert(probe.stopped and probe.resumed, "stop and resume")
     )"),

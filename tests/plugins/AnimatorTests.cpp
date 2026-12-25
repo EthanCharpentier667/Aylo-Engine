@@ -211,10 +211,12 @@ TEST(Animator, ACrossfadeBlendsFromTheClipItPlayedThenForgetsIt) {
     Files files;
     const float duration = files.assets.read(files.glb)->animations->clips.at(0).duration;
     // From the end of Bend (folded) to no clip (at rest), over one second.
-    Animator animator{
-        .skeleton = files.glb, .loop = false, .fromClip = clipId("Bend"), .fromTime = duration, .fadeDuration = 1.0F};
+    Animator animator{.skeleton = files.glb,
+                      .fromClip = clipId("Bend"),
+                      .fromTime = duration,
+                      .fromLoop = false,  // over: it stays folded, though what is entered loops
+                      .fadeDuration = 1.0F};
     AnimatorPose pose;
-    animator.speed = 0.0F;  // the clip faded out stays folded
 
     animate(animator, pose, files.assets, 0.5F);
     EXPECT_FLOAT_EQ(animator.fade, 0.5F);
@@ -228,6 +230,41 @@ TEST(Animator, ACrossfadeBlendsFromTheClipItPlayedThenForgetsIt) {
     EXPECT_FLOAT_EQ(animator.fadeDuration, 0.0F);
     EXPECT_EQ(animator.fromClip, AssetId{});
     expectRest(pose.joints);
+}
+
+TEST(Animator, TheClipFadedOutKeepsItsOwnSpeed) {
+    Files files;
+    for (const float entered : {0.0F, 1.0F, 3.0F}) {
+        Animator animator{.skeleton = files.glb,
+                          .speed = entered,
+                          .fromClip = clipId("Bend"),
+                          .fromSpeed = 0.5F,
+                          .fadeDuration = 1.0F};
+        AnimatorPose pose;
+        animate(animator, pose, files.assets, 0.2F);
+        EXPECT_FLOAT_EQ(animator.fromTime, 0.1F) << "entered at speed " << entered;
+    }
+}
+
+TEST(Animator, AClipThatIsOverFadesFromItsLastPoseIntoALoopingState) {
+    Files files;
+    const float duration = files.assets.read(files.glb)->animations->clips.at(0).duration;
+    const auto graph = aylo::plugins::animation::readAnimGraph(R"([state name="attack" clip="Bend" speed=2 loop=false]
+[state name="idle" clip="Bend" speed=0]
+[transition from="attack" to="idle" exit=1 fade=1]
+)",
+                                                               "fade.animgraph");
+    Animator animator{.skeleton = files.glb};
+    AnimatorPose pose;
+    animate(animator, pose, files.assets, duration, &graph);  // to its end, folded
+    ASSERT_FALSE(animator.playing);
+
+    animate(animator, pose, files.assets, 0.001F, &graph);
+    ASSERT_EQ(animator.state, AssetId::fromPath("idle"));
+    ASSERT_GT(animator.fadeDuration, 0.0F);
+    const glm::vec4 top{0.0F, 2.0F, 0.0F, 1.0F};
+    const glm::mat4 folded = files.expected(files.glb, files.glb, 0, duration).back();
+    EXPECT_LT(glm::distance(pose.joints.back() * top, folded * top), 0.02F) << "still folded as the fade starts";
 }
 
 TEST(Animator, PlaysAClipOfAnotherFileOfTheSameRig) {
