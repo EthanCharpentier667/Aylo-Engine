@@ -14,8 +14,12 @@
 #include <glm/ext/vector_float3.hpp>
 #include <glm/geometric.hpp>
 #include <iterator>
+#include <optional>
 #include <span>
 #include <vector>
+
+#include "aylo/contract/renderer/drawing/StaticMesh.hpp"
+#include "aylo/contract/renderer/view/Frustum3D.hpp"
 
 namespace aylo::render::vulkan::rendering {
 
@@ -29,24 +33,26 @@ float farness(const glm::vec3& center, const MeshViewpoint& viewpoint) noexcept 
 
 }  // namespace
 
+bool isSeen(const std::optional<contract::renderer::StaticMeshBounds>& box,
+            const std::optional<contract::renderer::Frustum3D>& frustum) noexcept {
+    return !box || !frustum || frustum->sees(*box);
+}
+
 void orderMeshDraws(std::span<const MeshDrawKey> draws, const MeshViewpoint& viewpoint,
                     std::vector<std::uint32_t>& order) {
     order.clear();
-    std::uint32_t index = 0;
-    for (const MeshDrawKey& draw : draws) {
-        if (!draw.transparent) {
-            order.push_back(index);
+    const auto add = [&draws, &viewpoint, &order](bool transparent) {
+        std::uint32_t index = 0;
+        for (const MeshDrawKey& draw : draws) {
+            if (draw.transparent == transparent && isSeen(draw.box, viewpoint.frustum)) {
+                order.push_back(index);
+            }
+            ++index;
         }
-        ++index;
-    }
+    };
+    add(false);
     const auto firstBlended = static_cast<std::ptrdiff_t>(order.size());
-    index = 0;
-    for (const MeshDrawKey& draw : draws) {
-        if (draw.transparent) {
-            order.push_back(index);
-        }
-        ++index;
-    }
+    add(true);
     std::ranges::stable_sort(
         std::next(order.begin(), firstBlended), order.end(), std::ranges::greater{},
         [&draws, &viewpoint](std::uint32_t draw) { return farness(draws.subspan(draw, 1).front().center, viewpoint); });
