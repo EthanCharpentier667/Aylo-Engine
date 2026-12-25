@@ -212,7 +212,7 @@ ctx.commands:spawn({
 |---|---|
 | `aylo.Collider3D` | A 3D shape, its material and its collision categories (fields below) |
 | `aylo.RigidBody` | The same as in 2D; `fixedRotation` keeps a 3D body from turning around any axis |
-| `aylo.Velocity3D` | `linear` (vec3, metres per second) and `angular` (vec3, radians per second around each world axis) |
+| `aylo.Velocity3D` | `linear` (vec3, metres per second) and `angular` (vec3, radians per second around each world axis). Add it, even empty, to read a body's speed: the physics write it only where it is |
 | `aylo.Joint3D` | What links the body to another one, see [Joints](#joints) |
 | `aylo.Transform3D` | The pose; write it to move a body |
 
@@ -435,7 +435,8 @@ ctx.commands:spawn({
 | `position` | where it ends: write it to its `Transform3D` |
 | `grounded` | whether it stands on walkable ground (within twice the `skin` below it) |
 | `groundNormal` | that ground's normal, pointing up out of it; `(0, 0, 0)` when not grounded |
-| `ground` | the entity it stands on (a moving platform you can follow); null when not grounded |
+| `ground` | the entity it stands on; null when not grounded |
+| `groundBody` | the entity of that ground's [body](#a-body-made-of-several-shapes), a moving platform you can follow; null when not grounded |
 
 The call fails with `aylo.physics.moveAndSlide3D: entity <n> has no Collider3D` for an entity without one, and when
 `skin` or `stepHeight` is negative or `maxSlope` is not from `0` to below `90`. Like everything physics does, it gives

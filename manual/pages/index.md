@@ -70,7 +70,8 @@ clients draw it and send their inputs. The same scripts load on both sides, and 
 2. [Running a game](getting-started.md): the command line, the entries of your scripts, stopping a game and running a
    test.
 3. [The AYLO Duel walkthrough](duel-walkthrough.md) reads a complete two-player game, file by file, and
-   [the Atelier walkthrough](atelier-walkthrough.md) an animated 3D character.
+   [the Atelier walkthrough](atelier-walkthrough.md) an animated 3D character. [The Workshop
+   walkthrough](workshop-walkthrough.md) is a room full of 3D physics, made to copy from.
 4. The reference pages, grouped in the menu, answer "what can I write here": the basics (components, systems,
    behaviours), scenes and the editor, graphics, gameplay and multiplayer, data and web.
 5. [Shipping your game](shipping.md) explains how to download the engine and what to hand to your players.
