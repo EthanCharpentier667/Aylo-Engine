@@ -92,8 +92,8 @@ by its origin.
 ## Export your game
 
 **File**, **Export...** opens the Export panel. Choose the output folder (by default `exports/`, next to your game's
-folder), a name (by default your game folder's), and whether the game goes in one pack (`game.pak`, on by default), then
-click **Export**. The panel then says where the export went, its size, each library it kept and why, and the warnings,
+folder), a name (by default your game folder's), whether the game goes in one pack (`game.pak`, on by default), and
+whether it is [single-player](shipping.md#a-single-player-game) (off by default), then click **Export**. The panel then says where the export went, its size, each library it kept and why, and the warnings,
 or why it stopped: the messages are those of [Shipping your game](shipping.md#when-the-export-stops). The editor waits
 while it exports, a second or two for a small game. Save your scene first: the export takes the files as they are on
 disk.
