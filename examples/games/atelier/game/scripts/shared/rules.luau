@@ -44,7 +44,7 @@ rules.awaken = {
 		{ 146 * f, 0.01 },
 	},
 	-- As the clip was made for it (STAND_TILT3 of the Blender script): faster and faster over, held on the floor,
-	-- faster and faster back, a slam and two small rocks. Drawn on a smooth curve (client/painter.luau).
+	-- faster and faster back, a slam and two small rocks. Drawn on a smooth curve (behaviours/stand.luau).
 	tilt = {
 		{ 0, 0 }, { 80 * f, 0 }, { 84 * f, 2 }, { 89 * f, -2 }, { 94 * f, 3 }, { 99 * f, -3 }, { 104 * f, 3 },
 		{ 109 * f, -4 }, { 113 * f, -1 }, { 117 * f, 3 }, { 121 * f, 11 }, { 125 * f, 23 }, { 128 * f, 35 },

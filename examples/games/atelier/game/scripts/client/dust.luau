@@ -232,7 +232,7 @@ engine.ecs.system("atelier.Float", {
 	side = "client",
 	query = {},
 	components = { write = { "aylo.Transform3D", "aylo.MeshRenderer" } },
-	after = { "atelier.MoveCamera", "atelier.TipStand" },
+	after = { "atelier.StudioCamera", "atelier.Stand" },
 	run = function(ctx)
 		local dt = ctx.time.delta
 		local i = 1

@@ -2,7 +2,7 @@
 # their handles up over the shoulders, each on the side of its hand. To put one back, the hand goes up over its own
 # shoulder and slides it down behind; to take it, it reaches there and pulls it out, straight into the strike.
 
-# The brushes on the back, in the Torso bone's axes (X left, Y up, Z ahead): client/painter.luau, places.back.
+# The brushes on the back, in the Torso bone's axes (X left, Y up, Z ahead): client/brushes.luau, onBack.
 BACK_MIDDLE = V((0, -0.10, -0.19))
 BACK_LEAN = 20            # degrees from upright, the handle toward its hand's shoulder
 GRIP = 0.754              # from the brush's middle to where the fist holds its handle

@@ -5,6 +5,7 @@
 [node path="Camera" side=client]
 aylo.Transform3D = { position = (2.2, 1.9, 3.6), rotation = (-0.0845675, 0.269802, 0.0237944, 0.9589) }
 aylo.Camera3D = { fieldOfView = 52 }
+atelier.StudioCamera = {}
 
 [node path="Room" side=client]
 aylo.Transform3D = {}

@@ -22,9 +22,13 @@ function latest.of(entity, data)
 	return copy
 end
 
--- Forget a mannequin that is gone.
-function latest.forget(bits: number)
-	seen[bits] = nil
+-- Forget the mannequins that are gone: those whose bits are not in `alive`.
+function latest.keep(alive: { [number]: boolean })
+	for bits in seen do
+		if not alive[bits] then
+			seen[bits] = nil
+		end
+	end
 end
 
 return latest
