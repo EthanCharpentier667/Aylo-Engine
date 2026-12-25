@@ -95,7 +95,15 @@ class AYLO_HEADER_ONLY_API IRenderer {
     /// is destroyed. Games load textures through the TextureAssets resource, which also decodes image files.
     /// @{
 
-    /// @param pixels RGBA pixels, 8 bits per channel, row by row from the top: desc.size.x * desc.size.y * 4 bytes.
+    /// @return Whether createTexture() takes a texture of @p format and @p layout, its pixels holding @p encoding: what
+    /// this machine's GPU samples. Default: the flat, uncompressed ones, which every renderer takes.
+    [[nodiscard]] virtual bool supportsTexture(TextureFormat format, TextureLayout layout,
+                                               TextureEncoding /*encoding*/) const {
+        return format == TextureFormat::kRgba && layout == TextureLayout::kFlat;
+    }
+
+    /// @param desc Its format and layout must be of those supportsTexture() says.
+    /// @param pixels Every level, the largest first, each layer by layer: textureBytes(desc) bytes (TextureDesc).
     [[nodiscard]] virtual TextureId createTexture(const TextureDesc& desc, std::span<const std::byte> pixels) = 0;
 
     /// @brief Destroys a texture. Safe to call while the backend may still be drawing it.

@@ -55,6 +55,8 @@ PhysicalDevice::OptionalFeatures queryOptionalFeatures(const vk::raii::PhysicalD
         .samplerAnisotropy = core.samplerAnisotropy == VK_TRUE,
         .bufferDeviceAddress = vulkan12.bufferDeviceAddress == VK_TRUE,
         .descriptorIndexing = vulkan12.descriptorIndexing == VK_TRUE,
+        .textureCompressionBc = core.textureCompressionBC == VK_TRUE,
+        .textureCompressionAstc = core.textureCompressionASTC_LDR == VK_TRUE,
     };
 }
 
@@ -68,6 +70,7 @@ PhysicalDevice::Limits queryLimits(const vk::raii::PhysicalDevice& physicalDevic
         .framebufferDepthSampleCounts = limits.framebufferDepthSampleCounts,
         .timestampPeriod = limits.timestampPeriod,
         .maxImageDimension2D = limits.maxImageDimension2D,
+        .maxImageArrayLayers = limits.maxImageArrayLayers,
         .maxSamplerAnisotropy = limits.maxSamplerAnisotropy,
     };
 }

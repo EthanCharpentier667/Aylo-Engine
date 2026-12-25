@@ -107,7 +107,8 @@ enum class ShaderValueType : std::uint8_t {
 /// glyph, shape or particle draw so that one enemy can flash without its own material.
 inline constexpr std::size_t kShaderInstanceBytes = 64;
 
-/// @brief Textures a shader may read besides the drawing's own (`uniform sampler2D noise;`), given by its material.
+/// @brief Textures a shader may read besides the drawing's own (`uniform sampler2D noise;`, `sampler2DArray` or
+/// `samplerCube`), given by its material.
 inline constexpr std::size_t kShaderMaxTextures = 3;
 
 /// @brief The `instance uniform` values of one drawing, as the shader reads them: kShaderInstanceBytes bytes.
@@ -124,8 +125,9 @@ struct ShaderValue {
 
 /// @brief One extra texture a shader declares, found by reflection.
 struct ShaderTexture {
-    std::string name;       ///< As written in the shader.
-    std::uint32_t slot{0};  ///< Index in MaterialDesc::textures: 0 to kShaderMaxTextures - 1.
+    std::string name;                            ///< As written in the shader.
+    std::uint32_t slot{0};                       ///< Index in MaterialDesc::textures: 0 to kShaderMaxTextures - 1.
+    TextureLayout layout{TextureLayout::kFlat};  ///< Its sampler: which textures it reads.
 
     [[nodiscard]] bool operator==(const ShaderTexture& other) const = default;
 };
@@ -148,7 +150,7 @@ struct AYLO_CONTRACT_RENDERER_API CompiledShader {
     std::vector<std::byte> materialDefaults;  ///< The block filled with the declared defaults: materialSize bytes.
     std::vector<ShaderValue> instanceValues;  ///< `instance uniform` values, in a drawing's ShaderInstanceValues.
     ShaderInstanceValues instanceDefaults{};  ///< The declared defaults of the instance values.
-    std::vector<ShaderTexture> textures;      ///< `uniform sampler2D` textures, in slot order.
+    std::vector<ShaderTexture> textures;      ///< Its `uniform` samplers, in slot order.
     RenderState renderState;                  ///< How its kMesh variant is drawn (its pragmas); ignored by 2D targets.
     bool castsShadows{true};                  ///< kMesh: whether it casts shadows (`#pragma shadow off`: not).
     bool cutsOut{false};  ///< kMesh: whether it writes ALPHA_SCISSOR, so its shadow runs its fragment() too.

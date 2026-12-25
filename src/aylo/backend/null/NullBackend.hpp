@@ -65,6 +65,12 @@ class AYLO_BACKEND_NULL_API NullRenderer final : public contract::renderer::IRen
   public:
     void init(contract::platform::IPlatform& /*platform*/) override {}
     void resize(glm::uvec2 /*framebufferSize*/) override {}
+    /// @return True: nothing is drawn, so any texture will do.
+    [[nodiscard]] bool supportsTexture(contract::renderer::TextureFormat /*format*/,
+                                       contract::renderer::TextureLayout /*layout*/,
+                                       contract::renderer::TextureEncoding /*encoding*/) const override {
+        return true;
+    }
     [[nodiscard]] contract::renderer::TextureId createTexture(const contract::renderer::TextureDesc& desc,
                                                               std::span<const std::byte> pixels) override;
     void destroy(contract::renderer::TextureId /*texture*/) override {}

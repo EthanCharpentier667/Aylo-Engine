@@ -32,20 +32,25 @@ TextureTable::~TextureTable() {
 
 contract::renderer::TextureId TextureTable::create(const contract::renderer::TextureDesc& desc,
                                                    std::span<const std::byte> pixels) {
-    constexpr std::size_t kBytesPerPixel = 4;
-    const std::size_t expected = static_cast<std::size_t>(desc.size.x) * desc.size.y * kBytesPerPixel;
-    if (desc.size.x == 0 || desc.size.y == 0 || pixels.size() != expected) {
-        throw std::invalid_argument("createTexture: the pixels do not match the size (RGBA, 8 bits per channel)");
+    if (desc.format != contract::renderer::TextureFormat::kRgba ||
+        desc.layout != contract::renderer::TextureLayout::kFlat) {
+        throw std::invalid_argument("createTexture: only a flat, uncompressed texture (supportsTexture())");
     }
+    if (desc.size.x == 0 || desc.size.y == 0 || desc.levels == 0 ||
+        pixels.size() != contract::renderer::textureBytes(desc)) {
+        throw std::invalid_argument("createTexture: the pixels do not match the size (textureBytes())");
+    }
+    const bool hdr = desc.encoding == contract::renderer::TextureEncoding::kHdr;
     // raylib only reads the image: LoadTextureFromImage() copies it to the GPU.
     const ::Image image{.data = const_cast<std::byte*>(pixels.data()),  // NOLINT(cppcoreguidelines-pro-type-const-cast)
                         .width = static_cast<int>(desc.size.x),
                         .height = static_cast<int>(desc.size.y),
-                        .mipmaps = 1,
-                        .format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+                        .mipmaps = static_cast<int>(desc.levels),
+                        .format = hdr ? PIXELFORMAT_UNCOMPRESSED_R32G32B32A32 : PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
     const ::Texture2D texture = LoadTextureFromImage(image);
     const bool linear = desc.filter == contract::renderer::TextureFilter::kLinear;
-    SetTextureFilter(texture, linear ? TEXTURE_FILTER_BILINEAR : TEXTURE_FILTER_POINT);
+    const int smooth = desc.levels > 1 ? TEXTURE_FILTER_TRILINEAR : TEXTURE_FILTER_BILINEAR;
+    SetTextureFilter(texture, linear ? smooth : TEXTURE_FILTER_POINT);
     SetTextureWrap(texture, desc.repeat ? TEXTURE_WRAP_REPEAT : TEXTURE_WRAP_CLAMP);
 
     std::uint32_t index = 0;

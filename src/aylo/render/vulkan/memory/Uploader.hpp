@@ -60,9 +60,10 @@ class AYLO_RENDER_VULKAN_API Uploader {
     /// @throws vk::SystemError If the staging buffer or the command buffer cannot be created.
     void upload(std::span<const std::byte> data, Buffer& destination, vk::DeviceSize offset = 0);
 
-    /// @brief Copies @p texels into every texel of @p destination at the next flush(), which leaves it in
+    /// @brief Copies @p texels into every level and layer of @p destination at the next flush(), which leaves it in
     /// SHADER_READ_ONLY_OPTIMAL. Its previous contents are discarded.
-    /// @param texels Row by row from the top, tightly packed, in the image's format.
+    /// @param texels Level by level, the largest first, each layer by layer, row by row from the top, tightly packed,
+    /// in the image's format (whole blocks if it is compressed).
     /// @param destination Needs eTransferDst in its usage, and eSampled to be read by shaders afterwards.
     /// @throws std::invalid_argument If @p texels is not exactly the image's size in bytes.
     /// @throws vk::SystemError If the staging buffer or the command buffer cannot be created.

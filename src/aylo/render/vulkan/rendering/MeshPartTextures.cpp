@@ -40,10 +40,11 @@ vk::DescriptorSet MeshPartTextures::prepare(const core::Device& device, std::siz
     for (std::size_t slot = 0; slot < wanted.size(); ++slot) {
         contract::renderer::TextureId texture = wanted.at(slot);
         std::optional<material::GameMaterial::TextureBinding> binding =
-            texture == contract::renderer::TextureId{} ? std::nullopt : findTexture(texture);
+            texture == contract::renderer::TextureId{} ? std::nullopt
+                                                       : findTexture(texture, contract::renderer::TextureLayout::kFlat);
         if (!binding) {
             texture = fallback;
-            binding = findTexture(fallback);
+            binding = findTexture(fallback, contract::renderer::TextureLayout::kFlat);
         }
         if (binding && frame.bound.at(slot) != texture) {
             writer.writeImage(static_cast<std::uint32_t>(slot), binding->view, binding->sampler,

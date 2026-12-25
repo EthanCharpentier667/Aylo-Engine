@@ -6,7 +6,7 @@
 */
 
 // The environment's first level: the sky as an equirectangular image, read from the game's image (turned by the sky's
-// rotation) or made from the gradient's three colours.
+// rotation), equirectangular or a cube, or made from the gradient's three colours.
 #version 450
 #extension GL_GOOGLE_include_directive : require
 
@@ -14,6 +14,7 @@
 #include "EnvironmentPass.glsl"
 
 layout(set = 0, binding = 0) uniform sampler2D source;
+layout(set = 0, binding = 1) uniform samplerCube cube;
 
 layout(location = 0) in vec2 inUv;
 layout(location = 0) out vec4 outColor;
@@ -24,6 +25,10 @@ vec3 skyAt(vec2 uv) {
     const float c = cos(ayloPass.horizon.w);
     const float s = sin(ayloPass.horizon.w);
     const vec3 direction = vec3((c * seen.x) + (s * seen.z), seen.y, (-s * seen.x) + (c * seen.z));
+    if (ayloPass.top.w > 1.5) {
+        // Cube faces are seen from inside with +Z ahead; the engine looks along -Z.
+        return textureLod(cube, vec3(direction.xy, -direction.z), 0.0).rgb;
+    }
     if (ayloPass.top.w > 0.5) {
         return textureLod(source, ayloEquirectUv(direction), 0.0).rgb;
     }

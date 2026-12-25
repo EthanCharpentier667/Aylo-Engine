@@ -51,7 +51,10 @@ std::vector<vk::DeviceQueueCreateInfo> makeQueueCreateInfos(const PhysicalDevice
 FeatureChain makeFeatureChain(const PhysicalDevice::OptionalFeatures& optional) {
     return FeatureChain{
         vk::PhysicalDeviceFeatures2{}.setFeatures(
-            vk::PhysicalDeviceFeatures{}.setSamplerAnisotropy(toBool32(optional.samplerAnisotropy))),
+            vk::PhysicalDeviceFeatures{}
+                .setSamplerAnisotropy(toBool32(optional.samplerAnisotropy))
+                .setTextureCompressionBC(toBool32(optional.textureCompressionBc))
+                .setTextureCompressionASTC_LDR(toBool32(optional.textureCompressionAstc))),
         vk::PhysicalDeviceVulkan11Features{},
         vk::PhysicalDeviceVulkan12Features{}
             .setTimelineSemaphore(toBool32(optional.timelineSemaphore))

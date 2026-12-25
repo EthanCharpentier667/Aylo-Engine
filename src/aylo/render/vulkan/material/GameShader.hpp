@@ -15,6 +15,7 @@
 #include <utility>
 #include <vulkan/vulkan_raii.hpp>
 
+#include "aylo/contract/renderer/drawing/Texture.hpp"
 #include "aylo/contract/renderer/shaders/CompiledShader.hpp"
 #include "render/vulkan/Export.hpp"
 #include "render/vulkan/core/Device.hpp"
@@ -53,6 +54,11 @@ class AYLO_RENDER_VULKAN_API GameShader {
     [[nodiscard]] const std::string& getName() const noexcept { return _name; }
     /// @return The bytes of its material block (0: none).
     [[nodiscard]] std::uint32_t getMaterialSize() const noexcept { return _materialSize; }
+    /// @return The kind of sampler of each texture slot, kFlat for those it does not declare.
+    [[nodiscard]] const std::array<contract::renderer::TextureLayout, contract::renderer::kShaderMaxTextures>&
+    getTextureLayouts() const noexcept {
+        return _textureLayouts;
+    }
     /// @return Whether it declares instance values: only then do its sprites carry them.
     [[nodiscard]] bool hasInstanceValues() const noexcept { return _instanceValues; }
     /// @return Whether its vertex() may move a model's vertices.
@@ -109,8 +115,10 @@ class AYLO_RENDER_VULKAN_API GameShader {
         std::deque<std::pair<contract::renderer::CullMode, pipeline::GraphicsPipeline>> shadows;
     };
 
-    std::string _name;                                                      ///< For messages.
-    std::uint32_t _materialSize{0};                                         ///< Its material block.
+    std::string _name;               ///< For messages.
+    std::uint32_t _materialSize{0};  ///< Its material block.
+    std::array<contract::renderer::TextureLayout, contract::renderer::kShaderMaxTextures>
+        _textureLayouts{};                                                  ///< Its samplers, by slot.
     bool _instanceValues{false};                                            ///< It has `instance uniform`s.
     contract::renderer::RenderState _renderState;                           ///< Its pragmas.
     bool _castsShadows{true};                                               ///< No `#pragma shadow off`.
