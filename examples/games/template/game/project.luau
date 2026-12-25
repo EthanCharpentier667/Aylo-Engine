@@ -2,6 +2,7 @@
 -- Run it from the folder of the engine (the one with `runtime/`):
 --   runtime/aylo-runtime --server templates/game        the server, no window
 --   runtime/aylo-runtime templates/game                 a client, in a window
+--   runtime/aylo-runtime --standalone templates/game    both in one window, with no network
 --   runtime/aylo-runtime templates/game --headless      a client without a window, to test the network
 
 -- The scripts run from `scripts/main.luau`. For a game with a server and a client side, name an entry per side:

@@ -52,6 +52,7 @@ xmake build -y             # build: copies aylo-runtime and aylo-editor to the r
 
 ./aylo-runtime --server    # the server (on game/)
 ./aylo-runtime             # a client (on game/)
+./aylo-runtime --standalone  # both in one window, no network: to play alone
 ./aylo-runtime <game_dir>  # any game: a folder with a project.luau
 ./aylo-editor <game_dir>   # the editor
 ```

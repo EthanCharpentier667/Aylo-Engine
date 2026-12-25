@@ -81,7 +81,9 @@ the side from its first argument, to show that one binary can run both sides, an
 A game whose gameplay is still C++ would give it to the `Engine` as `EngineConfig::setup`, the step before a
 Luau game; no example does any more.
 
-The runtime takes `--server` for itself (it is not in `engine.args`); every other flag goes to the game. The build copies
+The runtime takes `--server` and `--standalone` for itself (`takeRunMode()`: neither is in `engine.args`, and giving
+both is an error); every other flag goes to the game. `--standalone` is `RunMode::kStandalone`, both sides in one world
+with no socket, as the editor runs a game (`../network/design.md`, "Standalone"), without the debug run. The build copies
 `aylo-runtime` to the repository root (rule `aylo.copy_to_root` in the root `xmake.lua`). The copy finds the project's shared libraries in the build folder through a relative rpath on Linux and
 macOS. On Windows, the rule copies the build folder's DLLs next to them.
 
