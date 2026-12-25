@@ -363,9 +363,32 @@ a colour and a depth buffer (`chooseSampleCount()`). 1 is the default: nothing c
   already read: the first sample of each pixel, as an average of depths would be the depth of nothing. The colour
   attachment output stage does that resolve, for depth as well: `kToResolvedDepth` and `kDepthToShaderRead` wait for it.
 
-The shadow maps are not multisampled, and an alpha cutout is still decided per pixel: `FXAA` smooths that one. raylib
-has
-no such setting.
+The shadow maps are not multisampled, and an alpha cutout is still decided per pixel: `FXAA` smooths that one.
+raylib has no such setting.
+
+### KTX2 textures (RND-05)
+
+A `.ktx2` file is read by the graphics plugin (`decodeKtx2()`), through libktx, into a `TextureDesc` that gained a
+`format`, a `layout` (flat, array, cube), `layers` and `levels`.
+
+- **The format, by what the device samples.** `IRenderer::supportsTexture()` answers for a format. A Basis Universal
+  file (UASTC, ETC1S) is transcoded into the first of a short list the renderer takes: ASTC 4x4, then BC7 on Apple's
+  GPUs, which read both and lose less from UASTC to ASTC; BC7 first elsewhere, where a driver may claim ASTC and
+  decompress it itself. With none, it becomes RGBA, so it loads everywhere. A file already in BCn or ASTC is uploaded as
+  it is, or refused with a message that says to use Basis Universal.
+- **Alpha.** The renderer blends premultiplied colours and multiplies them itself when it creates a texture, which it
+  cannot do in a compressed one. So a Basis Universal colour image that uses its alpha is decompressed; one whose alpha
+  channel is opaque is not.
+- **Arrays and cubes.** `sampler2DArray` and `samplerCube` in a game shader, and a cube as `skyTexture`: the
+  environment's
+  first pass reads it instead of the equirectangular image, the rest is unchanged. An array of cubes would need the
+  `imageCubeArray` feature: refused.
+- **libktx, reading only.** xmake-repo's package builds the encoders too, on astc-encoder, which does not build for
+  Linux arm64 nor with Homebrew's clang. `plugins/graphics/ktx.lua` compiles the reader, the Basis Universal transcoder
+  and the zstd decoder from the same sources, without the ETC decoder, whose license is not permissive.
+- **Models.** `KHR_texture_basisu` is read: a texture's KTX2 image is preferred to its PNG.
+
+raylib takes RGBA only, mip levels included.
 
 ## Not in this plan
 

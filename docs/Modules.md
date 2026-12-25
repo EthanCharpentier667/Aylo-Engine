@@ -142,7 +142,9 @@ architecture rules, and this file keeps the detail, which changes with every fea
       `BackendRegistry` the executable fills (so it depends on no backend), with the `aylo.Backend` main-thread resource, the
       window events and the PreUpdate / Render systems that poll the window, frame the drawing and draw the `SpriteQueue`
       by layer. Also the `Camera` component (projection and priority, placed by its entity's `Transform`), the
-      `TextureAssets` resource (the textures by `AssetId`, queued by `load()` and decoded with stb), the `SpriteQueue`
+      `TextureAssets` resource (the textures by `AssetId`, queued by `load()`, decoded with stb, or with libktx for a
+      KTX2
+      file: `Ktx2Decoding`), the `SpriteQueue`
       resource (what the frame draws) and the `VisibleArea` resource (what the frame shows). Two main-thread resources
       let a tool sit between the window and the game: `PlatformEventFilter` (sees every event first, may change it or
       hide it) and `ToolFrame` (a callback run just before the frame ends, with the platform and the renderer). It
@@ -370,7 +372,8 @@ scripting, replication, plugin-transform, plugin-input  ←  engine  ←  execut
   never depends on a platform or a renderer, nor they on it. miniaudio never leaves `audio/miniaudio/`: no header
   outside it includes `<miniaudio.h>`.
 - A plugin depends on `core`, `ecs`, glm, the contracts and plugins it uses, plus its own private packages (Jolt,
-  nlohmann_json, glslang, stb: no public header includes them). Never add a dependency on a `platform-*`, `render-*`,
+  nlohmann_json, glslang, stb, libktx: no public header includes them). Never add a dependency on a `platform-*`,
+  `render-*`,
   `audio-*` or `luau` target to it. The plugins form a graph without cycles: `plugin-graphics` knows no plugin that
   draws, and each of them is ordered against it only. A resource several plugins fill is taken as a `ResAppend`.
 - Modules exchange contract types only (`aylo::contract::platform::Event`, `aylo::contract::platform::input::Key`...).
