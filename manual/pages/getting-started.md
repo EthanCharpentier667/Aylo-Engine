@@ -7,13 +7,35 @@ first game step by step, follow the [Quickstart](quickstart.md).
 
 The engine builds one generic program, `aylo-runtime`, and copies it to the repository root. It runs a game folder:
 `game/` in the current directory, or the folder you give as first argument. It runs the client by default and the server
-(no window, no graphics) with `--server`.
+(no window, no graphics) with `--server`. To play alone, `--standalone` runs both in one program.
 
 ```sh
 xmake build -y
 ./aylo-runtime --server examples/games/aylo_duel/game
 ./aylo-runtime examples/games/aylo_duel/game      # one per player
 ```
+
+### Playing alone
+
+Every game has a server side, which decides what happens, and a client side, which draws it and reads the keyboard. A
+single-player game has both too, but it needs neither two programs nor a network:
+
+```sh
+./aylo-runtime --standalone examples/games/star_catcher/game
+```
+
+One window opens and the game runs its two sides inside it, with no port and no connection, as Play does in the
+editor. You write nothing special for it: the same scripts run alone or online, and you are client 1. See
+[Standalone and the editor](networking.md#standalone-and-the-editor) for what changes in the details.
+
+| You want to | Run |
+|---|---|
+| play alone, or make a single-player game | `aylo-runtime --standalone <game>` |
+| play with others | `aylo-runtime --server <game>` once, then `aylo-runtime <game>` for each player |
+
+`--standalone` and `--server` cannot be given together.
+
+### What the folder needs
 
 The folder must contain a `project.luau`. A client also needs the `assets/` folder and refuses to start without it; a
 server can run with `project.luau` and `scripts/` alone. A relative path is resolved against the working
@@ -26,9 +48,9 @@ The first argument can also be a `.pak` file: the one file an exported game ship
 ## The command line is yours
 
 `aylo-runtime --version` prints the version of the engine, the commit it was built from and the library version, and
-stops: quote it in a bug report. The runtime keeps `--server` (it selects the server side), `--ticks` (see below) and `--version`, and the
+stops: quote it in a bug report. The runtime keeps `--server` and `--standalone` (they select the sides it runs), `--ticks` (see below) and `--version`, and the
 engine keeps the game folder, which must come first. Every other `--name value` (or `--name=value`, or a bare
-`--name`) is given to `project.luau` as `engine.args`, so your game decides its own options, and `--server` and `--ticks` are not among them:
+`--name`) is given to `project.luau` as `engine.args`, so your game decides its own options, and the runtime's own flags are not among them:
 
 ```luau
 engine.settings.network.port = engine.args.port or 4242
@@ -48,7 +70,7 @@ twice keeps its last value. Any other argument is an error.
 ## What runs where
 
 In `project.luau`, three flags tell you where the file is running: `engine.isClient`, `engine.isServer` and
-`engine.isDebug`. They are also available to your scripts.
+`engine.isDebug`. They are also available to your scripts. With `--standalone`, `isClient` and `isServer` are both true.
 
 A process runs the scripts of its own side only: the server runs the `server` entry, a client the `client` entry, and
 both run the shared `main` entry first (see [Your scripts](#your-scripts)). So a server file never needs a test of

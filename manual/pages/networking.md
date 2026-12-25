@@ -547,8 +547,8 @@ not talk to these ones.
 
 ## Standalone and the editor
 
-The editor (`./aylo-editor my_game/game`) and a single-player run have no server and no network: one world runs both
-sides. A networked game runs there **unchanged**; the engine plays the server with one local player:
+The editor (`./aylo-editor my_game/game`) and a single-player run (`./aylo-runtime --standalone my_game/game`) have no
+server program and no network: one world runs both sides. A networked game runs there **unchanged**; the engine plays the server with one local player:
 
 - You are **client 1**. `net.ClientConnected { client = 1 }` is raised once when the game starts, so your server
   system spawns the player's entity as it does for a real client, with `net.Owner { client = 1 }`.

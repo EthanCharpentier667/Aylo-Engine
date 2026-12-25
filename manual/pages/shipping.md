@@ -114,7 +114,9 @@ not loaded from a pack.
 | `--runtime <folder>` | the zip's `runtime/`, next to `tools/` | the runtime the export takes the program and the libraries from |
 | `--no-pack` | off | ships your game as its folder, `game/`, with the scripts as you wrote them, instead of `game.pak` |
 
-Your players run `play.sh` (`play.bat` on Windows), and a dedicated server runs `./play.sh --server`. Every other flag
+Your players run `play.sh` (`play.bat` on Windows), and a dedicated server runs `./play.sh --server`. A single-player
+game is played with `./play.sh --standalone`, which needs no server: without it, the game starts as a client and looks
+for one. Every other flag
 reaches your `project.luau` as `engine.args`, as with `aylo-runtime`. Check the export on a machine that has never seen
 the engine, or in a clean virtual machine, before you publish it.
 
