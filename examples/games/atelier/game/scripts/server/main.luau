@@ -1,64 +1,62 @@
 -- The server's gameplay: a mannequin for each player, its opening cutscene, walking, and the strikes that paint the
 -- room.
 local rules = require("@scripts/shared/rules")
-local mannequin = require("@scripts/shared/mannequin")
 local paint = require("@scripts/server/paint")
 local quat = engine.math.quat
 
-local first = true
+-- The players connected now. Kept here rather than read from the events when a mannequin is spawned: in the editor, the
+-- player connects while the scene is edited, before Play.
+local connected = {}
 
--- A mannequin for each player who connects. The first one starts on the stand, in the middle of the room, and comes
--- off it; the others start free, beside it.
-engine.ecs.system("atelier.SpawnPainters", {
-	phase = "Update",
-	query = {},
+engine.ecs.system("atelier.TrackPlayers", {
+	phase = "PreUpdate",
+	after = { "net.receive" },
 	run = function(ctx)
 		for joined in ctx.events.read("net.ClientConnected") do
-			local onStand = first
-			first = false
-			local position = if onStand then vector.create(0, 0, 0) else vector.create(math.random() * 2 - 1, 0, 1.4)
-			local painter = ctx.commands:spawn({
-				["atelier.Painter"] = {
-					position = rules.tbl(position),
-					yaw = 0,
-					phase = if onStand then rules.onStand else rules.free,
-					phaseTime = 0,
-					walking = false,
-					action = rules.none,
-					side = 0,
-					actionTime = 0,
-					actions = 0,
-					-- One who starts beside the stand has its brushes on its back already.
-					blueOut = false,
-					redOut = false,
-					brush = rules.away,
-					tip = rules.tbl(position),
-				},
-				["atelier.PainterState"] = { played = 0, idle = 0 },
-				-- The server plays the graph: the clients' animators follow it.
-				["aylo.Animator"] = mannequin.animator(),
-				-- Where its ragdoll starts from (atelier.Fall); the clients place theirs by atelier.Painter.
-				["aylo.Transform3D"] = { position = position },
-				["aylo.Ragdoll"] = {},
-			})
-			ctx.commands:add(painter, "net.Owner", { client = joined.client })
-			ctx.commands:add(painter, "net.PlayerInput", {})
+			connected[joined.client] = true
+		end
+		for gone in ctx.events.read("net.ClientDisconnected") do
+			connected[gone.client] = nil
 		end
 	end,
 })
 
--- The mannequin of a player who leaves goes with them.
-engine.ecs.system("atelier.RemovePainters", {
+-- The mannequin of each player, by client.
+local painters = {}
+
+-- A mannequin (actors/mannequin.actor) for each player who has none. The first one starts on the stand of the scene and
+-- comes off it; the others start free, beside it. The mannequin of a player who left goes with them.
+engine.ecs.system("atelier.SpawnPainters", {
 	phase = "Update",
-	query = { read = { "net.Owner" }, with = { "atelier.Painter" } },
+	query = { write = { "atelier.Stand" } },
+	before = { "atelier.Animate" },
 	run = function(ctx)
-		local left = {}
-		for gone in ctx.events.read("net.ClientDisconnected") do
-			left[gone.client] = true
-		end
-		for painter, owner in ctx.query do
-			if left[owner.client] then
+		for client, painter in painters do
+			if not connected[client] then
 				ctx.commands:despawn(painter)
+				painters[client] = nil
+			end
+		end
+		for _, stand in ctx.query do
+			for client in connected do
+				if painters[client] and ctx:has(painters[client], "atelier.Painter") then
+					continue
+				end
+				local onStand = not stand.taken
+				stand.taken = true
+				local position = if onStand then vector.create(0, 0, 0) else vector.create(math.random() * 2 - 1, 0, 1.4)
+				local painter = engine.capsule.spawn(ctx, "actors/mannequin.actor", {
+					["atelier.Painter"] = {
+						position = rules.tbl(position),
+						tip = rules.tbl(position),
+						phase = if onStand then rules.onStand else rules.free,
+					},
+					-- Where its ragdoll starts from (atelier.Fall); the clients place theirs by atelier.Painter.
+					["aylo.Transform3D"] = { position = position },
+				})
+				ctx.commands:add(painter, "net.Owner", { client = client })
+				ctx.commands:add(painter, "net.PlayerInput", {})
+				painters[client] = painter
 			end
 		end
 	end,
@@ -83,27 +81,6 @@ engine.ecs.system("atelier.Cutscene", {
 				painter.phase = rules.free
 				painter.phaseTime = 0
 			end
-		end
-	end,
-})
-
--- The room, for the bodies of a ragdoll: the floor, and the walls round it.
-engine.ecs.system("atelier.SpawnRoomBodies", {
-	phase = "Startup",
-	query = {},
-	run = function(ctx)
-		local size, thick = rules.roomHalf * 2, 1
-		local function box(position: vector, extent: vector)
-			ctx.commands:spawn({
-				["aylo.Transform3D"] = { position = position },
-				["aylo.Collider3D"] = { shape = "box", size = extent, friction = 0.8 },
-			})
-		end
-		box(vector.create(0, -thick / 2, 0), vector.create(size + 2 * thick, thick, size + 2 * thick))
-		local out = rules.roomHalf + thick / 2
-		for _, side in { -1, 1 } do
-			box(vector.create(side * out, 2, 0), vector.create(thick, 4, size))
-			box(vector.create(0, 2, side * out), vector.create(size, 4, thick))
 		end
 	end,
 })
