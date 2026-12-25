@@ -9,11 +9,10 @@
 // were drawn and skipped: a load to measure the renderer with. The camera stands in the middle of the field and turns
 // around, so what is out of the view changes.
 //
-// Options: --models N (1000), --seconds N quits after N seconds, --still keeps the camera from turning, --msaa N draws
-// with N samples per pixel (vulkan.msaa), --uncapped does not wait for the screen (vulkan.presentMode "immediate"),
-// --validate turns the validation layer on.
+// Options: --models N (1000), --lights N adds N coloured point lights moving over a floor (0), --seconds N quits after
+// N seconds, --still keeps the camera from turning, --msaa N draws with N samples per pixel (vulkan.msaa), --uncapped
+// does not wait for the screen (vulkan.presentMode "immediate"), --validate turns the validation layer on.
 
-#include <array>
 #include <charconv>
 #include <cmath>
 #include <cstddef>
@@ -63,10 +62,12 @@ constexpr float kSpacing = 2.0F;       // Metres between two models.
 constexpr float kTurnSeconds = 10.0F;  // One turn of the camera.
 constexpr std::uint32_t kSides = 24;   // Facets around a model: 24 * 12 * 2 triangles.
 constexpr std::uint32_t kRings = 12;
+constexpr float kLightRange = 6.0F;  // Metres a moving light reaches.
 
 // What was asked on the command line.
 struct Options {
     std::uint32_t models = 1000;
+    std::uint32_t lights = 0;
     std::uint32_t msaa = 1;  // Samples per pixel: 1, 2 or 4.
     float seconds = 0.0F;    // 0: until the window is closed.
     bool still = false;
@@ -79,6 +80,7 @@ struct Field {
     Options options;
     StaticMeshId ball;
     std::vector<glm::mat4> places;
+    std::vector<Light3D> lights;
     float elapsed = 0.0F;
     float sincePrint = 0.0F;
     std::uint32_t frames = 0;
@@ -126,6 +128,29 @@ std::vector<glm::mat4> makePlaces(std::uint32_t count) {
     return places;
 }
 
+// The frame's lights: the sun, dim when there are others, and `count` coloured point lights over the field, each going
+// round its own place.
+void placeLights(std::vector<Light3D>& lights, const Options& options, float elapsed) {
+    lights.clear();
+    lights.push_back(Light3D{.kind = LightKind3D::kDirectional,
+                             .direction = glm::normalize(glm::vec3{-0.4F, -1.0F, -0.3F}),
+                             .intensity = options.lights > 0 ? 0.1F : 3.0F});
+    const float half = std::sqrt(static_cast<float>(options.models)) * kSpacing * 0.5F;
+    for (std::uint32_t index = 0; index < options.lights; ++index) {
+        // The golden angle spreads the lights evenly over a disc.
+        const float turn = static_cast<float>(index) * std::numbers::pi_v<float> * (3.0F - std::sqrt(5.0F));
+        const float away = half * std::sqrt((static_cast<float>(index) + 0.5F) / static_cast<float>(options.lights));
+        const float phase = elapsed + static_cast<float>(index);
+        lights.push_back(Light3D{
+            .kind = LightKind3D::kPoint,
+            .position = {(std::cos(turn) * away) + std::cos(phase), 1.0F, (std::sin(turn) * away) + std::sin(phase)},
+            .color = {0.5F + (0.5F * std::cos(turn)), 0.5F + (0.5F * std::cos(turn + 2.1F)),
+                      0.5F + (0.5F * std::cos(turn + 4.2F))},
+            .intensity = 60.0F,
+            .range = kLightRange});
+    }
+}
+
 // Prints what the last second gave.
 void report(Field& field, const FrameStats& stats) {
     std::cout << std::format("{:.0f} frames per second, {:.2f} ms; {} parts drawn in {} calls, {} out of view\n",
@@ -160,10 +185,14 @@ void drawField(ecs::NonSendMut<plugins::graphics::Backend> backend, ecs::Res<ecs
     const float turn = field->options.still ? 0.0F : 2.0F * std::numbers::pi_v<float> * field->elapsed / kTurnSeconds;
     renderer.setView3D(
         View3D{.position = {0.0F, 3.0F, 0.0F}, .rotation = {0.0F, std::sin(turn / 2.0F), 0.0F, std::cos(turn / 2.0F)}});
-    renderer.setLights3D(std::array{Light3D{.kind = LightKind3D::kDirectional,
-                                            .direction = glm::normalize(glm::vec3{-0.4F, -1.0F, -0.3F}),
-                                            .intensity = 3.0F}},
-                         Environment3D{});
+    placeLights(field->lights, field->options, field->options.still ? 0.0F : field->elapsed);
+    renderer.setLights3D(field->lights, Environment3D{});
+    if (field->options.lights > 0) {
+        // The floor: a ball flattened, wider than the field.
+        const glm::mat4 floor = glm::translate(glm::mat4{1.0F}, glm::vec3{0.0F, -0.5F, 0.0F});
+        renderer.drawStaticMesh(StaticMeshDraw{
+            .mesh = field->ball, .world = glm::scale(floor, glm::vec3{200.0F, 0.02F, 200.0F}), .color = Color{}});
+    }
     for (const glm::mat4& place : field->places) {
         renderer.drawStaticMesh(StaticMeshDraw{.mesh = field->ball, .world = place});
     }
@@ -200,6 +229,8 @@ Options readOptions(std::span<char*> arguments) {
         const std::string_view argument{given};
         if (previous == "--models") {
             readNumber(argument, options.models);
+        } else if (previous == "--lights") {
+            readNumber(argument, options.lights);
         } else if (previous == "--msaa") {
             readNumber(argument, options.msaa);
         } else if (previous == "--seconds") {
