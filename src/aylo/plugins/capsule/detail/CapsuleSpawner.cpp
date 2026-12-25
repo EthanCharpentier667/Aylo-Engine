@@ -57,6 +57,8 @@ void addKeptValues(const Capsules& capsules, const ComponentValues& values, ecs:
 struct Spawned {
     std::vector<ecs::Entity> entities;            ///< By node.
     std::vector<std::vector<ecs::Entity>> inner;  ///< By node: the entities of the capsule it instances; empty if none.
+    /// By node: whether every side has its own copy. A `both` node under a shared one does; any other is one side's.
+    std::vector<bool> shared;
 };
 
 // NOLINTNEXTLINE(misc-no-recursion): the stack stops a capsule that contains itself.
@@ -176,33 +178,44 @@ bool isSpawned(const Capsules& capsules, const CapsuleNode& node, std::size_t in
     return !spawn.clientPart || node.parent != spawn.node || node.side == ecs::Side::kClient;
 }
 
+Spawned spawnNodes(const Capsules& capsules, const Capsule& capsule, ecs::Commands& commands, const TreeSpawn& spawn);
+
+/// @brief Makes the entity of every node spawned, with no component yet, so that a value can name a node that comes
+/// after its own; a node that instances a capsule is that capsule's root, spawned whole.
 // NOLINTNEXTLINE(misc-no-recursion): the depth is the depth of the instances, which checkCapsule() keeps acyclic.
-Spawned spawnNodes(const Capsules& capsules, const Capsule& capsule, ecs::Commands& commands, const TreeSpawn& spawn) {
+Spawned makeEntities(const Capsules& capsules, const Capsule& capsule, ecs::Commands& commands,
+                     const TreeSpawn& spawn) {
     const auto nodes = capsule.getNodes();
     Spawned spawned{.entities = std::vector<ecs::Entity>(nodes.size()),
-                    .inner = std::vector<std::vector<ecs::Entity>>(nodes.size())};
-    // By node: whether every side has its own copy. A `both` node under a shared one does; any other is one side's.
-    std::vector<bool> shared(nodes.size(), false);
-    // First every entity, so that a value can name a node that comes after its own.
+                    .inner = std::vector<std::vector<ecs::Entity>>(nodes.size()),
+                    .shared = std::vector<bool>(nodes.size(), false)};
     for (std::size_t index = spawn.node; index < nodes.size(); ++index) {
         const CapsuleNode& node = *std::next(nodes.begin(), static_cast<std::ptrdiff_t>(index));
         if (!isSpawned(capsules, node, index, spawned.entities, spawn)) {
             continue;  // skipped with its subtree
         }
         const bool first = index == spawn.node;
-        shared.at(index) = first ? spawn.shared : shared.at(node.parent) && node.side == ecs::Side::kBoth;
+        const bool shared = first ? spawn.shared : spawned.shared.at(node.parent) && node.side == ecs::Side::kBoth;
+        spawned.shared.at(index) = shared;
         const ecs::Entity into = first ? spawn.entity : ecs::Entity{};
         if (node.instance) {
             // Only the first node is the server's: what the client part spawns under it is the client's own.
-            Spawned inner = spawnNodes(
-                capsules, *capsules.find(node.instance->id), commands,
-                {.entity = into, .nested = true, .shared = shared.at(index), .clientPart = spawn.clientPart && first});
+            Spawned inner =
+                spawnNodes(capsules, *capsules.find(node.instance->id), commands,
+                           {.entity = into, .nested = true, .shared = shared, .clientPart = spawn.clientPart && first});
             spawned.entities.at(index) = inner.entities.front();
             spawned.inner.at(index) = std::move(inner.entities);
         } else {
             spawned.entities.at(index) = into != ecs::Entity{} ? into : commands.spawn().getEntity();
         }
     }
+    return spawned;
+}
+
+// NOLINTNEXTLINE(misc-no-recursion): as makeEntities().
+Spawned spawnNodes(const Capsules& capsules, const Capsule& capsule, ecs::Commands& commands, const TreeSpawn& spawn) {
+    const auto nodes = capsule.getNodes();
+    Spawned spawned = makeEntities(capsules, capsule, commands, spawn);
     // A server tells the clients which node each entity they need is, but for the copies they have. Standalone, no one.
     const bool tells = capsules.loads(ecs::Side::kServer) && !capsules.loads(ecs::Side::kClient);
     const std::vector<bool> sent = tells ? sentNodes(capsules, capsule) : std::vector<bool>(nodes.size(), false);
@@ -221,7 +234,7 @@ Spawned spawnNodes(const Capsules& capsules, const Capsule& capsule, ecs::Comman
         addKeptValues(capsules, node.values, entity, commands, map, !spawn.clientPart || index != spawn.node);
         if (index != spawn.node) {
             commands.add(entity, ecs::Parent{.entity = spawned.entities.at(node.parent)});
-            if (sent.at(index) && !shared.at(index)) {
+            if (sent.at(index) && !spawned.shared.at(index)) {
                 commands.add(entity,
                              SpawnedCapsule{.capsule = capsule.getId(), .node = static_cast<std::uint32_t>(index)});
             }
