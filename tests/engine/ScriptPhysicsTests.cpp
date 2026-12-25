@@ -1112,3 +1112,57 @@ TEST(ScriptPhysics, TheManualsRopeAndLiftReachTheirLimits) {
     EXPECT_EQ(server.run("assert(math.abs(probe.lamp - 220) < 2, tostring(probe.lamp))"), "");
     EXPECT_EQ(server.run("assert(math.abs(probe.lift - 4) < 0.05, tostring(probe.lift))"), "");
 }
+
+TEST(ScriptPhysics, AScriptWalksOnATerrainItMakes) {
+    ServerScripts server;
+    ASSERT_EQ(server.run(R"(
+        -- 3 columns by 2 rows: flat, then up to the top of the box.
+        local hills = engine.assets.heightfield({ name = "hills", columns = 3, heights = { 0, 0, 1, 0, 0, 1 } })
+        assert(hills == engine.assetId("hills"))
+        assert(engine.assets.collider("models/level.glb") == engine.assetId("models/level.glb"))
+        assert(engine.assets.heightfield("terrain/hills.png") == engine.assetId("terrain/hills.png"))
+        local spawned = false
+        engine.ecs.system("game.Terrain", {
+            phase = "Update",
+            query = {},
+            calls = { "aylo.physics.raycast3D" },
+            run = function(ctx)
+                if not spawned then
+                    spawned = true
+                    ctx.commands:spawn({
+                        ["aylo.Transform3D"] = {},
+                        ["aylo.Collider3D"] = { shape = "heightfield", asset = hills, size = vector.create(20, 4, 10) },
+                    })
+                end
+                local down = vector.create(0, -1, 0)
+                local low = engine.physics.raycast3D(ctx, vector.create(-5, 10, 0), down, 50)
+                local slope = engine.physics.raycast3D(ctx, vector.create(5, 10, 0), down, 50)
+                probe.low = low and low.point.y
+                probe.slope = slope and slope.point.y
+            end,
+        })
+    )"),
+              "");
+
+    server.runFrames();
+
+    EXPECT_EQ(server.run(R"(
+        assert(math.abs(probe.low + 2) < 0.02, tostring(probe.low))
+        assert(math.abs(probe.slope) < 0.02, tostring(probe.slope))
+    )"),
+              "");
+}
+
+TEST(ScriptPhysics, TheHeightfieldFormNamesWhatIsWrong) {
+    const ServerScripts server;
+    EXPECT_NE(server.run("engine.assets.heightfield({ columns = 2, heights = { 0, 0, 0, 0 } })").find("missing 'name'"),
+              std::string::npos);
+    EXPECT_NE(server.run("engine.assets.heightfield({ name = 'a', columns = 2, heights = { 0, 0, 0 } })")
+                  .find("3 heights do not make rows of 2 columns"),
+              std::string::npos);
+    EXPECT_NE(server.run("engine.assets.heightfield({ name = 'a', columns = 2, heights = { 0, '1' } })")
+                  .find("height 2 must be a number"),
+              std::string::npos);
+    EXPECT_NE(server.run("engine.assets.collider('steps.ogg')").find("a collider is read from a model"),
+              std::string::npos);
+}
