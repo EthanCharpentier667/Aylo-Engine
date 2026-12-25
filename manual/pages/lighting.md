@@ -116,7 +116,8 @@ void fragment() {
 
 A stylised game (toon bands, painterly, a custom fall-off) writes a `light()` function: it replaces the engine's
 shading of each light, and is called once per light that reaches the pixel. It adds what that light gives to
-`DIFFUSE_LIGHT` and `SPECULAR_LIGHT`; the engine adds the ambient light and the emission after.
+`DIFFUSE_LIGHT` and `SPECULAR_LIGHT`; the engine adds the ambient light and the emission after. A light whose
+`ATTENUATION` is `0` at the pixel (out of its range, outside a spot's cone) does not call it.
 
 ```glsl
 #pragma mesh
@@ -146,7 +147,9 @@ void light() {
 
 `ENV_DIFFUSE` and `ENV_SPECULAR` are set before the first `light()` call. The engine shades the light around with them
 after the lights: `ENV_DIFFUSE` times the albedo, plus `ENV_SPECULAR` by the surface's reflectance, times `AO`. Change
-them in `light()` to change that; they are the same for every light, so set them, do not add to them.
+them in `light()` to change that; they are the same for every light, so set them, do not add to them. A pixel that no
+light reaches calls no `light()` and keeps them as they are: this suits a scene with a directional light, which reaches
+every pixel.
 
 ```glsl
 #pragma mesh
@@ -164,6 +167,10 @@ void light() {
 
 The surface built-ins (`ALBEDO`, `NORMAL`, `ROUGHNESS`...) hold what `fragment()` wrote. A `light()` in a shader
 without `#pragma lit` is an error, as is `#pragma lit` without `#pragma mesh`.
+
+!!! warning "Textures in `light()`"
+    Read a texture with `textureLod(name, uv, 0.0)` there, not `texture()`: two neighbouring pixels may not run
+    `light()` for the same lights, and `texture()` compares neighbours to choose its mip level.
 
 ## How the lights reach a surface
 
