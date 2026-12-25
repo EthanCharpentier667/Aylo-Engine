@@ -36,6 +36,8 @@
 #include "aylo/contract/renderer/view/View3D.hpp"
 #include "backend/raylib/renderer/Convert.hpp"
 #include "backend/raylib/renderer/TextureTable.hpp"
+#include "backend/raylib/renderer/draw/InstanceRuns.hpp"
+#include "backend/raylib/renderer/draw/InstanceShader.hpp"
 #include "backend/raylib/renderer/draw/Skin.hpp"
 #include "backend/raylib/renderer/draw/SkinShader.hpp"
 
@@ -192,30 +194,54 @@ void World3D::drawMeshes(const TextureTable& textures) {
         return;
     }
     const cr::Frustum3D frustum{_view->getViewProjection()};
+    std::span<const cr::StaticMeshDraw> left{_draws};
+    while (!left.empty()) {
+        const std::span<const cr::StaticMeshDraw> run = left.first(instanceRunOf(left));
+        left = left.subspan(run.size());
+        const Model* model = find(run.front().mesh);
+        if (model == nullptr) {
+            continue;
+        }
+        placeSeen(*model, run, frustum);
+        if (!_transforms.empty()) {
+            drawPlaced(*model, run.front(), textures);
+        }
+    }
+}
+
+void World3D::placeSeen(const Model& model, std::span<const cr::StaticMeshDraw> run, const cr::Frustum3D& frustum) {
+    _transforms.clear();
+    for (const cr::StaticMeshDraw& draw : run) {
+        if (frustum.sees(draw.joints.empty() || model.jointBounds.empty()
+                             ? cr::placeBounds(model.bounds, draw.world)
+                             : cr::placeBounds(model.jointBounds, draw.joints, draw.world))) {
+            _transforms.push_back(toMatrix(draw.world));
+        }
+    }
+}
+
+void World3D::drawPlaced(const Model& model, const cr::StaticMeshDraw& draw, const TextureTable& textures) {
     if (!_material) {
         _material = LoadMaterialDefault();
     }
     ::MaterialMap& diffuse = _material->maps[MATERIAL_MAP_DIFFUSE];  // NOLINT(*-pro-bounds-pointer-arithmetic)
-    for (const cr::StaticMeshDraw& draw : _draws) {
-        const Model* model = find(draw.mesh);
-        if (model == nullptr) {
+    const bool instanced = _transforms.size() > 1 && _instanceShader.isAvailable();
+    const bool posed = !draw.joints.empty();
+    if (posed && _skinShader.isAvailable()) {
+        _skinShader.setJoints(draw.joints);
+    }
+    for (const Part& part : model.parts) {
+        const ::Texture2D* texture = textures.find(part.texture);
+        diffuse.texture = texture != nullptr ? *texture : whiteTexture();
+        diffuse.color = toColor(part.baseColor * draw.color);
+        if (instanced) {
+            DrawMeshInstanced(part.mesh, _instanceShader.instancing(*_material), _transforms.data(),
+                              static_cast<int>(_transforms.size()));
             continue;
         }
-        if (!frustum.sees(draw.joints.empty() || model->jointBounds.empty()
-                              ? cr::placeBounds(model->bounds, draw.world)
-                              : cr::placeBounds(model->jointBounds, draw.joints, draw.world))) {
-            continue;
-        }
-        const ::Matrix transform = toMatrix(draw.world);
-        const bool posed = !draw.joints.empty();
-        if (posed && _skinShader.isAvailable()) {
-            _skinShader.setJoints(draw.joints);
-        }
-        for (const Part& part : model->parts) {
-            const ::Texture2D* texture = textures.find(part.texture);
-            diffuse.texture = texture != nullptr ? *texture : whiteTexture();
-            diffuse.color = toColor(part.baseColor * draw.color);
-            DrawMesh(part.mesh, part.skin && posed ? _skinShader.skinning(*_material) : *_material, transform);
+        const ::Material material = part.skin && posed ? _skinShader.skinning(*_material) : *_material;
+        for (const ::Matrix& transform : _transforms) {
+            DrawMesh(part.mesh, material, transform);
         }
     }
 }
