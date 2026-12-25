@@ -9,17 +9,20 @@ engine.settings.scripts.main = "shared/main"
 engine.settings.scripts.server = "server/main"
 engine.settings.scripts.client = "client/main"
 
+-- The scene the editor opens; the game loads it too (scripts/shared/main.luau).
+engine.settings.editor.scene = "scenes/studio.scene"
+
 engine.settings.network.port = engine.args.port or 4243
 
 -- The same plugins on both sides; a server loads no model and draws nothing.
-engine.settings.plugins = { "aylo.Input", "aylo.graphics", "aylo.Shader", "aylo.Mesh", "aylo.Animation", "aylo.Physics", "aylo.Ragdoll" }
+engine.settings.plugins = { "aylo.Input", "aylo.graphics", "aylo.Shader", "aylo.Mesh", "aylo.Animation", "aylo.Physics", "aylo.Ragdoll", "aylo.Capsule" }
 
 -- Only the mannequin falls, off its stand: heavier than in life, a small wooden figure drops hard.
 engine.settings.physics.gravity3D = { 0, -32, 0 }
 
 if engine.isClient then
 	-- The interface's pointer says where the cursor is (scripts/client/aim.luau).
-	engine.settings.plugins = { "aylo.Input", "aylo.graphics", "aylo.Shader", "aylo.Mesh", "aylo.Animation", "aylo.Physics", "aylo.Ragdoll", "aylo.Ui" }
+	engine.settings.plugins = { "aylo.Input", "aylo.graphics", "aylo.Shader", "aylo.Mesh", "aylo.Animation", "aylo.Physics", "aylo.Ragdoll", "aylo.Capsule", "aylo.Ui" }
 	engine.settings.network.host = engine.args.host or "127.0.0.1"
 
 	engine.settings.platform = "glfw"

@@ -1,6 +1,21 @@
--- What both sides declare alike: the replicated components and the input actions.
+-- What both sides declare alike: the scene, the replicated components and the input actions.
 
--- The mannequin a player plays. The server writes it, every client draws it.
+-- The studio (assets/scenes/studio.scene): the room, what lies in it, the plants, the lights and the camera. Each side
+-- spawns its part of it: the server the boxes a ragdoll falls on, the clients what is drawn.
+engine.ecs.system("atelier.LoadScene", {
+	phase = "Startup",
+	side = "both",
+	run = function(ctx)
+		engine.capsule.load(ctx, "scenes/studio.scene")
+	end,
+})
+
+-- The stand of the scene (props/stand.capsule), which the first mannequin hangs on.
+engine.ecs.component("atelier.Stand", { fields = {
+	taken = "bool", -- a mannequin came off it already: written and read by the server only
+} })
+
+-- The mannequin a player plays (actors/mannequin.actor). The server writes it, every client draws it.
 engine.ecs.component("atelier.Painter", {
 	fields = {
 		position = "vec3", -- its feet, on the floor

@@ -8,7 +8,7 @@ local quat = engine.math.quat
 
 local arm = {}
 
--- The bones it moves (shared/mannequin.luau exposes them).
+-- The bones it moves (actors/mannequin.actor exposes them).
 local hands = { [rules.left] = "Hand.L", [rules.right] = "Hand.R" }
 arm.fist = vector.create(0, 0.07, 0) -- the middle of the fist, in the hand's axes
 

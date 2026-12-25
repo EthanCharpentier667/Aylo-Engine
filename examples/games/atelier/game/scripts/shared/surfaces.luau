@@ -13,26 +13,33 @@ surfaces.air, surfaces.floor, surfaces.back, surfaces.left, surfaces.right, surf
 local half, edge = rules.roomHalf, 0.12
 local x, y, z = vector.create(1, 0, 0), vector.create(0, 1, 0), vector.create(0, 0, 1)
 
--- The easel (client/props.luau places its model there), and its canvas (the node of models/easel.glb).
-surfaces.easel = { position = vector.create(-1.9, 0, -1.3), rotation = quat.fromEuler(0, math.rad(25), 0) }
-local lean = quat.multiply(surfaces.easel.rotation, { x = -0.0645926, y = 0, z = 0, w = 0.9979118 })
-local canvasAt = surfaces.easel.position
-	+ quat.rotate(surfaces.easel.rotation, vector.create(0, 0.79, -0.0277))
-	+ quat.rotate(lean, vector.create(0, 0.41, 0.0155))
-
 local planes = {
 	[surfaces.floor] = { at = vector.create(0, 0, 0), right = x, up = -z, normal = y, limits = { half - edge, half - edge } },
 	[surfaces.back] = { at = vector.create(0, 1.6, -half), right = x, up = y, normal = z, limits = { half - edge, 1.45 } },
 	[surfaces.left] = { at = vector.create(-half, 1.6, 0), right = -z, up = y, normal = x, limits = { half - edge, 1.45 } },
 	[surfaces.right] = { at = vector.create(half, 1.6, 0), right = z, up = y, normal = -x, limits = { half - edge, 1.45 } },
-	[surfaces.canvas] = {
-		at = canvasAt,
+}
+
+-- The canvas on the easel (the node of models/easel.glb), where the scene puts the easel (behaviours/easel.luau).
+local easelAt = vector.create(0, 0, 0)
+
+function surfaces.placeEasel(position: vector, rotation)
+	local lean = quat.multiply(rotation, { x = -0.0645926, y = 0, z = 0, w = 0.9979118 })
+	easelAt = position
+	planes[surfaces.canvas] = {
+		at = position + quat.rotate(rotation, vector.create(0, 0.79, -0.0277)) + quat.rotate(lean, vector.create(0, 0.41, 0.0155)),
 		right = quat.rotate(lean, x),
 		up = quat.rotate(lean, y),
 		normal = quat.rotate(lean, z),
 		limits = { 0.26, 0.36 },
-	},
-}
+	}
+end
+surfaces.placeEasel(easelAt, quat.fromEuler(0, 0, 0)) -- until the scene is there
+
+-- Where the easel stands, on the floor.
+function surfaces.easel(): vector
+	return easelAt
+end
 
 -- A surface; the air's is the upright plane at `depth` (its z), facing the camera.
 function surfaces.plane(kind: number, depth: number?)

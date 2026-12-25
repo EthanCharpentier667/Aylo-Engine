@@ -1,4 +1,4 @@
--- The camera. Through the cutscene it takes a few slow shots, keyed to the clips: wide on the stand, closing in
+-- The camera of the scene (its node Camera). Through the cutscene it takes a few slow shots, keyed to the clips: wide on the stand, closing in
 -- gently while the mannequin wakes; down with it as it gets off the stand, with a shake when it lands; one shot, nearer, while it looks at itself; then it watches it take its brushes
 -- and ends behind it, where it follows this player's mannequin from behind and above, staying inside the room.
 local rules = require("@scripts/shared/rules")
@@ -89,18 +89,6 @@ local lookAt = vector.create(0, 1.0, 0)
 
 -- What this player's mannequin is doing, for the camera; nil until the server sent it.
 local focus = nil
-
-engine.ecs.system("atelier.SpawnCamera", {
-	phase = "Startup",
-	side = "client",
-	query = {},
-	run = function(ctx)
-		ctx.commands:spawn({
-			["aylo.Transform3D"] = { position = shots[1][2], rotation = quat.lookRotation(shots[1][3] - shots[1][2]) },
-			["aylo.Camera3D"] = { fieldOfView = 52 },
-		})
-	end,
-})
 
 engine.ecs.system("atelier.FindMyPainter", {
 	phase = "Update",

@@ -1,25 +1,20 @@
--- The mannequins the server sends, drawn: their body playing what the server's animator plays, the stand in the
--- middle of the room, and their two brushes, lying on the floor by the stand, then in the hands, then crossed on the
--- back.
+-- The mannequins the server sends: each where the server says, the stand it tips over, and its two brushes, lying on the
+-- floor by the stand, then in the hands, then crossed on the back.
 --
--- The body is the rigged model (shared/mannequin.luau), its clips in the same file (made in Blender). Its animator
--- follows the server's (its graph, models/mannequin.animgraph, and the time in each of its layers); it exposes the
--- torso and the two hands, which hold the brushes, and the two feet, which raise dust (client/dust.luau).
+-- What a mannequin looks like is in actors/mannequin.actor: its model, and its animator, which follows the server's. It
+-- exposes the torso and the two hands, which hold the brushes, and the two feet, which raise dust (client/dust.luau).
 local rules = require("@scripts/shared/rules")
-local mannequin = require("@scripts/shared/mannequin")
 local turn = require("@scripts/shared/turn")
 local latest = require("@scripts/client/latest")
 local arm = require("@scripts/client/arm")
 local surfaces = require("@scripts/shared/surfaces")
 local quat = engine.math.quat
 
-local stand = engine.assets.mesh("models/stand.glb")
-local painted = engine.assets.material("materials/mannequin.material")
-
 local brushMaterial = engine.assets.material("materials/brush.material")
 local blueBrush = engine.assets.mesh("models/brush_blue.glb")
 local redBrush = engine.assets.mesh("models/brush_red.glb")
 
+-- The bones that hold the brushes (actors/mannequin.actor exposes them).
 local torso, leftHand, rightHand = "Torso", "Hand.L", "Hand.R"
 
 -- The brushes' models stand along +Y, their middle at the origin, the bristles up. On the back, in the torso's axes (X
@@ -105,10 +100,13 @@ local function pitched(pitch: number): vector
 end
 
 -- What stands in the room, as upright posts: { x, z, radius }.
-local posts = {
-	{ 0, 0, 0.12 }, -- the stand's rod
-	{ surfaces.easel.position.x, surfaces.easel.position.z, 0.42 },
-}
+local function posts()
+	local easel = surfaces.easel()
+	return {
+		{ 0, 0, 0.12 }, -- the stand's rod
+		{ easel.x, easel.z, 0.42 },
+	}
+end
 
 -- How far it is from a point to the first wall or post, along a level direction (of length 1).
 local function clearance(from: vector, along: vector): number
@@ -119,7 +117,7 @@ local function clearance(from: vector, along: vector): number
 	if math.abs(along.z) > 0.001 then
 		free = math.min(free, (rules.roomHalf * math.sign(along.z) - from.z) / along.z)
 	end
-	for _, post in posts do
+	for _, post in posts() do
 		local dx, dz = post[1] - from.x, post[2] - from.z
 		local before = dx * along.x + dz * along.z
 		local aside = dx * along.z - dz * along.x
@@ -194,64 +192,57 @@ local function placeOf(painter, colour: string): (string, string?)
 	return "hands", "rest"
 end
 
--- The stand, from the start: the mannequin hangs on its rod until it comes off.
-local standEntity = nil
-engine.ecs.system("atelier.SpawnStand", {
-	phase = "Startup",
-	side = "client",
-	query = {},
-	run = function(ctx)
-		standEntity = ctx.commands:spawn({
-			["aylo.Transform3D"] = {},
-			["aylo.MeshRenderer"] = { mesh = stand, material = painted },
-		})
-	end,
-})
-
 -- An exit that tips the stand: forward about its base's front edge, by the angle of the exit's `tilt` at the time (back
 -- about its back edge, for a negative angle: the base rocks on its rim, it never goes into the floor). The stand gathers
 -- speed as it falls: the same curve the clip was made on (blend/anim5.py, curve_at).
 local baseRadius = 0.233
-engine.ecs.system("atelier.TipStand", {
+
+-- The time in the clip of the exit; nil out of it. Only the first mannequin, hung on the stand, goes through it.
+local falling = nil
+engine.ecs.system("atelier.FallTime", {
 	phase = "Update",
 	side = "client",
 	query = { read = { "atelier.Painter" } },
-	components = { write = { "aylo.Transform3D" } },
-	after = { "atelier.MoveCamera" },
 	run = function(ctx)
-		local tilt = rules.awaken.tilt
-		if not tilt or not standEntity then
-			return
-		end
+		falling = nil
 		for painter, data in ctx.query do
 			data = latest.of(painter, data)
-			if data.phase == rules.awakening then -- only the first mannequin, hung on the stand, goes through it
-				local transform = ctx:get(standEntity, "aylo.Transform3D")
-				if transform then
-					local angle = curveAt(tilt, data.phaseTime)
-					local rotation = quat.fromEuler(math.rad(angle), 0, 0)
-					local pivot = vector.create(0, 0, if angle >= 0 then baseRadius else -baseRadius)
-					transform.rotation = rotation
-					transform.position = pivot + quat.rotate(rotation, -pivot)
-				end
+			if data.phase == rules.awakening then
+				falling = data.phaseTime
 			end
 		end
 	end,
 })
 
--- A new mannequin: its body, its animator and its two brushes.
+engine.ecs.system("atelier.TipStand", {
+	phase = "Update",
+	side = "client",
+	query = { write = { "aylo.Transform3D" }, with = { "atelier.Stand" } },
+	after = { "atelier.MoveCamera", "atelier.FallTime" },
+	run = function(ctx)
+		if not falling then
+			return
+		end
+		for _, transform in ctx.query do
+			local angle = curveAt(rules.awaken.tilt, falling)
+			local rotation = quat.fromEuler(math.rad(angle), 0, 0)
+			local pivot = vector.create(0, 0, if angle >= 0 then baseRadius else -baseRadius)
+			transform.rotation = rotation
+			transform.position = pivot + quat.rotate(rotation, -pivot)
+		end
+	end,
+})
+
+-- A new mannequin: its two brushes.
 engine.ecs.system("atelier.ShowPainters", {
 	phase = "Update",
 	side = "client",
-	query = { read = { "atelier.Painter" }, without = { "aylo.MeshRenderer" } },
+	query = { with = { "atelier.Painter" } },
 	run = function(ctx)
-		for painter, data in ctx.query do
-			-- Its animator follows the server's from the first snapshot: a client that joins during the cutscene joins it
-			-- where it is.
-			local animator = mannequin.animator({ torso, leftHand, rightHand, "Foot.L", "Foot.R", "Head" })
-			ctx.commands:add(painter, "aylo.Transform3D", {})
-			ctx.commands:add(painter, "aylo.MeshRenderer", { mesh = mannequin.body, material = painted })
-			ctx.commands:add(painter, "aylo.Animator", animator)
+		for painter in ctx.query do
+			if shown[painter.bits] then
+				continue
+			end
 			local brush = function(mesh)
 				return ctx.commands:spawn({
 					["aylo.Transform3D"] = {},

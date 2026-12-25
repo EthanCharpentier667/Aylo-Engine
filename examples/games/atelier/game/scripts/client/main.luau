@@ -1,10 +1,6 @@
--- The client: builds the atelier, gives it its painted look, and draws the mannequins, their paint and the dust they raise.
+-- The client: gives the studio (assets/scenes/studio.scene) its painted look, moves its camera, and draws what the
+-- mannequins do: their brushes, their paint and the dust they raise.
 require("@scripts/client/look")
-require("@scripts/client/room")
-require("@scripts/client/props")
-require("@scripts/client/plants")
-require("@scripts/client/outside")
-require("@scripts/client/lights")
 require("@scripts/client/painter")
 require("@scripts/client/feet")
 require("@scripts/client/splats")
