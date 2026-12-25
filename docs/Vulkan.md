@@ -238,7 +238,8 @@ A tool built on the renderer (the editor, [`Editor.md`](Editor.md)) uses two opt
   it unless `world2D` is false. The preview's own `lines` are appended to the frame's 3D lines before the upload: the
   scene draws the first `_sceneLineVertices`, the preview all of them.
 
-`getFrameStats()` gives the sprites, shapes, overlay items, mesh triangles and textures of the last frame.
+`getFrameStats()` gives the sprites, shapes, overlay items, mesh triangles and textures of the last frame, and how many
+model parts its 3D view drew and skipped ([culling](3d/rendering.md#many-models-rnd)).
 
 ## HDR scene and screen effects
 

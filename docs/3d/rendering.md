@@ -284,6 +284,29 @@ Both stay possible later as an opt-in (`#pragma blend oit`): the parser rejects 
 one breaks no shader. Until then, an intersecting pair is fixed by splitting a mesh, or by `#pragma depth test write`
 on the denser one.
 
+## Many models (RND)
+
+Epic #229, on top of the tasks above. `examples/graphic/render/vulkan/VulkanManyModels` draws a field of models and
+prints the frames per second and the counts of `getFrameStats()`: the load these numbers are measured with.
+
+### Frustum culling (RND-02)
+
+A part of a model is drawn only if its box may be in the view. `contract::renderer::Frustum3D` holds the six planes of a
+view-projection matrix and tells whether it `sees()` a box; both renderers use it.
+
+- **The box.** `computeBounds()` gives the mesh's when it is uploaded, `placeBounds()` puts it in the world: the axis
+  aligned box that holds the turned one. A skinned mesh is not where its bind pose is, so `computeJointBounds()` keeps
+  one box per joint, of the vertices it moves; the box of a pose holds each of them where its joint puts it. A
+  blended vertex is between those places, so it cannot be out of the box.
+- **A shader that moves vertices.** A game shader whose `vertex()` names `VERTEX` (`CompiledShader::movesVertices`) may
+  put the model anywhere: its draws have no box and are always drawn.
+- **Where.** `orderMeshDraws()` leaves the draws out of the frustum out of the order, per picture, as the scene and the
+  preview have their own camera. `recordShadows()` skips, per shadow map, the casters out of the tile's own frustum:
+  they may be out of the camera's and still cast into it.
+- **What it costs.** Six dot products per part and picture. A part out of the view still has its entry in the buffer of
+  draws, which both pictures and the shadow maps share.
+- **What it shows.** `FrameStats::modelParts` and `culledParts`, of the scene, in the editor's Stats panel.
+
 ## Not in this plan
 
 Reflection probes, global illumination, screen-space reflections, volumetrics, clustered or
