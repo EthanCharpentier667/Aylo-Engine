@@ -22,7 +22,6 @@
 #include <Jolt/Physics/Collision/Shape/SubShapeID.h>
 
 #include <algorithm>
-#include <cstddef>
 #include <cstdint>
 #include <format>
 #include <span>
