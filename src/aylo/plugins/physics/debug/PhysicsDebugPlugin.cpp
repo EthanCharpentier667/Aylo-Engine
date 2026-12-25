@@ -34,6 +34,7 @@
 #include "plugins/input/InputPlugin.hpp"
 #include "plugins/physics/Collider.hpp"
 #include "plugins/physics/Collider3D.hpp"
+#include "plugins/physics/ColliderAssets.hpp"
 #include "plugins/physics/ComponentOptions.hpp"
 #include "plugins/physics/Joint.hpp"
 #include "plugins/physics/Joint3D.hpp"
@@ -114,14 +115,14 @@ void drawJoints(contract::renderer::IRenderer& renderer, const PhysicsDebugSetti
 
 /// @brief Draws the chosen 3D entities' collider wireframes and velocity arrows, as 3D lines (a renderer that draws no
 /// 3D gets none).
-void drawDebug3D(contract::renderer::IRenderer& renderer, const PhysicsDebugSettings& settings, Colliders3D& colliders,
-                 Moving3D& moving) {
+void drawDebug3D(contract::renderer::IRenderer& renderer, const PhysicsDebugSettings& settings,
+                 const ColliderAssets& assets, Colliders3D& colliders, Moving3D& moving) {
     if (!renderer.supports3D()) {
         return;
     }
     for (auto [entity, collider, transform, debug] : colliders) {
         if (const contract::renderer::Color* color = colorOf(debug, debug != nullptr && debug->shape, settings)) {
-            renderer.drawLines3D(debugCollider3DLines(collider, transform, *color));
+            renderer.drawLines3D(debugCollider3DLines(collider, transform, *color, assets.get(collider.asset)));
         }
     }
     for (auto [entity, velocity, transform, debug] : moving) {
@@ -140,6 +141,7 @@ void drawDebug3D(contract::renderer::IRenderer& renderer, const PhysicsDebugSett
 /// @details The 3D lines are drawn in the 3D world, under the 2D one, whenever in the frame they are given.
 void drawDebug(
     ecs::NonSendMut<plugins::graphics::Backend> backend, ecs::Res<PhysicsDebugSettings> settings,
+    ecs::Res<ColliderAssets> assets,
     ecs::Query<const Collider, const transform::GlobalTransform2D, ecs::Optional<const PhysicsDebug>> colliders,
     ecs::Query<const Velocity, const transform::GlobalTransform2D, ecs::Optional<const PhysicsDebug>> moving,
     Colliders3D colliders3D, Moving3D moving3D, Joints joints, Joints3D joints3D,
@@ -148,7 +150,7 @@ void drawDebug(
         return;
     }
     contract::renderer::IRenderer& renderer = *backend->renderer;
-    drawDebug3D(renderer, *settings, colliders3D, moving3D);
+    drawDebug3D(renderer, *settings, *assets, colliders3D, moving3D);
     drawJoints(renderer, *settings, joints, places, joints3D, places3D);
     for (auto [entity, collider, transform, debug] : colliders) {
         if (const contract::renderer::Color* color = colorOf(debug, debug != nullptr && debug->shape, *settings)) {
@@ -188,6 +190,7 @@ void PhysicsDebugPlugin::build(ecs::App& app) {
     static_cast<void>(app.getWorld().getComponents().registerType<PhysicsDebug>());
     static_cast<void>(app.getWorld().getEvents().registerType<contract::platform::event::KeyPressed>());
     ecs::Resources& resources = app.getWorld().getResources();
+    resources.insertIfAbsent<ColliderAssets>();  // the PhysicsPlugin's, whichever is built first
     if (_settings) {
         resources.insert(*_settings);
     } else {
