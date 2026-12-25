@@ -388,12 +388,16 @@ workflow, a character in one FBX and each animation in another (`Pose.AClipOfAno
 
 - **In the file**: `rootMotion=true` on a state of the base layer (a state after a `[layer]` is refused), and an
   optional `root="Hips"` in `[animgraph]` ([format.md](format.md#root-motion)).
-- **Taking it out** (`extractRootMotion()`, `Animator.cpp`): after the crossfade is blended and before the other
-  layers, while the animator is in such a state and no script drives it (`direct`). The root is the graph's `root`, or
-  the lowest bone the state's heaviest clip moves (a parentless armature node never moves). It works in model space,
-  through the root's parent matrix: the move along the ground (`x`, `z`) and the turn about `Y` since the last frame
-  (`AnimatorPose::rootLast`), plus the end of the clip and its start when a loop wrapped. The root is then pinned where
-  the clip starts along the ground, its heading taken out; its height stays in the pose.
+- **Taking it out** (`extractRootMotion()`, `Animator.cpp`): on the pose of the state's clip alone, before the crossfade
+  and the other layers are blended in, while the animator is in such a state and no script drives it (`direct`). The
+  root is the graph's `root`, or the lowest bone the state's heaviest clip moves (a parentless armature node never
+  moves). It works in model space, through the root's parent matrix: the move along the ground (`x`, `z`) and the turn
+  about `Y` between the time before the frame's advance and the time after it, plus the end of the clip and its start
+  when a loop wrapped. Both ends are sampled from the clip, nothing is kept from the frame before: a state entered, or
+  a time set by a script or by the server's sync, moves nothing. The root is then pinned where the clip starts along
+  the ground, its heading taken out; its height stays in the pose.
+- **In a crossfade** the motion is the one of the state entered. The pose faded out is pinned too when its state has
+  root motion (`pinFadedRoot()`), whatever the state entered: its move is already in the entity's transform.
 - **The heading** is measured from the clip's first pose (`headingFrom()`): the twist about `Y` of the rotation between
   the two, never the direction of one of the bone's own axes. So a root bone that lies along the ground at rest, whose
   own `z` points up, turns the entity as an upright one does.
