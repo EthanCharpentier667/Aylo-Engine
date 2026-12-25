@@ -124,7 +124,8 @@ scripting, replication  <-  engine  <-  executables, examples
 - `compile_commands.json` (needed by clang-tidy): `xmake project -k compile_commands`.
 - Format: `clang-format -i <files>`. Lint: `clang-tidy -p . <files>`. Both on the changed files:
   `.github/scripts/lint.sh <base>`.
-- The game manual: `uvx zensical build -f manual/mkdocs.yml`.
+- The game manual: `uvx zensical build -f manual/mkdocs.yml`; the published site, every version of it:
+  `uvx --from zensical python manual/build.py site --out build/site`.
 
 CI (`.github/workflows/ci.yml`) builds on Linux, macOS and Windows and lints the changed files. In a stack of pull
 requests (`gh stack`), only the top one runs the checks, on the whole stack.

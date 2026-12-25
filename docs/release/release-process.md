@@ -68,7 +68,8 @@ library fails on the pull request and not on the tag.
    a `-` (`v0.2.0-rc.1`) makes a prerelease.
 4. Review the draft: the notes (pull requests grouped by label, see `.github/release.yml`; edit them freely), and the
    zips: download one, check it against `SHA256SUMS` and `gh attestation verify <zip> --repo EthanCharpentier667/Aylo-Engine`.
-5. Publish the release. This is the only manual step, and it is a human decision.
+5. Publish the release. This is the only manual step, and it is a human decision. Its manual is then published, and
+   becomes the one readers land on ([below](#the-manual-of-each-version)).
 
 To redo a failed release: delete the draft and the tag (`git push --delete origin v0.2.0`), fix, tag again.
 
@@ -86,6 +87,35 @@ then replaces the content of the `nightly` prerelease:
 - A burst of pushes (merged stacked pull requests) builds only the last: a newer push cancels the build of an older one,
   and a publication that finds `main` already moved on does nothing.
 - If a repository rule protects tags, the `nightly` tag must be allowed to move for the workflow.
+
+## The manual of each version
+
+`.github/workflows/manual.yml` publishes the manual and the developer documentation to GitHub Pages, one folder per
+version, with `manual/build.py`:
+
+| Address | What |
+|---|---|
+| `/<version>/`, `/engine/<version>/` | a published release (`0.2.0-alpha.1`), built from its tag |
+| `/nightly/`, `/engine/nightly/` | `main`, its commit in the version selector, with a notice that it is ahead of the last release |
+| `/latest/<page>/`, `/<page>/`, and the same under `/engine/` | a redirection to that page of the last release, or of the nightly when the release does not have it yet |
+
+- **It runs** after a push to `main` that changes `manual/` or `docs/`, and when a release is published, unpublished or
+  deleted. GitHub Pages is only deployed from `main`, so a release starts the workflow again there.
+- **Nothing is kept between two runs**: every published release is built again from its tag, with the theme, notices
+  and selector of `main`. A draft has no manual yet. A page removed from a release's manual cannot come back.
+- **The addresses without a version are a contract**: the launcher links to `getting-started/`, `quickstart/`,
+  `engine-calls/` and `editor/` at the root. They are redirections, so they always lead to the last release.
+- **The last release** is the highest version in SemVer order, prereleases included while there is nothing else.
+- **In a zip**, `xmake package-release` builds the manual of that commit with `manual/build.py offline`: the version of
+  the zip is in the title of the site and at the bottom of each page, and the links open files, so it reads without a
+  server.
+
+To see the whole site locally, build it, then serve its parent folder under the same name:
+
+```sh
+uvx --from zensical python manual/build.py site --out build/www/Aylo-Engine
+python3 -m http.server -d build/www      # http://localhost:8000/Aylo-Engine/
+```
 
 ## The contract with the package task
 
