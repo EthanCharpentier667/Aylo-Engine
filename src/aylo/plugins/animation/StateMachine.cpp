@@ -133,6 +133,8 @@ void enterState(Animator& animator, const AnimGraph& graph, std::size_t state, f
         animator.fromClip = animator.clip;
         animator.fromState = animator.state;
         animator.fromTime = animator.time;
+        animator.fromSpeed = animator.speed;
+        animator.fromLoop = animator.loop;
         animator.fade = 0.0F;
         animator.fadeDuration = fade;
     } else {
