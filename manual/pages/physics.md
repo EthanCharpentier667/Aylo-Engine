@@ -25,6 +25,7 @@ They are ordinary components you spawn with `ctx.commands` and query by name.
 | `aylo.Transform2D` | The pose; write it to move a body |
 
 An entity with a `Collider` and a `Transform` gets a body; without a `RigidBody`, it is a static body (a wall).
+A child of a body adds its shape to it: see [A body made of several shapes](#a-body-made-of-several-shapes).
 
 `aylo.Collider`, the shape and the material. Each shape reads its own fields: `size` for a box, `radius` for a circle,
 `radius` and `halfHeight` for a capsule.
@@ -78,8 +79,8 @@ Read them with `ctx.events.read`:
 
 | Event | When |
 |---|---|
-| `aylo.CollisionStarted`, `aylo.CollisionEnded` | two bodies start or stop touching (`first`, `second` are entities). `CollisionStarted` also has where: `point` and `normal` (vec2) for two 2D bodies, `point3D` and `normal3D` (vec3) for two 3D bodies; the other pair stays zero |
-| `aylo.TriggerEntered`, `aylo.TriggerExited` | a body enters or leaves a sensor |
+| `aylo.CollisionStarted`, `aylo.CollisionEnded` | two colliders start or stop touching. `first` and `second` are their entities, `firstBody` and `secondBody` the entities of their bodies (the same, unless a body is [made of several shapes](#a-body-made-of-several-shapes)). `CollisionStarted` also has where: `point` and `normal` (vec2) for two 2D bodies, `point3D` and `normal3D` (vec3) for two 3D bodies; the other pair stays zero |
+| `aylo.TriggerEntered`, `aylo.TriggerExited` | a collider (`other`) enters or leaves a sensor (`trigger`); `otherBody` and `triggerBody` are the entities of their bodies |
 
 ## Calls
 
@@ -87,23 +88,23 @@ List the ones you use under `calls` and make them with `ctx.call`.
 
 | Call | Arguments | Result |
 |---|---|---|
-| `aylo.physics.raycast` | `origin`, `direction`, `maxDistance`, `mask`, `ignore`, `includeSensors` | `{ hit, entity, point, normal, distance }` |
+| `aylo.physics.raycast` | `origin`, `direction`, `maxDistance`, `mask`, `ignore`, `includeSensors` | `{ hit, entity, point, normal, distance, body }`: `entity` is the one whose collider was hit, `body` the entity of its [body](#a-body-made-of-several-shapes) |
 | `aylo.physics.shapeCast` | the shape fields of a `Collider`, `from`, `direction`, `maxDistance`, the filter | as `raycast` |
 | `aylo.physics.overlap` | the shape fields, `at`, the filter | `{ count, first }` |
 | `aylo.physics.moveAndSlide` | `entity` (its `Collider` is the shape, its mask the filter), `from`, `delta`, `skin`, `maxSlides` | the position it ends at |
 | `aylo.physics.applyForce`, `applyImpulse` | `entity`, `value` | nothing |
 | `aylo.physics.applyTorque` | `entity`, `torque` | nothing |
 | `aylo.physics.setGravity` | `gravity` | nothing |
-| `aylo.physics.raycast3D` | `origin`, `direction` (default `(0, 0, -1)`), `maxDistance`, `mask`, `ignore`, `includeSensors` | `{ hit, entity, point, normal, distance }`, in 3D |
+| `aylo.physics.raycast3D` | `origin`, `direction` (default `(0, 0, -1)`), `maxDistance`, `mask`, `ignore`, `includeSensors` | `{ hit, entity, point, normal, distance, body }`, in 3D |
 | `aylo.physics.applyForce3D`, `applyImpulse3D`, `applyTorque3D` | `entity`, `value` (a vec3) | nothing |
 | `aylo.physics.setGravity3D` | `gravity` (a vec3) | nothing |
 | `aylo.physics.shapeCast3D` | the shape fields of a `Collider3D`, `from`, `rotation` (a quaternion, none by default), `direction` (default `(0, 0, -1)`), `maxDistance`, the filter | as `raycast3D`; `distance` is how far the shape travels before it touches, `0` if it starts inside a body |
 | `aylo.physics.overlap3D` | the shape fields of a `Collider3D`, `at`, `rotation`, the filter | `{ count, first }` |
-| `aylo.physics.moveAndSlide3D` | `entity` (its `Collider3D` is the shape, its mask the filter), `from`, `delta`, `skin` (`0.02`), `maxSlides` (`4`), `stepHeight` (`0`), `maxSlope` (`45`) | `{ position, grounded, groundNormal, ground }`, see [A character in 3D](#a-character-in-3d) |
+| `aylo.physics.moveAndSlide3D` | `entity` (its `Collider3D` is the shape, its mask the filter), `from`, `delta`, `skin` (`0.02`), `maxSlides` (`4`), `stepHeight` (`0`), `maxSlope` (`45`) | `{ position, grounded, groundNormal, ground, groundBody }`, see [A character in 3D](#a-character-in-3d) |
 | `aylo.physics.loadCollider` | `path` (a model or an image) | `asset`, for a `Collider3D`; prefer the `engine.assets.collider` form, see [A level made in Blender](#a-level-made-in-blender) |
 | `aylo.physics.addHeights` | `name`, `columns`, `heights` (a list) | `asset`, for a `Collider3D`; prefer the `engine.assets.heightfield` form, see [A terrain](#a-terrain) |
 
-A null `ignore` (the default) skips no entity.
+A null `ignore` (the default) skips no entity. An entity to `ignore` is skipped with its whole body.
 
 ## Forms
 
@@ -134,7 +135,7 @@ engine.ecs.system("game.Move", {
 
 | Form | Makes | Returns |
 |---|---|---|
-| `engine.physics.raycast(ctx, origin, direction, maxDistance, options)` | `aylo.physics.raycast` | the hit `{ hit, entity, point, normal, distance }`, or `nil` |
+| `engine.physics.raycast(ctx, origin, direction, maxDistance, options)` | `aylo.physics.raycast` | the hit `{ hit, entity, point, normal, distance, body }`, or `nil` |
 | `engine.physics.shapeCast(ctx, shape, from, direction, maxDistance, options)` | `aylo.physics.shapeCast` | as `raycast` |
 | `engine.physics.overlap(ctx, shape, at, options)` | `aylo.physics.overlap` | two values: how many entities the shape covers, and one of them (`nil` for none) |
 | `engine.physics.moveAndSlide(ctx, entity, from, delta, options)` | `aylo.physics.moveAndSlide` | the position it ends at |
@@ -144,7 +145,7 @@ engine.ecs.system("game.Move", {
 | `engine.physics.raycast3D(ctx, origin, direction, maxDistance, options)` | `aylo.physics.raycast3D` | the 3D hit, or `nil` |
 | `engine.physics.shapeCast3D(ctx, shape, from, direction, maxDistance, options)` | `aylo.physics.shapeCast3D` | as `raycast3D` |
 | `engine.physics.overlap3D(ctx, shape, at, options)` | `aylo.physics.overlap3D` | as `overlap` |
-| `engine.physics.moveAndSlide3D(ctx, entity, from, delta, options)` | `aylo.physics.moveAndSlide3D` | `{ position, grounded, groundNormal, ground }` |
+| `engine.physics.moveAndSlide3D(ctx, entity, from, delta, options)` | `aylo.physics.moveAndSlide3D` | `{ position, grounded, groundNormal, ground, groundBody }` |
 | `engine.physics.applyForce3D`, `applyImpulse3D`, `applyTorque3D(ctx, entity, value)` | the call of the same name | nothing |
 | `engine.physics.setGravity3D(ctx, gravity)` | `aylo.physics.setGravity3D` | nothing |
 
@@ -260,6 +261,8 @@ engine.ecs.system("game.Hop", {
     `Collider3D` is used.
 
 A 3D body is placed by its own `Transform3D`, even under a parent: a 3D body with a parent is placed as if it had none.
+A child without an `aylo.RigidBody` is different: it can be part of its parent's body, see
+[A body made of several shapes](#a-body-made-of-several-shapes).
 
 ### A level made in Blender
 
@@ -364,7 +367,8 @@ A first-person or third-person player is a capsule you move yourself: `aylo.phys
   player slides along it but never climbs it, and slides down it if it lands there.
 - With a `stepHeight` above `0`, it **steps up** what stops it if it is no higher than that (a stair, a kerb) and has
   ground on top.
-- It tells you if the player is **`grounded`**, on what (`ground`, an entity) and the ground's `groundNormal`.
+- It tells you if the player is **`grounded`**, on what (`ground`, an entity, and `groundBody`, the entity of its
+  [body](#a-body-made-of-several-shapes)) and the ground's `groundNormal`.
 
 It keeps no speed: you add the gravity to the `delta` yourself, every tick. Give the player an
 `aylo.RigidBody` of type `"kinematic"`, so its body follows the `Transform3D` you write and pushes the dynamic bodies it
@@ -437,6 +441,66 @@ The call fails with `aylo.physics.moveAndSlide3D: entity <n> has no Collider3D` 
 `skin` or `stepHeight` is negative or `maxSlope` is not from `0` to below `90`. Like everything physics does, it gives
 the same result on the server and on a client that predicts its player from the same bodies (see
 [Prediction](networking.md#prediction)).
+
+## A body made of several shapes
+
+A table is a top and four legs, a robot is a chest and a head: one thing that moves as one, with more than one shape.
+Give the parent its collider and its `aylo.RigidBody`, and each other shape to a **child with a collider and no
+`aylo.RigidBody`**. The children join the body of the parent, in 2D and in 3D.
+
+```luau
+engine.ecs.component("game.Part", { fields = { damage = "f32" } })
+
+engine.ecs.system("game.SpawnRobot", {
+	phase = "Startup",
+	run = function(ctx)
+		local robot = ctx.commands:spawn({
+			["aylo.Transform3D"] = { position = vector.create(0, 1, 0) },
+			["aylo.Collider3D"] = { size = vector.create(1, 2, 1) }, -- the chest
+			["aylo.RigidBody"] = { type = "kinematic" },
+			["game.Part"] = { damage = 10 },
+		})
+		local head = ctx.commands:spawn({
+			["aylo.Transform3D"] = { position = vector.create(0, 1.4, 0) }, -- from the robot's centre
+			["aylo.Collider3D"] = { shape = "sphere", radius = 0.4 }, -- the head
+			["game.Part"] = { damage = 50 },
+		})
+		ctx.commands:setParent(head, robot)
+	end,
+})
+```
+
+A hit names the shape that was touched, so the head can hurt more than the chest. `entity` is the part, `body` is the
+robot:
+
+```luau
+engine.ecs.system("game.Shoot", {
+	phase = "Update",
+	calls = { "aylo.physics.raycast3D" },
+	run = function(ctx)
+		local hit = engine.physics.raycast3D(ctx, vector.create(0, 2.4, 5), vector.create(0, 0, -1), 50)
+		local part = hit and ctx:get(hit.entity, "game.Part")
+		if part then
+			print("hit", hit.entity, "of robot", hit.body, "for", part.damage)
+		end
+	end,
+})
+```
+
+The events do the same: `first` and `second` are the shapes, `firstBody` and `secondBody` their bodies. A pair of
+shapes sends its own start and end, so a table that lands on its four legs sends four `aylo.CollisionStarted`.
+
+- **Each shape keeps its own settings**: its `layer` and `mask`, its `friction` and `restitution`, and `sensor`. A child
+  with `sensor = true` is a zone that follows the body: the reach of a sword, the feet of a character.
+- **The mass is the one of the `aylo.RigidBody`**, spread over the shapes. A sensor weighs nothing.
+- **Moving a child** (its `Transform`) moves its shape in the body, and keeps what it touches. Changing its collider,
+  adding or removing a child makes the body again: it keeps its speed, and its contacts start over.
+- **A child with its own `aylo.RigidBody` is another body.** Link it with a [joint](#joints) if it must stay attached; a
+  joint names the entity with the `aylo.RigidBody`, never a part.
+- **A child that is not under a body keeps its own**: without an `aylo.RigidBody` and a collider on an entity above it, it
+  is a wall like any other.
+- A force or an impulse on a part pushes the whole body, and `moveAndSlide` moves the entity's own collider, without its
+  children's.
 
 ## Joints
 
