@@ -12,6 +12,7 @@
 #include <charconv>
 #include <cstddef>
 #include <cstdlib>
+#include <filesystem>
 #include <format>
 #include <functional>
 #include <iterator>
@@ -27,6 +28,7 @@
 
 #include "aylo/ecs/schedule/RunMode.hpp"
 #include "aylo/engine/Exceptions.hpp"
+#include "core/layout/Layout.hpp"
 
 namespace {
 constexpr std::string_view kFlagPrefix = "--";
@@ -157,7 +159,7 @@ std::optional<std::size_t> takeFrameLimit(std::vector<std::string>& args) {
     return count;
 }
 
-ecs::RunMode takeRunMode(std::vector<std::string>& args) {
+ecs::RunMode takeRunMode(std::vector<std::string>& args, const ecs::RunMode fallback) {
     const bool server = std::erase(args, kServerFlag) > 0;
     const bool standalone = std::erase(args, kStandaloneFlag) > 0;
 
@@ -168,6 +170,11 @@ ecs::RunMode takeRunMode(std::vector<std::string>& args) {
     if (server) {
         return ecs::RunMode::kServer;
     }
-    return standalone ? ecs::RunMode::kStandalone : ecs::RunMode::kClient;
+    return standalone ? ecs::RunMode::kStandalone : fallback;
+}
+
+ecs::RunMode defaultRunMode(const std::filesystem::path& programFolder) {
+    return std::filesystem::is_regular_file(programFolder / core::layout::kStandaloneFile) ? ecs::RunMode::kStandalone
+                                                                                           : ecs::RunMode::kClient;
 }
 }  // namespace aylo::engine

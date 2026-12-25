@@ -59,5 +59,7 @@ inline constexpr std::string_view kSignatureExtension = ".sig";  ///< Its signat
 /// @name An exported game
 /// @{
 inline constexpr std::string_view kExportManifest = "export.json";  ///< What was kept, and why.
+/// Next to the program of a single-player game: the program runs both sides by default instead of a client.
+inline constexpr std::string_view kStandaloneFile = "standalone.txt";
 /// @}
 }  // namespace aylo::core::layout

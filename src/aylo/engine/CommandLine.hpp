@@ -8,6 +8,7 @@
 #pragma once
 
 #include <cstddef>
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <optional>
@@ -80,7 +81,14 @@ class AYLO_ENGINE_API CommandLine {
 ///
 /// @param args The arguments, without the program name; the flags are removed, so the engine and the game never see
 /// them.
-/// @return The dedicated server with `--server`, both sides in one world with `--standalone`, a client without either.
+/// @param fallback What runs without either flag: see defaultRunMode().
+/// @return The dedicated server with `--server`, both sides in one world with `--standalone`, else @p fallback.
 /// @throws exceptions::RuntimeError If both flags are given.
-[[nodiscard]] AYLO_ENGINE_API ecs::RunMode takeRunMode(std::vector<std::string>& args);
+[[nodiscard]] AYLO_ENGINE_API ecs::RunMode takeRunMode(std::vector<std::string>& args,
+                                                       ecs::RunMode fallback = ecs::RunMode::kClient);
+
+/// @param programFolder The folder of the program.
+/// @return What the program runs when no flag says it: both sides in one world if the game was exported to be played
+/// alone (`standalone.txt` is next to the program, exporting::ExportRequest::standalone), else a client.
+[[nodiscard]] AYLO_ENGINE_API ecs::RunMode defaultRunMode(const std::filesystem::path& programFolder);
 }  // namespace aylo::engine
