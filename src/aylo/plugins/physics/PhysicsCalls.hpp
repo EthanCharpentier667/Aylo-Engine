@@ -12,12 +12,16 @@
 #include <glm/ext/vector_float3.hpp>
 #include <glm/ext/vector_float4.hpp>
 #include <string_view>
+#include <vector>
 
 #include "aylo/ecs/app/App.hpp"
 #include "aylo/ecs/app/PluginRegistry.hpp"
 #include "aylo/ecs/call/CallTraits.hpp"
 #include "aylo/ecs/entity/Entity.hpp"
-#include "plugins/GlmReflection.hpp"  // IWYU pragma: keep
+#include "aylo/ecs/type/String.hpp"
+#include "core/asset/AssetId.hpp"
+#include "plugins/AssetIdReflection.hpp"  // IWYU pragma: keep
+#include "plugins/GlmReflection.hpp"      // IWYU pragma: keep
 #include "plugins/physics/Collider.hpp"
 #include "plugins/physics/Collider3D.hpp"
 
@@ -42,6 +46,8 @@ inline constexpr std::string_view kShapeCast3DCall = "aylo.physics.shapeCast3D";
 inline constexpr std::string_view kOverlap3DCall = "aylo.physics.overlap3D";        ///< PhysicsWorld::overlap3D().
 inline constexpr std::string_view kMoveAndSlide3DCall =
     "aylo.physics.moveAndSlide3D";  ///< moveAndSlide3D() an entity: a character controller.
+inline constexpr std::string_view kLoadColliderCall = "aylo.physics.loadCollider";  ///< ColliderAssets::load().
+inline constexpr std::string_view kAddHeightsCall = "aylo.physics.addHeights";      ///< ColliderAssets::add().
 
 /// @brief The arguments of `aylo.physics.raycast`: a ray and the QueryFilter of the bodies it sees.
 struct RaycastArguments {
@@ -236,16 +242,37 @@ struct MoveAndSlide3DResult {
 };
 AYLO_ECS_CALL_DATA(MoveAndSlide3DResult, "aylo.physics.MoveAndSlide3DResult", position, grounded, groundNormal, ground);
 
+/// @brief The arguments of `aylo.physics.loadCollider`: asks for the geometry of a mesh or height field collider.
+struct LoadColliderArguments {
+    ecs::String path;  ///< The model (`.gltf`, `.glb`, `.fbx`, `.obj`) or the image, from the assets folder.
+};
+AYLO_ECS_CALL_DATA(LoadColliderArguments, "aylo.physics.LoadColliderArguments", path);
+
+/// @brief The arguments of `aylo.physics.addHeights`: a height field made by the game (ColliderHeights).
+struct AddHeightsArguments {
+    ecs::String name;             ///< Its name: the same on the server and the client, for the same id.
+    std::uint32_t columns{0};     ///< ColliderHeights::columns; the rows follow from the number of heights.
+    std::vector<double> heights;  ///< ColliderHeights::heights.
+};
+AYLO_ECS_CALL_DATA(AddHeightsArguments, "aylo.physics.AddHeightsArguments", name, columns, heights);
+
+/// @brief The result of `aylo.physics.loadCollider` and `aylo.physics.addHeights`.
+struct ColliderAssetResult {
+    core::asset::AssetId asset;  ///< For Collider3D::asset.
+};
+AYLO_ECS_CALL_DATA(ColliderAssetResult, "aylo.physics.ColliderAssetResult", asset);
+
 /// @brief Registers the physics engine calls on @p app, for scripts, on the `aylo.PhysicsWorld` resource: the scene
 /// queries (`raycast`, `shapeCast`, `overlap`), `moveAndSlide`, the body pushes (`applyForce`, `applyImpulse`,
 /// `applyTorque`), `setGravity`, and their 3D counterparts (`raycast3D`, `applyForce3D`, `applyImpulse3D`,
-/// `applyTorque3D`, `setGravity3D`, `shapeCast3D`, `overlap3D`, `moveAndSlide3D`). A body's velocity and position are
-/// set by writing its Velocity and Transform2D. Called by the PhysicsPlugin.
+/// `applyTorque3D`, `setGravity3D`, `shapeCast3D`, `overlap3D`, `moveAndSlide3D`), and the
+/// geometry of the colliders on `aylo.ColliderAssets` (`loadCollider`, `addHeights`). A body's velocity and position
+/// are set by writing its Velocity and Transform2D. Called by the PhysicsPlugin.
 void addPhysicsCalls(ecs::App& app);
 
-/// @brief Registers the plugin's forms on @p registry: `engine.physics`, one form per call above, for a system's `run`
-/// (PhysicsForms.luau). Its library does it on every side, and so does building the plugin, for a program without
-/// libraries.
+/// @brief Registers the plugin's forms on @p registry: `engine.physics`, one form per call above, for a system's `run`,
+/// `engine.assets.collider` and `engine.assets.heightfield` (PhysicsForms.luau). Its library does it on every side, and
+/// so does building the plugin, for a program without libraries.
 void addPhysicsForms(ecs::PluginRegistry& registry);
 
 }  // namespace aylo::plugins::physics

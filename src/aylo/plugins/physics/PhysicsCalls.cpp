@@ -7,12 +7,15 @@
 
 #include "plugins/physics/PhysicsCalls.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <format>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "aylo/ecs/app/App.hpp"
@@ -22,6 +25,7 @@
 #include "aylo/ecs/system/ResourceParam.hpp"
 #include "plugins/physics/Collider.hpp"
 #include "plugins/physics/Collider3D.hpp"
+#include "plugins/physics/ColliderAssets.hpp"
 #include "plugins/physics/MoveAndSlide.hpp"
 #include "plugins/physics/PhysicsWorld.hpp"
 #include "plugins/physics/QueryFilter.hpp"
@@ -189,6 +193,24 @@ void applyTorque3D(ecs::ResMut<PhysicsWorld> world, const Push3DArguments& argum
 void setGravity3D(ecs::ResMut<PhysicsWorld> world, const Gravity3DArguments& arguments) {
     world->setGravity3D(arguments.gravity);
 }
+
+ColliderAssetResult loadCollider(ecs::ResMut<ColliderAssets> assets, const LoadColliderArguments& arguments) {
+    return ColliderAssetResult{.asset = assets->load(arguments.path.view())};
+}
+
+ColliderAssetResult addHeights(ecs::ResMut<ColliderAssets> assets, const AddHeightsArguments& arguments) {
+    const auto count = arguments.heights.size();
+    if (arguments.columns == 0 || count % arguments.columns != 0) {
+        throw exceptions::PhysicsException{std::format("'{}': {} heights do not make rows of {} columns",
+                                                       arguments.name.view(), count, arguments.columns)};
+    }
+    ColliderHeights heights{
+        .columns = arguments.columns, .rows = static_cast<std::uint32_t>(count / arguments.columns), .heights = {}};
+    heights.heights.reserve(count);
+    std::ranges::transform(arguments.heights, std::back_inserter(heights.heights),
+                           [](double height) { return static_cast<float>(height); });
+    return ColliderAssetResult{.asset = assets->add(arguments.name.view(), std::move(heights))};
+}
 }  // namespace
 
 void addPhysicsForms(ecs::PluginRegistry& registry) {
@@ -217,6 +239,8 @@ void addPhysicsCalls(ecs::App& app) {
     app.addCall(std::string{kShapeCast3DCall}, &shapeCast3D);
     app.addCall(std::string{kOverlap3DCall}, &overlap3D);
     app.addCall(std::string{kMoveAndSlide3DCall}, &slide3D);
+    app.addCall(std::string{kLoadColliderCall}, &loadCollider);
+    app.addCall(std::string{kAddHeightsCall}, &addHeights);
 }
 
 }  // namespace aylo::plugins::physics

@@ -15,7 +15,7 @@ engine.physics = {}
 local filterKeys = { "mask", "ignore", "includeSensors" }
 local shapeKeys = { "shape", "size", "radius", "halfHeight", "offset" }
 -- A copy of a collider may carry its other fields: they are allowed, and not read.
-local colliderKeys = { "shape", "size", "radius", "halfHeight", "offset", "sensor", "friction", "restitution", "layer", "mask" }
+local colliderKeys = { "shape", "size", "radius", "halfHeight", "offset", "sensor", "friction", "restitution", "layer", "mask", "asset" }
 
 -- Fails unless `value` is a 2D vector: a table { x, y }.
 local function vec2(form, value, name)
@@ -263,3 +263,50 @@ engine.physics.applyForce3D = pushForm("engine.physics.applyForce3D", "aylo.phys
 engine.physics.applyImpulse3D = pushForm("engine.physics.applyImpulse3D", "aylo.physics.applyImpulse3D", vec3)
 engine.physics.applyTorque3D = pushForm("engine.physics.applyTorque3D", "aylo.physics.applyTorque3D", vec3)
 engine.physics.setGravity3D = gravityForm("engine.physics.setGravity3D", "aylo.physics.setGravity3D", vec3)
+
+-- engine.assets.collider(path) -> the id of a model's triangles, for a Collider3D of shape "mesh": a glTF, FBX or OBJ
+-- file, read when the first body needs it. On the server and the client.
+--
+--   ["aylo.Collider3D"] = { shape = "mesh", asset = engine.assets.collider("models/level.glb") }
+engine.assets.collider = forms.file("engine.assets.collider", "aylo.physics.loadCollider", {})
+
+-- engine.assets.heightfield(image | { name, columns, heights }) -> the id of a terrain's heights, for a Collider3D of
+-- shape "heightfield": the brightness of an image (black 0, white 1), or a list of heights, row by row from -Z, each
+-- row from -X. A height of 0 is the bottom of the collider's box (its size), 1 its top.
+--
+--   local hills = engine.assets.heightfield("terrain/hills.png")
+--   local ramp = engine.assets.heightfield({ name = "ramp", columns = 2, heights = { 0, 1, 0, 1 } })
+--   ["aylo.Collider3D"] = { shape = "heightfield", asset = hills, size = vector.create(200, 20, 200) }
+local heightImage = forms.file("engine.assets.heightfield", "aylo.physics.loadCollider", {})
+
+forms.describe(
+	"engine.assets.heightfield",
+	"(source: string | { name: string, columns: number, heights: { number } }) -> AssetId"
+)
+function engine.assets.heightfield(...)
+	local form = "engine.assets.heightfield"
+	forms.arguments(form, 1, ...)
+	local source = ...
+	if type(source) == "string" then
+		return heightImage(source)
+	end
+	local spec = forms.table(form, source, { "name", "columns", "heights" })
+	local name = forms.string(form, spec, "name")
+	if name == nil or name == "" then
+		forms.fail(form, "missing 'name': the same on the server and the client")
+	end
+	local columns = forms.count(form, spec, "columns")
+	local heights = forms.list(form, spec, "heights")
+	if columns == nil or heights == nil then
+		forms.fail(form, "missing 'columns' or 'heights'")
+	end
+	for index, height in heights do
+		if type(height) ~= "number" then
+			forms.fail(form, "height " .. index .. " must be a number")
+		end
+	end
+	if not engine.hasCall("aylo.physics.addHeights") then
+		return engine.assetId(name)
+	end
+	return forms.call(form, "aylo.physics.addHeights", { name = name, columns = columns, heights = heights })
+end
