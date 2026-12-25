@@ -99,6 +99,7 @@ TEST(AnimStateMachine, PassesTheFirstTransitionWhoseConditionsAllHold) {
     EXPECT_EQ(hero.step(), std::optional<std::size_t>{2});
     EXPECT_FLOAT_EQ(hero.animator.speed, 1.25F);
     EXPECT_FLOAT_EQ(hero.animator.fadeDuration, 0.3F);  // the graph's fade
+    EXPECT_FLOAT_EQ(hero.animator.fromSpeed, 1.0F) << "the walk goes on at its own speed";
 
     // One transition a step: walk, then idle.
     hero.set("speed", 0.0F);

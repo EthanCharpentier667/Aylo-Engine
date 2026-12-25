@@ -155,10 +155,14 @@ TEST(AnimatorSync, AClientFollowsAClipTheServersScriptPlays) {
     pair.server.clip = aylo::plugins::animation::clipId("Wave");
     pair.server.fadeDuration = 0.3F;
     pair.server.speed = 2.0F;
+    pair.client.speed = 0.5F;
+    pair.client.loop = false;
 
     pair.follow();
 
     EXPECT_TRUE(pair.client.direct);
+    EXPECT_FLOAT_EQ(pair.client.fromSpeed, 0.5F) << "the clip faded out goes on as it was";
+    EXPECT_FALSE(pair.client.fromLoop);
     EXPECT_EQ(pair.client.clip, aylo::plugins::animation::clipId("Wave"));
     EXPECT_EQ(pair.client.fromClip, aylo::plugins::animation::clipId("Idle"));
     EXPECT_FLOAT_EQ(pair.client.fadeDuration, 0.3F);
