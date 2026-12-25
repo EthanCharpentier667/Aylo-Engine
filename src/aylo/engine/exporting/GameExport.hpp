@@ -27,6 +27,7 @@ struct ExportRequest {
     std::string engineVersion;      ///< The engine's version, written in `export.json`.
     bool debug{false};              ///< `engine.isDebug` when `project.luau` is read: the runtime's build.
     bool pack{true};                ///< The game in one pack (`game.pak`); false: as a folder (`game/`).
+    bool standalone{false};         ///< A single-player game: it starts with both sides in one window, no server.
     /// @brief What the game's plugin libraries must pass before they are opened to read what they bring: by default
     /// the Engine's own check (plugin::gamePluginVerifier(), their signature in a release build).
     std::function<void(const std::filesystem::path&)> verifyGamePlugin = plugin::gamePluginVerifier();
@@ -59,6 +60,7 @@ struct ExportReport {
 /// - `licenses/THIRD_PARTY_NOTICES.md`: the notices of the binaries kept, from the runtime's `licenses/by-library/`
 ///   (a build folder has none: the report warns);
 /// - `play.sh` (`play.bat` on Windows), which runs the game, and `--server` for a dedicated server;
+/// - `standalone.txt`, with `standalone`: the program and the script then run both sides (defaultRunMode());
 /// - `export.json`: the engine version, the libraries kept and why, the SHA-256 of every file.
 /// @param request What to export.
 /// @return What it made.
