@@ -187,7 +187,7 @@ aylo.Transform3D = { position = (7, 0, -3.4), rotation = (0, -0.069756, 0, 0.997
 aylo.MeshRenderer = { mesh = "models/easel.glb", material = "materials/easel.material", materials = ["materials/easel.material", "materials/canvas.material", "materials/canvas_side.material"] }
 
 [node path="Decor/CornerLeft" instance="props/plant_big.capsule" side=client]
-aylo.Transform3D = { position = (-7.2, 0, -1.2), rotation = (0, 0.34202, 0, 0.939693), scale = (1.1, 1.1, 1.1) }
+aylo.Transform3D = { position = (-7, 0, 3.2), rotation = (0, 0.34202, 0, 0.939693), scale = (1.1, 1.1, 1.1) }
 
 [node path="Decor/Closet" instance="props/plant_big.capsule" side=client]
 aylo.Transform3D = { position = (7.4, 0, -2.2), rotation = (0, 0.866025, 0, 0.5), scale = (0.8, 0.8, 0.8) }
