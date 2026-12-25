@@ -1,0 +1,17 @@
+[capsule format=1]
+
+# The lift: a slider held by the world. Its zone is a sensor among its shapes, so it rises with it.
+[node path="."]
+aylo.Transform3D = {}
+aylo.MeshRenderer = { mesh = "models/lift.glb", material = "materials/wood.material", materials = ["materials/wood.material", "materials/coat_blue.material"] }
+aylo.Collider3D = { size = (1.7, 0.12, 2.1), friction = 0.8, layer = 2 }
+aylo.RigidBody = { mass = 60 }
+aylo.Velocity3D = {}
+aylo.Joint3D = { type = "slider", axis = (0, 1, 0), useLimits = true, lower = 0, upper = 2.26, motor = true, motorForce = 4000 }
+workshop.Driven = { zone = "Zone", speed = 0.9 }
+workshop.Body = {}
+
+[node path="Zone"]
+aylo.Transform3D = { position = (0, 1, 0) }
+aylo.Collider3D = { size = (1.4, 1.8, 1.8), sensor = true, mask = 4 }
+workshop.Zone = {}

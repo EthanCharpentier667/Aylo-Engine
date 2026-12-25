@@ -1,0 +1,26 @@
+[capsule format=1]
+
+# One body of five shapes: the seat here, a leg on each child. No child has an aylo.RigidBody.
+[node path="."]
+aylo.Transform3D = {}
+aylo.MeshRenderer = { mesh = "models/stool.glb", material = "materials/coat_blue.material", materials = ["materials/coat_blue.material", "materials/wood.material"] }
+aylo.Collider3D = { size = (0.36, 0.055, 0.36), offset = (0, 0.2, 0), friction = 0.5, layer = 2 }
+aylo.RigidBody = { mass = 5 }
+aylo.Velocity3D = {}
+workshop.Body = {}
+
+[node path="Leg1"]
+aylo.Transform3D = { position = (-0.128, -0.025, -0.128) }
+aylo.Collider3D = { size = (0.045, 0.41, 0.045), friction = 0.5, layer = 2 }
+
+[node path="Leg2"]
+aylo.Transform3D = { position = (0.128, -0.025, -0.128) }
+aylo.Collider3D = { size = (0.045, 0.41, 0.045), friction = 0.5, layer = 2 }
+
+[node path="Leg3"]
+aylo.Transform3D = { position = (0.128, -0.025, 0.128) }
+aylo.Collider3D = { size = (0.045, 0.41, 0.045), friction = 0.5, layer = 2 }
+
+[node path="Leg4"]
+aylo.Transform3D = { position = (-0.128, -0.025, 0.128) }
+aylo.Collider3D = { size = (0.045, 0.41, 0.045), friction = 0.5, layer = 2 }

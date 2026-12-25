@@ -1,0 +1,17 @@
+{
+  "shader": "shaders/handpainted.glsl",
+  "values": {
+    "baseColor": [
+      0.6885,
+      0.1955,
+      0.1445
+    ],
+    "gloss": 0.0,
+    "highlight": 0.0,
+    "rim": 0.0,
+    "bake": 0.0,
+    "warmth": 0,
+    "strokeScale": 40,
+    "groundShade": 0.0
+  }
+}

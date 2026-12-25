@@ -1,0 +1,10 @@
+[capsule format=1]
+
+# A pot of paint (the Atelier's) that falls. A collider does not follow the scale: its size is the real one.
+[node path="."]
+aylo.Transform3D = { scale = (1.5, 1.5, 1.5) }
+aylo.MeshRenderer = { mesh = "models/paint_pot.glb", material = "materials/tin.material", materials = ["materials/tin.material", "materials/label_red.material", "materials/pot_paint_red.material", "materials/tin.material"] }
+aylo.Collider3D = { size = (0.27, 0.255, 0.27), offset = (0, 0.1275, 0), friction = 0.5, layer = 2 }
+aylo.RigidBody = { mass = 3 }
+aylo.Velocity3D = {}
+workshop.Body = {}

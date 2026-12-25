@@ -1,0 +1,24 @@
+# The mannequin's animation graph: it stands or walks, and its arms throw over that. The server sets the parameters
+# (scripts/server/walk.luau, throw.luau); the clients' animators follow. The clips are the Atelier's.
+[animgraph fade=0.2 root="Root"]
+
+[parameter name="walking" type=bool]
+[parameter name="throw" type=trigger]
+
+[state name="idle" clip="Idle"]
+[state name="walk" clip="Walk"]
+
+[transition from="idle" to="walk" fade=0.15]
+when = { parameter="walking", equals=true }
+[transition from="walk" to="idle" fade=0.25]
+when = { parameter="walking", equals=false }
+
+[layer name="arms"]
+mask = { subtree="Torso" }
+
+[state name="none"]
+[state name="throw" clip="StrikeRight" loop=false]
+
+[transition from="*" to="throw" fade=0.08]
+when = { parameter="throw" }
+[transition from="throw" to="none" exit=1 fade=0.2]

@@ -1,0 +1,9 @@
+[capsule format=1]
+
+[node path="."]
+aylo.Transform3D = {}
+aylo.MeshRenderer = { mesh = "models/domino.glb", material = "materials/coat_cream.material" }
+aylo.Collider3D = { size = (0.08, 0.7, 0.34), friction = 0.4, layer = 2 }
+aylo.RigidBody = { mass = 2 }
+aylo.Velocity3D = {}
+workshop.Body = {}
