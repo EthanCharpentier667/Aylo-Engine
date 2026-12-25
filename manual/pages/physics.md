@@ -100,6 +100,8 @@ List the ones you use under `calls` and make them with `ctx.call`.
 | `aylo.physics.shapeCast3D` | the shape fields of a `Collider3D`, `from`, `rotation` (a quaternion, none by default), `direction` (default `(0, 0, -1)`), `maxDistance`, the filter | as `raycast3D`; `distance` is how far the shape travels before it touches, `0` if it starts inside a body |
 | `aylo.physics.overlap3D` | the shape fields of a `Collider3D`, `at`, `rotation`, the filter | `{ count, first }` |
 | `aylo.physics.moveAndSlide3D` | `entity` (its `Collider3D` is the shape, its mask the filter), `from`, `delta`, `skin` (`0.02`), `maxSlides` (`4`), `stepHeight` (`0`), `maxSlope` (`45`) | `{ position, grounded, groundNormal, ground }`, see [A character in 3D](#a-character-in-3d) |
+| `aylo.physics.loadCollider` | `path` (a model or an image) | `asset`, for a `Collider3D`; prefer the `engine.assets.collider` form, see [A level made in Blender](#a-level-made-in-blender) |
+| `aylo.physics.addHeights` | `name`, `columns`, `heights` (a list) | `asset`, for a `Collider3D`; prefer the `engine.assets.heightfield` form, see [A terrain](#a-terrain) |
 
 A null `ignore` (the default) skips no entity.
 
@@ -214,15 +216,16 @@ ctx.commands:spawn({
 | `aylo.Transform3D` | The pose; write it to move a body |
 
 `aylo.Collider3D`. Each shape reads its own fields: `size` for a box, `radius` for a sphere, `radius` and `halfHeight` for
-a capsule.
+a capsule, `asset` and `size` for a [mesh](#a-level-made-in-blender) or a [height field](#a-terrain).
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `shape` | string | `"box"` | `"box"`, `"sphere"` or `"capsule"` |
-| `size` | vec3 | `(1, 1, 1)` | box: full width, height and depth |
+| `shape` | string | `"box"` | `"box"`, `"sphere"`, `"capsule"`, `"mesh"` or `"heightfield"` |
+| `size` | vec3 | `(1, 1, 1)` | box and height field: full width, height and depth; mesh: the scale of the model along each axis |
 | `radius` | f32 | `0.5` | sphere and capsule: the radius |
 | `halfHeight` | f32 | `0.5` | capsule: half the length of its straight part, along Y |
 | `offset` | vec3 | `(0, 0, 0)` | the shape's center relative to the `Transform3D`, in its axes |
+| `asset` | asset id | none | mesh and height field: the geometry, from `engine.assets.collider` or `engine.assets.heightfield` |
 | `sensor`, `friction`, `restitution`, `layer`, `mask` | | | as for `aylo.Collider` |
 
 The 3D bodies run through the same systems, with the same names (order your systems [as in 2D](#ordering-your-systems),
@@ -258,9 +261,84 @@ engine.ecs.system("game.Hop", {
 
 A 3D body is placed by its own `Transform3D`, even under a parent: a 3D body with a parent is placed as if it had none.
 
+### A level made in Blender
+
+A wall is a box, a hill or a staircase is not. For the shapes a level really has, collide with the triangles of its model:
+`shape = "mesh"`, and the model as its `asset`.
+
+```luau
+-- setup, run by the server and the client
+local level = {
+	model = engine.assets.mesh("models/level.glb"), -- what is drawn (needs aylo.Mesh, client)
+	solid = engine.assets.collider("models/level.glb"), -- what is touched (both sides)
+}
+
+engine.ecs.system("game.SpawnLevel", {
+	phase = "Startup",
+	run = function(ctx)
+		ctx.commands:spawn({
+			["aylo.Transform3D"] = {},
+			["aylo.MeshRenderer"] = { mesh = level.model },
+			["aylo.Collider3D"] = { shape = "mesh", asset = level.solid },
+		})
+	end,
+})
+```
+
+The file is the same as for drawing: glTF (`.glb`, `.gltf`), FBX or OBJ, with every object in it. It is read when the
+first body needs it, once, whatever the number of entities that use it. You can also give a simpler model to collide
+with than the one you draw: a lower-detail `level-solid.glb` is faster and smoother to walk on.
+
+- **A mesh does not fall.** Triangles have no inside, so no weight: a mesh is static, or kinematic (a moving platform).
+  With a dynamic `aylo.RigidBody`, the console says `cannot be a dynamic body` and the entity gets no body. Give the
+  things that fall a box, a sphere or a capsule.
+- **Only the front of a triangle is solid**, the side its normal points to. A floor you fall through usually has its
+  normals flipped (in Blender: *Mesh > Normals > Recalculate Outside*).
+- **`size` is the scale**: `size = vector.create(2, 2, 2)` for a level drawn with a `scale` of 2. As for every body, the
+  `scale` of the `Transform3D` is not used.
+- In a [capsule file](capsule-format.md), name the model by its path: `asset = "models/level.glb"`.
+
+### A terrain
+
+Hills are a grid of heights: `shape = "heightfield"`, over a box of `size`. The heights come from the brightness of an
+image, one per pixel: black is the bottom of the box, white its top.
+
+```luau
+local hills = engine.assets.heightfield("terrain/hills.png")
+-- in a system: 200 m wide and deep, 20 m between the lowest and the highest point
+ctx.commands:spawn({
+	["aylo.Transform3D"] = { position = vector.create(0, 10, 0) }, -- the box's center: black is y = 0
+	["aylo.Collider3D"] = { shape = "heightfield", asset = hills, size = vector.create(200, 20, 200) },
+})
+```
+
+The first row of pixels is at -Z and the first pixel of a row at -X. Use a 16-bit grey PNG for large hills: 8 bits give 256
+heights, which feel like steps over 20 m. `.jpg`, `.bmp` and `.tga` work too, up to 4096 pixels on a side.
+
+Or make the heights yourself, as a list, row by row, `0` for the bottom and `1` for the top:
+
+```luau
+local columns, heights = 65, {}
+for row = 0, 64 do
+	for column = 0, 64 do
+		table.insert(heights, 0.5 + 0.5 * math.noise(column / 16, row / 16))
+	end
+end
+local dunes = engine.assets.heightfield({ name = "dunes", columns = columns, heights = heights })
+```
+
+The server and the client both need the terrain, so make it in a script both run, from the same numbers: `name` gives it
+the same id on the two sides. A height field is static or kinematic, like a mesh, and it is not drawn: draw the model it
+was made from.
+
+!!! note "When a mesh or a terrain has no body"
+    A missing file, a file that cannot be read, or an `asset` nobody asked for: the console says it once, as in
+    `[Physics] Entity 4 has no body: ...` with the reason, and the game goes on. The body appears as soon as the reason
+    is gone.
+
 ### Ask what a 3D shape would touch
 
-`aylo.physics.shapeCast3D` sweeps a shape (a box, a sphere or a capsule, with the fields of a `Collider3D`) from a point
+`aylo.physics.shapeCast3D` sweeps a shape (a box, a sphere or a capsule, never a mesh, with the fields of a `Collider3D`) from a point
 along a direction, and tells you the first body it would touch: a thick ray, for a melee swing or a fat bullet.
 `aylo.physics.overlap3D` tells you which bodies a shape covers where it stands: an explosion, a trigger you test once.
 Both take a `rotation` (a quaternion built with `engine.math.quat`, none by default), so a box can be turned.
@@ -516,5 +594,5 @@ which makes the bodies and the joints for you.
 
 With `"aylo.PhysicsDebug"` in `plugins` (client only), F3 toggles outlines of the colliders, arrows for the velocities and
 lines for the [joints](#joints), in 2D and in 3D (drawn in the 3D world, by a renderer that draws 3D).
-`physicsDebug.drawAll = true` draws them for every entity; otherwise only entities with an `aylo.PhysicsDebug` component
+A mesh or a height field shows its triangles, or only its box above 20,000 of them. `physicsDebug.drawAll = true` draws them for every entity; otherwise only entities with an `aylo.PhysicsDebug` component
 are drawn, its `shape` field showing the collider and the joint.
