@@ -9,8 +9,9 @@
 // were drawn and skipped: a load to measure the renderer with. The camera stands in the middle of the field and turns
 // around, so what is out of the view changes.
 //
-// Options: --models N (1000), --seconds N quits after N seconds, --still keeps the camera from turning,
-// --uncapped does not wait for the screen (vulkan.presentMode "immediate"), --validate turns the validation layer on.
+// Options: --models N (1000), --seconds N quits after N seconds, --still keeps the camera from turning, --msaa N draws
+// with N samples per pixel (vulkan.msaa), --uncapped does not wait for the screen (vulkan.presentMode "immediate"),
+// --validate turns the validation layer on.
 
 #include <array>
 #include <charconv>
@@ -66,7 +67,8 @@ constexpr std::uint32_t kRings = 12;
 // What was asked on the command line.
 struct Options {
     std::uint32_t models = 1000;
-    float seconds = 0.0F;  // 0: until the window is closed.
+    std::uint32_t msaa = 1;  // Samples per pixel: 1, 2 or 4.
+    float seconds = 0.0F;    // 0: until the window is closed.
     bool still = false;
     bool uncapped = false;
     bool validate = false;
@@ -174,6 +176,7 @@ core::config::Settings makeSettings(const Options& options) {
     settings.set("renderer", "vulkan");
     settings.set("window.title", "Vulkan many models");
     settings.set("window.size", std::vector<double>{1280.0, 720.0});
+    settings.set("vulkan.msaa", static_cast<double>(options.msaa));
     if (options.uncapped) {
         settings.set("vulkan.presentMode", "immediate");
     }
@@ -197,6 +200,8 @@ Options readOptions(std::span<char*> arguments) {
         const std::string_view argument{given};
         if (previous == "--models") {
             readNumber(argument, options.models);
+        } else if (previous == "--msaa") {
+            readNumber(argument, options.msaa);
         } else if (previous == "--seconds") {
             readNumber(argument, options.seconds);
         }
