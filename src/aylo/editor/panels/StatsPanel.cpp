@@ -51,6 +51,7 @@ void drawStatsPanel(EditorState& state, const contract::renderer::IRenderer& ren
         line(std::format("Shapes: {}", stats.shapes));
         line(std::format("Overlay items: {}", stats.overlayItems));
         line(std::format("Model parts: {} drawn, {} out of view", stats.modelParts, stats.culledParts));
+        line(std::format("Model draw calls: {}, triangles: {}", stats.modelCalls, stats.modelTriangles));
         line(std::format("Editor triangles: {}", stats.meshTriangles));
         line(std::format("Textures: {}", stats.textures));
         ImGui::Separator();
