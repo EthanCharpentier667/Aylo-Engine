@@ -14,6 +14,7 @@
 #include <glm/geometric.hpp>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <vector>
 
@@ -21,12 +22,14 @@
 #include "TestModels.hpp"
 #include "aylo/ecs/app/App.hpp"
 #include "aylo/ecs/schedule/RunMode.hpp"
+#include "aylo/ecs/world/World.hpp"
 #include "aylo/model/Clip.hpp"
 #include "core/asset/AssetId.hpp"
 #include "core/vfs/DirectorySource.hpp"
 #include "plugins/AssetDirectory.hpp"
 #include "plugins/AssetLoaders.hpp"
 #include "plugins/animation/AnimGraph.hpp"
+#include "plugins/animation/AnimGraphAssets.hpp"
 #include "plugins/animation/AnimationAssets.hpp"
 #include "plugins/animation/AnimationPlugin.hpp"
 #include "plugins/animation/AnimationSides.hpp"
@@ -321,6 +324,38 @@ TEST(AnimationPlugin, GivesAnAnimatorItsPoseAndStopsAClipAtItsEnd) {
     ASSERT_TRUE(pose);
     EXPECT_FALSE(pose->joints.empty());
     EXPECT_FALSE(app.getWorld().getComponents().get<Animator>(entity)->playing);
+}
+
+/// Standalone, the client's side shares the server's animators: following their sync would undo what a script just set.
+TEST(AnimationPlugin, AStandaloneWorldKeepsTheParametersAScriptSets) {
+    aylo::test::plugins::AssetsFolder folder;
+    folder.write("models/bar.glb", aylo::test::plugins::bytesOf(aylo::test::plugins::kSkinnedBarGlb));
+    folder.write("models/bar.animgraph", std::string_view{R"([parameter name="phase" type=float]
+[state name="rest"]
+[state name="bend" clip="Bend"]
+[transition from="rest" to="bend"]
+when = { parameter="phase", above=0.5 }
+)"});
+    aylo::ecs::App app{aylo::ecs::RunMode::kStandalone};
+    app.insertResource(aylo::plugins::AssetDirectory{.path = folder.root()});
+    app.addPlugin(aylo::plugins::transform::TransformPlugin{});
+    app.addPlugin(aylo::plugins::animation::AnimationPlugin{});
+    aylo::ecs::World& world = app.getWorld();
+    const AssetId bar = world.getResources().getMut<AnimationAssets>()->load("models/bar.glb");
+    const AssetId graph =
+        world.getResources().getMut<aylo::plugins::animation::AnimGraphAssets>()->load("models/bar.animgraph");
+    const auto entity = world.spawn();
+    world.getComponents().add(entity, Animator{.skeleton = bar, .graph = graph});
+    for (int frame = 0; frame < 3; ++frame) {
+        app.runFrame();
+    }
+    ASSERT_EQ(world.getComponents().get<Animator>(entity)->state, AssetId::fromPath("rest"));
+
+    aylo::plugins::animation::setParameter(*world.getComponents().getMut<Animator>(entity), AssetId::fromPath("phase"),
+                                           1.0F);
+    app.runFrame();
+
+    EXPECT_EQ(world.getComponents().get<Animator>(entity)->state, AssetId::fromPath("bend"));
 }
 
 TEST(AnimationPlugin, LoadsTheModelsACapsuleNames) {
