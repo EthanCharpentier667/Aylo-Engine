@@ -129,7 +129,8 @@ The corners of the picture fade toward a colour, which draws the eye to the cent
 ## FXAA
 
 Fast approximate antialiasing: finds the edges by their brightness and blurs along them, which smooths the stairs of
-every edge, 2D and 3D, for the cost of one pass. Put it after `tonemap`.
+every edge, 2D and 3D, for the cost of one pass. Put it after `tonemap`. For the edges of the 3D world,
+[multisampling](3d.md#smooth-edges-vulkanmsaa) is sharper: it does not blur the rest of the picture.
 
 | Value | Type | Default | What it does |
 |---|---|---|---|

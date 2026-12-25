@@ -248,6 +248,7 @@ end
 | `vulkan.virtualResolution` | `{ width, height }`: the resolution your game is designed for, scaled to the window |
 | `raylib.virtualResolution` | the same as `vulkan.virtualResolution`, for the renderer `"raylib"` |
 | `vulkan.presentMode` | `"fifo"` (default), `"mailbox"` or `"immediate"` |
+| `vulkan.msaa` | `1` (default), `2` or `4`: samples per pixel of the 3D world, to smooth its edges, see [Smooth edges](3d.md#smooth-edges-vulkanmsaa) |
 | `vulkan.debugging`, `vulkan.layers` | validation, for debugging a GPU problem; `layers` takes `{ "VK_LAYER_KHRONOS_validation" }` |
 
 The `vulkan` section also accepts `engineName`, `extraExtensions`, `minSeverity`, `preferredDeviceType`,
