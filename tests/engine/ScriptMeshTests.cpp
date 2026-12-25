@@ -410,3 +410,53 @@ TEST(ScriptMesh, AScriptDrawsAModelWithItsGltfMaterialsAndReadsItsVertexData) {
     EXPECT_EQ(created.parts.at(0).alphaMode, aylo::contract::renderer::AlphaMode::kMask);
     EXPECT_GE(client.state->staticMeshDraws.size(), 2U);
 }
+
+TEST(ScriptMesh, AScriptListsTheLevelsOfAModel) {
+    // manual/pages/3d.md: "Levels of detail".
+    ClientScripts client;
+    client.assets.writeQuad();
+    ASSERT_EQ(client.run(R"(
+        local near = engine.assets.mesh("models/quad.obj")
+        local far = engine.assets.mesh("models/tri.gltf")
+        engine.ecs.system("game.Setup", {
+            phase = "Startup",
+            side = "client",
+            run = function(ctx)
+                ctx.commands:spawn({ ["aylo.Transform3D"] = {}, ["aylo.Camera3D"] = {} })
+                ctx.commands:spawn({
+                    ["aylo.Transform3D"] = { position = vector.create(0, 0, -50) },
+                    ["aylo.MeshRenderer"] = { mesh = near },
+                    ["aylo.MeshLevels"] = { meshes = { far }, sizes = { 0.2 } },
+                })
+            end,
+        })
+    )"),
+              "");
+
+    for (int frame = 0; frame < 5; ++frame) {
+        client.app.runFrame();
+    }
+
+    // The quad has 6 indices, the triangle 3: the one drawn is the triangle.
+    ASSERT_EQ(client.state->createdStaticMeshes.size(), 2U);
+    ASSERT_FALSE(client.state->staticMeshDraws.empty());
+    const auto drawn = client.state->staticMeshDraws.back().mesh;
+    client.state->staticMeshDraws.clear();
+    ASSERT_EQ(client.run(R"(
+        engine.ecs.system("game.Closer", {
+            phase = "Update",
+            query = { write = { "aylo.Transform3D" }, with = { "aylo.MeshLevels" } },
+            side = "client",
+            run = function(ctx)
+                for entity, transform in ctx.query do
+                    transform.position = vector.create(0, 0, -2)
+                end
+            end,
+        })
+    )"),
+              "");
+    client.app.runFrame();
+    client.app.runFrame();
+    ASSERT_FALSE(client.state->staticMeshDraws.empty());
+    EXPECT_NE(client.state->staticMeshDraws.back().mesh, drawn);
+}
