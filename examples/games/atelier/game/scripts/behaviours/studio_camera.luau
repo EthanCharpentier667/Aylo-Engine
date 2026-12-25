@@ -1,9 +1,21 @@
--- The camera of the scene (its node Camera). Through the cutscene it takes a few slow shots, keyed to the clips: wide on the stand, closing in
--- gently while the mannequin wakes; down with it as it gets off the stand, with a shake when it lands; one shot, nearer, while it looks at itself; then it watches it take its brushes
--- and ends behind it, where it follows this player's mannequin from behind and above, staying inside the room.
+-- The camera of the scene. Through the cutscene it takes a few slow shots, keyed to the clips: wide on the stand,
+-- closing in gently while the mannequin wakes; down with it as it gets off the stand, with a shake when it lands; one shot,
+-- nearer, while it looks at itself; then it watches it take its brushes and ends behind it, where it follows this player's
+-- mannequin from behind and above, staying inside the room.
 local rules = require("@scripts/shared/rules")
-local latest = require("@scripts/client/latest")
+local painters = require("@scripts/client/painters")
 local quat = engine.math.quat
+
+local StudioCamera = engine.behaviour("atelier.StudioCamera", {
+	fields = {
+		offset = "vec3", -- where it follows from: metres from the mannequin's feet, in the room's axes
+		lookHeight = "f32", -- what it looks at: metres over the mannequin's feet
+		smoothing = "f32", -- how fast it follows: higher is tighter
+	},
+	defaults = { offset = { x = 0, y = 1.9, z = 3 }, lookHeight = 1, smoothing = 4 },
+	side = "client",
+	after = { "atelier.WatchPainters" },
+})
 
 -- The shots of the cutscene: at a time (seconds from the start of OnStand), where the camera is and what it looks at,
 -- in the axes of the stand (at the origin, the mannequin facing +Z, its brushes ahead to its left). Between them the
@@ -84,59 +96,32 @@ local function shakeAt(time: number): vector
 	) * amount
 end
 
-local behind = vector.create(0, 1.9, 3.0) -- from the mannequin's feet, in the room's axes (the view looks toward -Z)
-local lookAt = vector.create(0, 1.0, 0)
+function StudioCamera:onUpdate(dt)
+	local mine = painters.mine()
+	local position, target
+	local follow = 1 - math.exp(-self.smoothing * dt)
+	if not mine then
+		position, target = shots[1][2], shots[1][3]
+	elseif mine.phase ~= rules.free then
+		-- On the path, in the axes of the stand: the cutscene is the first mannequin's, hung on it.
+		local time = cutsceneTime(mine.phase, mine.phaseTime)
+		local at, looking = shotAt(time)
+		local shake = shakeAt(time)
+		position = at + shake
+		target = looking + shake * 0.5
+		follow = 1 - math.exp(-20 * dt) -- the path is smooth already: only the server's ticks to hide
+	else
+		local limit = rules.roomHalf - 0.3
+		local wanted = mine.position + rules.vec(self.offset)
+		position = vector.create(math.clamp(wanted.x, -limit, limit), wanted.y, math.clamp(wanted.z, -limit, limit))
+		target = mine.position + vector.create(0, self.lookHeight, 0)
+	end
+	-- Glide there, rather than jump: the same speed whatever the frame rate.
+	local transform = self:getComponent("aylo.Transform3D")
+	local from = transform.position
+	local at = from + (position - from) * follow
+	transform.position = at
+	transform.rotation = quat.slerp(transform.rotation, quat.lookRotation(target - at), follow)
+end
 
--- What this player's mannequin is doing, for the camera; nil until the server sent it.
-local focus = nil
-
-engine.ecs.system("atelier.FindMyPainter", {
-	phase = "Update",
-	side = "client",
-	query = { read = { "atelier.Painter", "net.Owner" } },
-	calls = { "aylo.replication.localClient" },
-	run = function(ctx)
-		local me = engine.net.localClient(ctx)
-		focus = nil
-		for painter, data, owner in ctx.query do
-			data = latest.of(painter, data)
-			if me.connected and owner.client == me.client then
-				focus = { position = rules.vec(data.position), yaw = data.yaw, phase = data.phase, phaseTime = data.phaseTime }
-			end
-		end
-	end,
-})
-
-engine.ecs.system("atelier.MoveCamera", {
-	phase = "Update",
-	side = "client",
-	query = { write = { "aylo.Transform3D" }, with = { "aylo.Camera3D" } },
-	after = { "atelier.FindMyPainter", "atelier.MovePainters" },
-	run = function(ctx)
-		local position, target
-		local follow = 1 - math.exp(-4 * ctx.time.delta)
-		if not focus then
-			position, target = shots[1][2], shots[1][3]
-		elseif focus.phase ~= rules.free then
-			-- On the path, in the axes of the stand: the cutscene is the first mannequin's, hung on it.
-			local time = cutsceneTime(focus.phase, focus.phaseTime)
-			local at, looking = shotAt(time)
-			local shake = shakeAt(time)
-			position = at + shake
-			target = looking + shake * 0.5
-			follow = 1 - math.exp(-20 * ctx.time.delta) -- the path is smooth already: only the server's ticks to hide
-		else
-			local limit = rules.roomHalf - 0.3
-			local wanted = focus.position + behind
-			position = vector.create(math.clamp(wanted.x, -limit, limit), wanted.y, math.clamp(wanted.z, -limit, limit))
-			target = focus.position + lookAt
-		end
-		-- Glide there, rather than jump: the same speed whatever the frame rate.
-		for _, transform in ctx.query do
-			local from = transform.position
-			local at = from + (position - from) * follow
-			transform.position = at
-			transform.rotation = quat.slerp(transform.rotation, quat.lookRotation(target - at), follow)
-		end
-	end,
-})
+return StudioCamera

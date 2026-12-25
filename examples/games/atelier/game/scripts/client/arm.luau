@@ -1,6 +1,6 @@
 -- The arm that paints. While the bristles of a brush are at a surface (the server says where: atelier.Painter's `tip`),
 -- the arm leaves its clip: an IK brings the hand where it holds the brush best, the chest and the head turn toward the
--- paint. client/painter.luau lays the brush from the hand to the bristles.
+-- paint. client/brushes.luau lays the brush from the hand to the bristles.
 local rules = require("@scripts/shared/rules")
 local surfaces = require("@scripts/shared/surfaces")
 local latest = require("@scripts/client/latest")

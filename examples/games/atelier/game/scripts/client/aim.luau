@@ -66,7 +66,7 @@ engine.ecs.system("atelier.Aim", {
 	query = { read = { "aylo.Transform3D", "aylo.Camera3D" } },
 	resources = { read = { "aylo.UiPointer" } },
 	calls = { "aylo.net.sendToServer" },
-	after = { "atelier.KnowMine", "atelier.MoveCamera", "atelier.TipStand", "atelier.Float" },
+	after = { "atelier.KnowMine", "atelier.StudioCamera", "atelier.Stand", "atelier.Float" },
 	run = function(ctx)
 		if not mine or mine.phase ~= rules.free then
 			return

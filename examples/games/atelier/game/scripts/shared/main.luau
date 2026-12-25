@@ -10,11 +10,6 @@ engine.ecs.system("atelier.LoadScene", {
 	end,
 })
 
--- The stand of the scene (props/stand.capsule), which the first mannequin hangs on.
-engine.ecs.component("atelier.Stand", { fields = {
-	taken = "bool", -- a mannequin came off it already: written and read by the server only
-} })
-
 -- The mannequin a player plays (actors/mannequin.actor). The server writes it, every client draws it.
 engine.ecs.component("atelier.Painter", {
 	fields = {
@@ -34,6 +29,11 @@ engine.ecs.component("atelier.Painter", {
 	},
 	replication = "everyChange",
 })
+
+-- A brush of a mannequin (a node of actors/mannequin.actor), which client/brushes.luau puts in its hand or on its back.
+engine.ecs.component("atelier.Brush", { fields = {
+	side = "u32", -- rules.left (the blue brush) or rules.right (the red one)
+} })
 
 -- What only the server keeps about a mannequin: the last action it handed to the animator, and the time since its last
 -- strike.

@@ -7,3 +7,13 @@ atelier.PainterState = {}
 aylo.MeshRenderer = { mesh = "models/mannequin_rigged.glb", material = "materials/mannequin.material" }
 aylo.Animator = { skeleton = "models/mannequin_rigged.glb", graph = "models/mannequin.animgraph", applyRootMotion = false, exposedBones = ["Torso", "Hand.L", "Hand.R", "Foot.L", "Foot.R", "Head"] }
 aylo.Ragdoll = {}
+
+[node path="BlueBrush" side=client]
+aylo.Transform3D = { position = (0.75, 0.055, 0.85), rotation = (0.579228, 0.40558, -0.40558, 0.579228) }
+aylo.MeshRenderer = { mesh = "models/brush_blue.glb", material = "materials/brush.material" }
+atelier.Brush = { side = 1 }
+
+[node path="RedBrush" side=client]
+aylo.Transform3D = { position = (0.95, 0.098, 0.45), rotation = (0.379928, 0.596368, -0.596368, 0.379928) }
+aylo.MeshRenderer = { mesh = "models/brush_red.glb", material = "materials/brush.material" }
+atelier.Brush = { side = 2 }

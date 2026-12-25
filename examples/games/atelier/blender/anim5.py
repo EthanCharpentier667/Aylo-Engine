@@ -9,7 +9,7 @@ STAND_HAND_L = (0.25, -0.02, 0.6)
 STAND_HAND_R = (-0.25, -0.02, 0.6)   # where it stands at the end (the game's rules.awakenOffset: engine (-0.12, 0, 1.22))
 
 # The stand's tilt (degrees forward, about its base's front edge), by frame. Between keys it follows a smooth curve
-# (Hermite: each key's slope from its neighbours, flat at a turn), the same the game draws (client/painter.luau): it
+# (Hermite: each key's slope from its neighbours, flat at a turn), the same the game draws (shared/curve.luau): it
 # falls faster and faster, stops on the floor, swings back faster and faster and slams.
 STAND_TILT3 = [(0, 0), (80, 0), (84, 2), (89, -2), (94, 3), (99, -3), (104, 3), (109, -4), (113, -1), (117, 3),
                (121, 11), (125, 23), (128, 35), (130, 43), (132, 50), (135, 50), (138, 41), (141, 20), (143, -7),
