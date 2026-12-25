@@ -172,7 +172,7 @@ When the actor arrives on a client, the client spawns the part the server does n
 |---|---|
 | The root's replicated components (`game.Ship`) | from the server, as it changes them |
 | The root's other components (`aylo.SpriteRenderer`, `aylo.Collider`, `aylo.Transform2D`...) | from the file, once |
-| `side=client` nodes, and their children | spawned by the client, under the root |
+| `side=client` nodes, with their `side=client` or `both` children | spawned by the client, under the root |
 | `server` and `both` nodes | the server's: they arrive with their replicated components only |
 | Overrides given to `engine.capsule.spawn` | only those of replicated components |
 
