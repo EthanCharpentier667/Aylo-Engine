@@ -45,6 +45,7 @@ src/aylo/plugins/physics/          namespace aylo::plugins::physics
 ├── PhysicsWorld.hpp/.cpp           the resource: one Jolt world (pImpl, no Jolt in the header)
 ├── PhysicsSettings.hpp             how the world is built
 ├── Collider.hpp, RigidBody.hpp     what gameplay writes
+├── ColliderPart.hpp                a child's collider merged into the body above it (section 6)
 ├── Velocity.hpp                    opt-in speed, read and written back
 ├── PhysicsHandle.hpp               internal: entity → body
 ├── ColliderAssets.hpp/.cpp         the triangles and heights of the mesh and height field colliders (section 15)
@@ -55,7 +56,7 @@ src/aylo/plugins/physics/          namespace aylo::plugins::physics
 ├── ComponentOptions.hpp            how Collider and RigidBody are registered (replicated)
 ├── exceptions/PhysicsExceptions.hpp
 ├── detail/                         Jolt only: runtime, math, layers, body settings, contacts, joints, query filters,
-│                                   geometry shapes
+│                                   geometry shapes, compound bodies, child colliders
 └── debug/                          namespace physics::debug: PhysicsDebug, PhysicsDebugSettings, PhysicsDebugPlugin
 ```
 
@@ -97,7 +98,8 @@ All are plain data, reflected with `AYLO_ECS_COMPONENT`, so they can be replicat
 | `Velocity3D` | gameplay and the plugin | no | linear (m/s) and angular (rad/s around each world axis) vec3; opt-in, as `Velocity` |
 | `Joint`, `Joint3D` | gameplay | no | links the entity's body to another one or to the world: [section 16](#16-joints) |
 
-- **An entity gets a body when it has a `Collider` and a `Transform`.** Without a `RigidBody` it is static.
+- **An entity gets a body when it has a `Collider` and a `Transform`.** Without a `RigidBody` it is static, unless it is
+  a child of a body: its collider is then [part of that body](#bodies-made-of-several-colliders).
 - **`Velocity` is opt-in.** Only entities that have one are synced: a `Velocity` gameplay changed is given to the body
   before the step, and a dynamic body writes its velocity back after it.
 - **Forces and impulses are calls, not components:** `PhysicsWorld::applyForce`, `applyImpulse` and `applyTorque`
@@ -163,6 +165,29 @@ engine.settings.physics.unitsPerMeter = 32
 - **Kinematic bodies** move to their `Transform` with `MoveKinematic` (they push dynamic bodies on their way), or at
   their `Velocity` on the ticks gameplay did not move them.
 
+### Bodies made of several colliders
+
+A child with a collider and **no `RigidBody`** is part of the nearest entity above it that has a `RigidBody`, when that
+one has a collider of the same family: the two are one body, which moves as one. A child with a `RigidBody` keeps its
+own, and so does one without such an entity above it (the pieces of a static level). `detail::ChildColliders` finds
+the parts each tick, in 2D and in 3D, and gives them to `createBody` as `ColliderPart`s; a part has no `PhysicsHandle`.
+
+- **One shape.** `detail::makeCompound` puts the parts in a Jolt `StaticCompoundShape`, the body's own collider first.
+  The pose of a part comes from the local poses between it and the body (their scale moves it, and never resizes a
+  collider). The mass is the `RigidBody`'s, spread over the solid parts: a sensor weighs nothing.
+- **A part that moves keeps the body.** `syncParts()` compares the parts with those of the body. Moved only: the
+  body gets a new shape, and keeps its velocity and its contacts. Another collider, a part more or less: it returns
+  false and the body is rebuilt, as for a changed `Collider`.
+- **Each part keeps its own layer, sensor and material.** Jolt has them per body, so the body gets the union of the
+  layers and `detail::PartPairFilter` (a `SimShapeFilter`) decides part by part; `ContactCollector` sets the sensor flag
+  and the material of each contact from the two parts. A kinematic body with a solid and a sensor part asks for the
+  contacts with static bodies, and the filter keeps those of its sensors alone.
+- **What a result names.** The entity is the one whose collider was touched, and `body`, `firstBody`... the entity of its
+  body: the same for a body with one collider, so code written before keeps its meaning. `ignore` on a part or its body
+  skips the whole body, and a force on a part pushes its body.
+- **Limits.** A joint links bodies: it names the entity with the `RigidBody`, not a part. `moveAndSlide` sweeps the
+  entity's own collider only. A mesh or a height field part makes the body impossible to be dynamic.
+
 ## 7. Collision layers
 
 `Collider::layer` names the categories a collider belongs to and `Collider::mask` the ones it collides with: 15
@@ -186,18 +211,19 @@ looks into the other's trees, so a 2D and a 3D body never meet.
 
 | Event | Sent when | Fields |
 |---|---|---|
-| `CollisionStarted` | two solid colliders start touching | `first`, `second`, `point`, `normal` (from first to second) |
-| `CollisionEnded` | they stop touching | `first`, `second` |
-| `TriggerEntered` | a collider enters a sensor | `trigger` (the sensor), `other` |
-| `TriggerExited` | it leaves | `trigger`, `other` |
+| `CollisionStarted` | two solid colliders start touching | `first`, `second`, `point`, `normal` (from first to second), `firstBody`, `secondBody` |
+| `CollisionEnded` | they stop touching | `first`, `second`, `firstBody`, `secondBody` |
+| `TriggerEntered` | a collider enters a sensor | `trigger` (the sensor), `other`, `triggerBody`, `otherBody` |
+| `TriggerExited` | it leaves | `trigger`, `other`, `triggerBody`, `otherBody` |
 
-- **One start and one end per pair of bodies**, whatever the number of contact points or sub-shapes
-  (`detail::ContactCollector` counts them).
+- **One start and one end per pair of colliders**, whatever the number of contact points or triangles
+  (`detail::ContactCollector` counts them). A body [made of several colliders](#bodies-made-of-several-colliders) sends
+  one per part that touches.
 - **Collected during the step, sent after it.** Jolt calls its `ContactListener` inside the step; the collector buffers
   the pairs and `aylo.Physics.Events` sends them on the room's thread, in the ECS.
 - **Sleep is not a separation.** Jolt removes the contacts of bodies that fall asleep; the collector waits until after
   the step (`settle()`) to tell a real separation from a pair that merely went to sleep, so resting bodies do not send
-  false `CollisionEnded`.
+  false `CollisionEnded`. Jolt only does so when no body of the pair is active: leaving a body that sleeps is an end.
 - **No end for destroyed bodies.** A despawned entity, a removed collider or a rebuilt body forgets its pairs.
 - **Two kinematic bodies send no contact.** They go through each other without a `CollisionStarted`; a kinematic
   sensor does see kinematic bodies, with `TriggerEntered` and `TriggerExited` (GyattRider 2 makes its riders sensors
@@ -209,8 +235,8 @@ looks into the other's trees, so a 2D and a 3D body never meet.
 
 | Call | Returns |
 |---|---|
-| `raycast(origin, direction, maxDistance, filter)` | the closest `RayHit` (entity, point, normal, distance) |
-| `raycastAll(...)` | every body hit, closest first, one hit per body |
+| `raycast(origin, direction, maxDistance, filter)` | the closest `RayHit` (entity, point, normal, distance, body) |
+| `raycastAll(...)` | every collider hit, closest first, one hit per collider |
 | `shapeCast(shape, from, direction, maxDistance, filter)` | the first body a swept `Collider` shape would touch |
 | `overlap(shape, at, filter)` | the entities overlapping a shape placed somewhere |
 
@@ -238,7 +264,7 @@ registers (`PhysicsCalls.hpp`), on every side:
 
 | Call | Arguments | Result |
 |---|---|---|
-| `aylo.physics.raycast` | `origin`, `direction`, `maxDistance`, `mask`, `ignore`, `includeSensors` | `{hit, entity, point, normal, distance}` |
+| `aylo.physics.raycast` | `origin`, `direction`, `maxDistance`, `mask`, `ignore`, `includeSensors` | `{hit, entity, point, normal, distance, body}` |
 | `aylo.physics.shapeCast` | the shape fields of a `Collider` (`shape`, `size`, `radius`, `halfHeight`, `offset`), `from`, `direction`, `maxDistance`, the filter | as `raycast` |
 | `aylo.physics.overlap` | the shape fields, `at`, the filter | `{count, first}`: call data holds no list |
 | `aylo.physics.moveAndSlide` | `entity` (its `Collider` is the shape, its mask the filter), `from`, `delta`, `skin`, `maxSlides` | the position it ends at |
@@ -417,7 +443,8 @@ both gets a 3D body (the 2D queries of the systems skip an entity with a `Collid
   `raycast3D` never sees a 2D one. A 2D function of the world called on a 3D body does nothing (and the other way round).
 - **Systems.** The same systems, with the same names, sync both families. `CollisionStarted` gets `point3D` and
   `normal3D` for 3D pairs (`point` and `normal` stay zero), the other events need nothing.
-- **Hierarchy.** A 3D body is placed by its own `Transform3D`, as a root: 3D bodies under a parent come later.
+- **Hierarchy.** A 3D body is placed by its own `Transform3D`, as a root: 3D bodies under a parent come later. The
+  children without a `RigidBody` are [parts of the body](#bodies-made-of-several-colliders), as in 2D.
 - **Queries.** `raycast3D` and `raycastAll3D`, `shapeCast3D` (a `Collider3D` shape swept with a rotation, as a quaternion
   x, y, z, w: `RShapeCast::sFromWorldTransform`) and `overlap3D` (`CollideShape`, placed by the shape's centre of mass),
   in `PhysicsWorld3D.cpp`.
@@ -437,7 +464,7 @@ both gets a 3D body (the 2D queries of the systems skip an entity with a `Collid
     - A query cannot use them as its shape (`shapeCast3D`, `overlap3D`, `moveAndSlide3D`).
 - **Character controller.** `moveAndSlide3D()` (`MoveAndSlide.cpp`) moves a `Collider3D` upright by a delta without
   stepping the world, like `moveAndSlide`, and returns a `Slide3DResult` (`position`, `grounded`, `groundNormal`,
-  `ground`). It is built on `shapeCast3D` alone, not Jolt's `CharacterVirtual`, so it keeps no state and gives the same
+  `ground`, `groundBody`). It is built on `shapeCast3D` alone, not Jolt's `CharacterVirtual`, so it keeps no state and gives the same
   result on every side, as the 2D one. One move is three passes:
   1. **Across** (the delta less its Y): each cast stops the shape a skin away and slides the rest along the surface. A
      surface whose normal's Y is below `cos(maxSlope)` is a wall: when sliding along it would gain height, the rest
