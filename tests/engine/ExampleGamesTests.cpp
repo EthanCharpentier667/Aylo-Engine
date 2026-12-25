@@ -7,6 +7,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <filesystem>
 #include <glm/ext/vector_float3.hpp>
@@ -15,6 +16,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "aylo/ecs/app/App.hpp"
 #include "aylo/ecs/app/AppExit.hpp"
@@ -37,11 +39,14 @@ using aylo::plugins::transform::Transform3D;
 /// @brief Where the named entities of a game are, by name.
 using Poses = std::map<std::string, Transform3D>;
 
+/// @brief Where to put entities of a game, by name.
+using Places = std::vector<std::pair<std::string, glm::vec3>>;
+
 /// @brief What a test does to a game, and what it sees of it.
 struct Watch {
-    std::map<std::string, glm::vec3> moved;  ///< Where to put some entities, once they are there.
-    std::uint32_t ticks = 0;                 ///< The fixed ticks to run.
-    std::shared_ptr<Poses> poses;            ///< The poses after the last tick, read once the game has stopped.
+    Places moved;                  ///< Where to put some entities, once they are there.
+    std::uint32_t ticks = 0;       ///< The fixed ticks to run.
+    std::shared_ptr<Poses> poses;  ///< The poses after the last tick, read once the game has stopped.
 };
 AYLO_ECS_RESOURCE(Watch, "test.games.Watch");
 
@@ -51,7 +56,8 @@ void watchGame(aylo::ecs::Query<const aylo::ecs::Name, Transform3D> named, aylo:
     const bool last = time->tick >= watch->ticks;
     for (auto [entity, name, transform] : named) {
         const std::string called{name.value.view()};
-        if (const auto to = watch->moved.find(called); to != watch->moved.end()) {
+        if (const auto to = std::ranges::find(watch->moved, called, &Places::value_type::first);
+            to != watch->moved.end()) {
             transform->position = to->second;
             watch->moved.erase(to);
         }
@@ -67,7 +73,7 @@ void watchGame(aylo::ecs::Query<const aylo::ecs::Name, Transform3D> named, aylo:
 /// @brief Runs the server of a game of examples/games for some fixed ticks.
 /// @param moved Where to put some of its entities at the start, by name.
 /// @return The poses at the end.
-Poses runServer(std::string_view game, std::uint32_t ticks, std::map<std::string, glm::vec3> moved) {
+Poses runServer(std::string_view game, std::uint32_t ticks, Places moved) {
     const auto poses = std::make_shared<Poses>();
     aylo::engine::EngineConfig config{.mode = aylo::ecs::RunMode::kServer,
                                       .game = std::filesystem::path{AYLO_EXAMPLE_GAMES} / game / "game",
