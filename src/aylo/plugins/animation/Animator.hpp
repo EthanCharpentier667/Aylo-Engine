@@ -140,17 +140,14 @@ struct AnimatorPose {
     /// the ones already bound, and the pose still copies and moves without throwing, as a component must. A copy of
     /// the pose shares them: a bound clip never changes.
     std::vector<std::shared_ptr<const BoundAnimatorClip>> clips;
-    Pose from;                       ///< Scratch: the pose of the clip faded out.
-    Pose motion;                     ///< Scratch: the pose of one clip of a blend.
-    Pose layer;                      ///< Scratch: the pose of a layer.
-    Pose layerFrom;                  ///< Scratch: the pose of a layer's state faded out.
-    Pose reference;                  ///< Scratch: the first key of an additive layer's clips.
-    std::vector<float> mask;         ///< Scratch: a layer's weight on each bone.
-    std::vector<float> lengths;      ///< How long each layer's time runs (a clip's seconds, 1 for a blend); 0: nothing.
-    float syncAge = 0.0F;            ///< On a server: seconds since the AnimatorSync's times were written.
-    bool rootKnown = false;          ///< Whether rootLast is the root's pose of the frame before, in rootState.
-    BoneTransform rootLast;          ///< The root bone's local pose the frame before, before it was pinned.
-    core::asset::AssetId rootState;  ///< The state rootLast was in.
+    Pose from;                   ///< Scratch: the pose of the clip faded out.
+    Pose motion;                 ///< Scratch: the pose of one clip of a blend.
+    Pose layer;                  ///< Scratch: the pose of a layer.
+    Pose layerFrom;              ///< Scratch: the pose of a layer's state faded out.
+    Pose reference;              ///< Scratch: the first key of an additive layer's clips.
+    std::vector<float> mask;     ///< Scratch: a layer's weight on each bone.
+    std::vector<float> lengths;  ///< How long each layer's time runs (a clip's seconds, 1 for a blend); 0: nothing.
+    float syncAge = 0.0F;        ///< On a server: seconds since the AnimatorSync's times were written.
     std::vector<std::string> rootWarned;        ///< The root names reported missing, once each.
     std::vector<float> followedTimes;           ///< On a client: the times of the last AnimatorSync followed.
     std::vector<core::asset::AssetId> boneIds;  ///< boneId() of each bone's name, in the skeleton's order.
