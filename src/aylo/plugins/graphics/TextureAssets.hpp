@@ -52,7 +52,7 @@ class AYLO_PLUGIN_GRAPHICS_API TextureAssets {
     /// @brief One texture.
     struct Entry {
         std::string path;                       ///< Its path, or its name for an image given in memory.
-        contract::renderer::TextureDesc desc;   ///< Filter and repeat mode; the size is filled once loaded.
+        contract::renderer::TextureDesc desc;   ///< Filter and repeat mode; the rest is filled once loaded.
         AssetState state{AssetState::kQueued};  ///< Where it is in its loading.
         contract::renderer::TextureId texture;  ///< The renderer's id, once loaded.
         std::vector<std::byte> encoded;         ///< The file's bytes, for an image given in memory; freed once loaded.
@@ -81,7 +81,8 @@ class AYLO_PLUGIN_GRAPHICS_API TextureAssets {
     /// @return The number of textures known, whatever their state.
     [[nodiscard]] std::size_t getCount() const noexcept;
 
-    /// @brief Asks for the image file at @p path (PNG, JPEG, BMP, TGA...), read from the disk by updateTextures().
+    /// @brief Asks for the image file at @p path (PNG, JPEG, BMP, TGA, KTX2...), read from the disk by
+    /// updateTextures().
     /// @param desc The filter and repeat mode; its size is ignored. Ignored if the texture was already asked for: the
     /// first request wins.
     /// @return Its id (AssetId::fromPath()), at once: put it in components, the texture is drawn once loaded.
@@ -151,9 +152,10 @@ class AYLO_PLUGIN_GRAPHICS_API TextureAssets {
 };
 AYLO_ECS_RESOURCE(TextureAssets, "aylo.TextureAssets");
 
-/// @brief Destroys the textures unloaded since the last call, then loads the queued ones: decodes each image (through
-/// stb_image, from its file or from the bytes given to load()) into RGBA pixels, or takes the pixels given to
-/// loadPixels(), and creates the texture in @p renderer. Called by the GraphicsPlugin each frame, on the main thread.
+/// @brief Destroys the textures unloaded since the last call, then loads the queued ones: decodes each image (from its
+/// file or from the bytes given to load()) into RGBA pixels, or into the format of the GPU for a KTX2 one, or takes the
+/// pixels given to loadPixels(), and creates the texture in @p renderer. Called by the GraphicsPlugin each frame, on
+/// the main thread.
 /// @details An image that cannot be read, decoded or created is marked AssetState::kFailed with the reason, which is
 /// also printed: one missing texture does not stop the game.
 AYLO_PLUGIN_GRAPHICS_API void updateTextures(TextureAssets& assets, contract::renderer::IRenderer& renderer);

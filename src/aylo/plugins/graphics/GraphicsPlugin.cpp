@@ -511,7 +511,7 @@ void GraphicsPlugin::build(ecs::App& app) {
     resources.insertIfAbsent<TextureAssets>();
     resources.getMut<TextureAssets>()->setSource(assetSourceOf(resources));
     // An image a capsule names is loaded as engine.assets.texture would, with its defaults (AssetLoaders.hpp).
-    addAssetLoader(resources, {".png", ".jpg", ".jpeg", ".bmp", ".tga", ".hdr"},
+    addAssetLoader(resources, {".png", ".jpg", ".jpeg", ".bmp", ".tga", ".hdr", ".ktx2"},
                    [&resources](const std::filesystem::path& path) {
                        static_cast<void>(resources.requireMut<TextureAssets>()->load(path));
                    });

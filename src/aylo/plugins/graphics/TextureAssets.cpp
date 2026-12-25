@@ -28,6 +28,7 @@
 #include "core/vfs/DirectorySource.hpp"
 #include "core/vfs/FileSource.hpp"
 #include "plugins/graphics/ImageDecoding.hpp"
+#include "plugins/graphics/Ktx2Decoding.hpp"
 
 namespace aylo::plugins::graphics {
 namespace {
@@ -153,9 +154,19 @@ void updateTextures(TextureAssets& assets, contract::renderer::IRenderer& render
                 assets.setLoaded(id, renderer.createTexture(desc, entry.pixels), desc);
                 continue;
             }
-            const DecodedImage image =
-                decodeImage(entry.path, entry.encoded.empty() ? core::vfs::readBytes(assets.getSource(), entry.path)
-                                                              : entry.encoded);
+            const std::vector<std::byte> file =
+                entry.encoded.empty() ? core::vfs::readBytes(assets.getSource(), entry.path) : entry.encoded;
+            if (isKtx2(file)) {
+                const DecodedTexture decoded = decodeKtx2(
+                    entry.path, file, desc,
+                    [&renderer](contract::renderer::TextureFormat format, contract::renderer::TextureLayout layout,
+                                contract::renderer::TextureEncoding encoding) {
+                        return renderer.supportsTexture(format, layout, encoding);
+                    });
+                assets.setLoaded(id, renderer.createTexture(decoded.desc, decoded.pixels), decoded.desc);
+                continue;
+            }
+            const DecodedImage image = decodeImage(entry.path, file);
             desc.size = image.size;
             if (image.hdr) {
                 desc.encoding = contract::renderer::TextureEncoding::kHdr;
