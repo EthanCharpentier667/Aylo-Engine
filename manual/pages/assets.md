@@ -20,7 +20,7 @@ mygame/game/
 
 | Kind | Files | Loaded by | Needs the plugin | Page |
 |---|---|---|---|---|
-| Image | `.png`, `.jpg`, `.jpeg`, `.bmp`, `.tga`, `.hdr`; a `.gif` (its first frame) loads with `engine.assets.texture`, not by its path | `engine.assets.texture` | `aylo.graphics` | [Drawing in 2D](drawing-2d.md) |
+| Image | `.png`, `.jpg`, `.jpeg`, `.bmp`, `.tga`, `.hdr`, [`.ktx2`](#ktx2-textures); a `.gif` (its first frame) loads with `engine.assets.texture`, not by its path | `engine.assets.texture` | `aylo.graphics` | [Drawing in 2D](drawing-2d.md) |
 | Atlas | `.atlas`, or an Aseprite or TexturePacker `.json` | `engine.assets.atlas` | `aylo.Sprite` | [below](#atlases) |
 | Sound | `.wav`, `.ogg` (Vorbis), `.mp3`, `.flac` | `engine.assets.sound` | `aylo.audio` | [Audio](audio.md) |
 | Font | a msdf-atlas-gen `.json` next to its `.png` | `engine.assets.font` | `aylo.Text` | [Text and fonts](text.md) |
@@ -47,6 +47,76 @@ Every asset has an **id**, the same on every machine, which components and calls
 
 The three give the same id for the same file, so you can mix them. A server has no textures or sounds: the forms there
 skip the loading and still return the id, so one script serves both sides.
+
+## KTX2 textures
+
+A `.ktx2` file holds an image made for the graphics card: it stays compressed in its memory, 4 times smaller than a PNG
+once loaded, it starts faster, and it carries smaller versions of itself (mip levels), so a floor seen from far does
+not sparkle. Use it for the textures of a 3D world, where there are many and they are large. Keep PNG for pixel art,
+icons and atlases: the compression blurs hard edges a little, and an atlas packs its images on the processor, which a
+`.ktx2` is not for.
+
+You name it like any image:
+
+```luau
+local bricks = engine.assets.texture("walls/bricks.ktx2", { linear = true, wrap = true })
+```
+
+Make one with the `ktx` command of [KTX-Software](https://github.com/KhronosGroup/KTX-Software/releases) (4.3 or
+newer):
+
+```sh
+# A colour: an image you see.
+ktx create --format R8G8B8A8_SRGB --generate-mipmap --encode uastc --zstd 18 bricks.png bricks.ktx2
+# Data: a normal map, a roughness map, a mask.
+ktx create --format R8G8B8A8_UNORM --assign-tf linear --generate-mipmap --encode uastc --zstd 18 \
+    bricks_normal.png bricks_normal.ktx2
+```
+
+`--encode uastc` and `--encode basis-lz` (smaller files, lower quality) are read on every machine: the engine turns
+them into what its graphics card reads, ASTC on a Mac, BC7 on the others. A file already in BC1, BC3, BC4, BC5, BC6H,
+BC7
+or ASTC loads as it is, on the machines whose card reads it.
+
+| | Vulkan | raylib |
+|---|---|---|
+| `uastc`, `basis-lz` | compressed on the card | decompressed when loaded: 4 times the memory |
+| BCn, ASTC | if the card reads it | no |
+| RGB and RGBA, 8 bits a channel, half or full floats | yes | yes |
+| Mip levels | yes | yes |
+| Texture arrays and cubes | yes | no |
+
+- **Transparency.** An image whose colours fade out with its alpha is decompressed when loaded, since the engine must
+  multiply its colours by its alpha: it takes the memory of a PNG. An alpha channel that is opaque everywhere costs
+  nothing. Do not use BC3, BC7 or ASTC files for a transparent image: its edges would be too bright.
+- **Models.** A glTF file can use them (`KHR_texture_basisu`): a tool such as `gltf-transform` converts all the images
+  of a `.glb` at once.
+- **What it is, the file says**: sRGB for colours, linear for data. You have nothing to tell the engine.
+
+### Arrays and cubes
+
+A `.ktx2` can hold several images of the same size, which a [shader](materials.md) picks by number, or the six faces of
+a cube, picked by direction. A cube also makes a [sky](lights.md#the-sky).
+
+```sh
+ktx create --format R8G8B8A8_SRGB --layers 3 --generate-mipmap --encode uastc --zstd 18 \
+    grass.png sand.png rock.png ground.ktx2
+ktx create --format R8G8B8A8_SRGB --cubemap --encode uastc --zstd 18 \
+    right.png left.png top.png bottom.png front.png back.png sky.ktx2
+```
+
+Used as a plain image (a sprite, a model's texture), an array or a cube shows its first image.
+
+### When one does not load
+
+| Message | Cause |
+|---|---|
+| `the GPU or the renderer cannot read BC7 textures: encode it in Basis Universal ('--encode uastc')...` | A format this card does not read, or the raylib renderer |
+| `this renderer draws no texture arrays and no cubes` | The raylib renderer: use Vulkan |
+| `its format (VkFormat 9) is not supported: RGB, RGBA, BCn, ASTC or Basis Universal` | One or two channels, 16-bit integers... Convert it to `R8G8B8A8_UNORM` |
+| `only 2D images, arrays of them and cubes, not a 1D or 3D texture`, `an array of cubes is not supported` | Another kind of texture |
+| `its rows go from the bottom to the top...` | Made for OpenGL: add `--convert-texcoord-origin top-left` |
+| `a KTX2 texture is for the GPU, its pixels cannot be read here: use a PNG` | Given to an atlas or a height field, which read the image on the processor |
 
 ## Atlases
 

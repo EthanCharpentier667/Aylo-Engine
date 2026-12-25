@@ -109,6 +109,14 @@ local meadow = engine.assets.texture("skies/meadow.hdr")
 ctx.commands:spawn({ ["aylo.Environment3D"] = { skyTexture = meadow, ambient = vector.create(0, 0, 0) } })
 ```
 
+```luau
+-- The six faces of a cube, in one KTX2 file.
+local space = engine.assets.texture("skies/space.ktx2")
+ctx.commands:spawn({ ["aylo.Environment3D"] = { skyTexture = space } })
+```
+
+- A cube is a [KTX2 texture](assets.md#arrays-and-cubes), its faces in the order +X, -X, +Y, -Y, +Z, -Z. The +Z face is
+  the one a camera without rotation sees, +X is on its right and +Y above. Vulkan only, as the sky itself.
 - A Radiance `.hdr` image keeps colours brighter than white, a sun for instance, which lights much better than a PNG.
   Free ones are on Poly Haven, as "HDRIs".
 - With a sky lighting the world, set `ambient` low or to `0`: the sky gives the light around.
