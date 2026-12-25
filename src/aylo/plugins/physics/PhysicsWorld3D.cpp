@@ -34,16 +34,19 @@
 #include <glm/ext/vector_float4.hpp>
 #include <glm/geometric.hpp>
 #include <optional>
+#include <string_view>
 #include <vector>
 
 #include "aylo/ecs/entity/Entity.hpp"
 #include "plugins/physics/Collider3D.hpp"
+#include "plugins/physics/ColliderAssets.hpp"
 #include "plugins/physics/PhysicsHandle.hpp"
 #include "plugins/physics/PhysicsWorld.hpp"
 #include "plugins/physics/QueryFilter.hpp"
 #include "plugins/physics/RigidBody.hpp"
 #include "plugins/physics/Velocity3D.hpp"
 #include "plugins/physics/detail/BodySettings.hpp"
+#include "plugins/physics/detail/GeometryShapes.hpp"
 #include "plugins/physics/detail/JoltMath.hpp"
 #include "plugins/physics/detail/QueryFilters.hpp"
 #include "plugins/physics/detail/WorldImpl.hpp"
@@ -88,8 +91,11 @@ glm::vec3 PhysicsWorld::getGravity3D() const noexcept { return _impl->gravity3D;
 void PhysicsWorld::setGravity3D(const glm::vec3& gravity) noexcept { _impl->gravity3D = gravity; }
 
 PhysicsHandle PhysicsWorld::createBody3D(ecs::Entity entity, const Collider3D& collider, const RigidBody* body,
-                                         const transform::Transform3D& at) {
-    const JPH::BodyCreationSettings settings = detail::makeBodySettings3D(collider, body, at, entity.getBits());
+                                         const transform::Transform3D& at, const ColliderAssets::Entry* geometry) {
+    const JPH::RefConst<JPH::Shape> triangles =
+        detail::isGeometry(collider.shape) ? _impl->geometry.shapeOf(collider, geometry) : nullptr;
+    const JPH::BodyCreationSettings settings =
+        detail::makeBodySettings3D(collider, body, at, entity.getBits(), triangles);
     JPH::BodyInterface& bodyInterface = _impl->system.GetBodyInterface();
 
     JPH::Vec3 linearVelocity = JPH::Vec3::sZero();
@@ -124,6 +130,17 @@ PhysicsHandle PhysicsWorld::createBody3D(ecs::Entity entity, const Collider3D& c
     entry.remember3D(at.position, at.rotation);
     _impl->bodies.insert_or_assign(entity.getBits(), entry);
     return PhysicsHandle{.body = id.GetIndexAndSequenceNumber()};
+}
+
+bool PhysicsWorld::refuseBody3D(ecs::Entity entity, std::string_view reason) {
+    static_cast<void>(destroyBody(entity));
+    Impl::Refusal& refusal = _impl->refused[entity.getBits()];
+    refusal.seenPass = _impl->pass;
+    if (refusal.reason == reason) {
+        return false;
+    }
+    refusal.reason = reason;
+    return true;
 }
 
 bool PhysicsWorld::touchBody3D(ecs::Entity entity, bool hasRigidBody) noexcept {

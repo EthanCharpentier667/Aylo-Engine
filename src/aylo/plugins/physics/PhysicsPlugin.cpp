@@ -10,7 +10,10 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <filesystem>
+#include <format>
 #include <glm/ext/vector_float2.hpp>
+#include <iostream>
 #include <iterator>
 #include <optional>
 #include <span>
@@ -27,6 +30,7 @@
 #include "aylo/ecs/hierarchy/Parent.hpp"
 #include "aylo/ecs/query/Query.hpp"
 #include "aylo/ecs/query/QueryTerms.hpp"
+#include "aylo/ecs/resource/Resources.hpp"
 #include "aylo/ecs/schedule/Phase.hpp"
 #include "aylo/ecs/schedule/RunMode.hpp"
 #include "aylo/ecs/schedule/Schedules.hpp"
@@ -34,8 +38,11 @@
 #include "aylo/ecs/system/ResourceParam.hpp"
 #include "aylo/ecs/system/Side.hpp"
 #include "aylo/ecs/time/Time.hpp"
+#include "plugins/AssetDirectory.hpp"
+#include "plugins/AssetLoaders.hpp"
 #include "plugins/physics/Collider.hpp"
 #include "plugins/physics/Collider3D.hpp"
+#include "plugins/physics/ColliderAssets.hpp"
 #include "plugins/physics/CollisionEvents.hpp"
 #include "plugins/physics/ComponentOptions.hpp"
 #include "plugins/physics/Joint.hpp"
@@ -47,6 +54,7 @@
 #include "plugins/physics/RigidBody.hpp"
 #include "plugins/physics/Velocity.hpp"
 #include "plugins/physics/Velocity3D.hpp"
+#include "plugins/physics/exceptions/PhysicsExceptions.hpp"
 #include "plugins/transform/Transform.hpp"
 #include "plugins/transform/TransformMath.hpp"
 #include "plugins/transform/TransformPlugin.hpp"
@@ -99,19 +107,36 @@ transform::Transform2D poseOf(const transform::WorldPoses& poses, ecs::Entity en
     return transform::Transform2D{.position = pose.position, .rotation = pose.rotation, .scale = pose.scale};
 }
 
+/// @brief Creates an entity's 3D body. A mesh or a height field that cannot be one (a missing or unreadable file, a
+/// dynamic body) is reported once and leaves the entity without a body, until its components or its asset allow one.
+void createBody3D(PhysicsWorld& world, ColliderAssets& assets, ecs::Commands& commands, ecs::Entity entity,
+                  const Collider3D& collider, const RigidBody* body, const transform::Transform3D& transform) {
+    if (collider.shape != Shape3DType::kMesh && collider.shape != Shape3DType::kHeightfield) {
+        commands.entity(entity).add(world.createBody3D(entity, collider, body, transform));
+        return;
+    }
+    try {
+        commands.entity(entity).add(world.createBody3D(entity, collider, body, transform, assets.read(collider.asset)));
+    } catch (const exceptions::PhysicsException& error) {
+        if (world.refuseBody3D(entity, error.what())) {
+            std::cerr << std::format("[Physics] Entity {} has no body: {}\n", entity.getIndex(), error.what());
+        }
+    }
+}
+
 /// @brief Creates the 3D bodies, as syncBodies() does the 2D ones: no hierarchy, a 3D body is placed by its own
 /// Transform3D.
-void syncBodies3D(PhysicsWorld& world, ecs::Commands& commands, Bodies3D<ecs::Changed<Collider3D>>& colliders,
-                  ChangedBodies3D& bodies, Bodies3D<>& all) {
+void syncBodies3D(PhysicsWorld& world, ColliderAssets& assets, ecs::Commands& commands,
+                  Bodies3D<ecs::Changed<Collider3D>>& colliders, ChangedBodies3D& bodies, Bodies3D<>& all) {
     for (auto [entity, collider, body, transform] : colliders) {
-        commands.entity(entity).add(world.createBody3D(entity, collider, body, transform));
+        createBody3D(world, assets, commands, entity, collider, body, transform);
     }
     for (auto [entity, collider, body, transform] : bodies) {
-        commands.entity(entity).add(world.createBody3D(entity, collider, &body, transform));
+        createBody3D(world, assets, commands, entity, collider, &body, transform);
     }
     for (auto [entity, collider, body, transform] : all) {
         if (!world.touchBody3D(entity, body != nullptr)) {
-            commands.entity(entity).add(world.createBody3D(entity, collider, body, transform));
+            createBody3D(world, assets, commands, entity, collider, body, transform);
         }
     }
 }
@@ -121,7 +146,8 @@ void syncBodies3D(PhysicsWorld& world, ecs::Commands& commands, Bodies3D<ecs::Ch
 /// and those whose RigidBody appeared or went, then destroys the bodies of entities that were despawned or lost their
 /// Collider or Transform2D. Their PhysicsHandle follows, through the commands applied at the end of the phase.
 void syncBodies(
-    ecs::ResMut<PhysicsWorld> world, ecs::Commands& commands, Bodies<ecs::Changed<Collider>> colliders,
+    ecs::ResMut<PhysicsWorld> world, ecs::ResMut<ColliderAssets> assets, ecs::Commands& commands,
+    Bodies<ecs::Changed<Collider>> colliders,
     ecs::Query<const Collider, const RigidBody, const transform::Transform2D, ecs::Optional<const ecs::Parent>,
                ecs::Without<Collider3D>, ecs::Changed<RigidBody>, ecs::Enabled>
         bodies,
@@ -143,7 +169,7 @@ void syncBodies(
                 world->createBody(entity, collider, body, poseOf(poses, entity, transform, parent)));
         }
     }
-    syncBodies3D(*world, commands, colliders3D, bodies3D, all3D);
+    syncBodies3D(*world, *assets, commands, colliders3D, bodies3D, all3D);
     static_cast<void>(world->endBodyPass());
     for (auto [entity, handle] : handles) {
         if (!world->findBody(entity)) {
@@ -435,6 +461,15 @@ void PhysicsPlugin::build(ecs::App& app) {
     static_cast<void>(events.registerType<TriggerEntered>());
     static_cast<void>(events.registerType<TriggerExited>());
     app.insertResource(PhysicsWorld{_settings});
+    ecs::Resources& resources = app.getWorld().getResources();
+    resources.insertIfAbsent<ColliderAssets>();
+    resources.getMut<ColliderAssets>()->setSource(assetSourceOf(resources));
+    // A model or an image a capsule names (a Collider3D's asset) is asked for as engine.assets.collider would
+    // (AssetLoaders.hpp): it is only read once a body needs it.
+    addAssetLoader(resources, {".gltf", ".glb", ".fbx", ".obj", ".png", ".jpg", ".jpeg", ".bmp", ".tga"},
+                   [&resources](const std::filesystem::path& path) {
+                       static_cast<void>(resources.requireMut<ColliderAssets>()->load(path));
+                   });
     app.addSystem(ecs::Phase::kFixedUpdate, std::string{kSyncBodiesSystem}, &syncBodies).setSide(ecs::Side::kBoth);
     // why the same name on a client?
     // Because systems ordered against it keep their place in every mode: a system of its own would be unordered

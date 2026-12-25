@@ -30,6 +30,7 @@
 #include <glm/ext/vector_float3.hpp>
 #include <glm/ext/vector_float4.hpp>
 #include <optional>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -40,6 +41,7 @@
 #include "plugins/physics/Velocity.hpp"
 #include "plugins/physics/Velocity3D.hpp"
 #include "plugins/physics/detail/ContactCollector.hpp"
+#include "plugins/physics/detail/GeometryShapes.hpp"
 #include "plugins/physics/detail/JointStore.hpp"
 #include "plugins/physics/detail/JoltMath.hpp"
 #include "plugins/physics/detail/Layers.hpp"
@@ -102,6 +104,12 @@ struct PhysicsWorld::Impl {
         }
     };
 
+    /// @brief Why an entity has no body.
+    struct Refusal {
+        std::string reason;          ///< What is wrong with its components, reported once.
+        std::uint64_t seenPass = 0;  ///< The last body pass that refused it.
+    };
+
     /// @brief What a push does to a body.
     enum class PushKind : std::uint8_t {
         kForce,    ///< JPH::BodyInterface::AddForce.
@@ -146,6 +154,8 @@ struct PhysicsWorld::Impl {
     JPH::PhysicsSystem system;                                  ///< Points to the four above: declared after them.
     detail::JointStore joints;                                  ///< Holds the system's constraints: declared after it.
     std::unordered_map<std::uint64_t, BodyEntry> bodies;        ///< The bodies by Entity::getBits().
+    std::unordered_map<std::uint64_t, Refusal> refused;         ///< The entities refused a body, by getBits().
+    detail::GeometryShapes geometry;                            ///< The shapes of the meshes and height fields.
     glm::vec3 gravity3D;                                        ///< The 3D bodies' gravity, in m/s².
     std::vector<Push> pushes;                                   ///< Queued for the next step, in call order.
 

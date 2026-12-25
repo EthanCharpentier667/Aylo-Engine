@@ -9,6 +9,7 @@
 
 #include <Jolt/Jolt.h>  // IWYU pragma: keep
 #include <Jolt/Core/Reference.h>
+#include <Jolt/Math/Mat44.h>
 #include <Jolt/Math/Quat.h>
 #include <Jolt/Math/Vec3.h>
 #include <Jolt/Physics/Body/AllowedDOFs.h>
@@ -80,7 +81,7 @@ JPH::RefConst<JPH::Shape> makeCenteredShape(const Collider& collider, float unit
 }
 
 /// @return The 3D shape before its offset, in metres.
-JPH::RefConst<JPH::Shape> makeCenteredShape3D(const Collider3D& collider) {
+JPH::RefConst<JPH::Shape> makeCenteredShape3D(const Collider3D& collider, const JPH::RefConst<JPH::Shape>& geometry) {
     switch (collider.shape) {
         case Shape3DType::kBox: {
             requirePositive(collider.size.x, "size.x");
@@ -97,6 +98,13 @@ JPH::RefConst<JPH::Shape> makeCenteredShape3D(const Collider3D& collider) {
             requirePositive(collider.radius, "radius");
             requirePositive(collider.halfHeight, "halfHeight");
             return unwrap(JPH::CapsuleShapeSettings{collider.halfHeight, collider.radius}.Create());
+        case Shape3DType::kMesh:
+        case Shape3DType::kHeightfield:
+            if (geometry == nullptr) {
+                throw exceptions::PhysicsException{
+                    "A mesh or a height field cannot be moved through the world: use a box, a sphere or a capsule"};
+            }
+            return geometry;
     }
     throw exceptions::PhysicsException{"Unknown Collider3D::shape"};
 }
@@ -178,8 +186,8 @@ JPH::BodyCreationSettings makeBodySettings(const Collider& collider, const Rigid
     return settings;
 }
 
-JPH::RefConst<JPH::Shape> makeShape3D(const Collider3D& collider) {
-    JPH::RefConst<JPH::Shape> shape = makeCenteredShape3D(collider);
+JPH::RefConst<JPH::Shape> makeShape3D(const Collider3D& collider, const JPH::RefConst<JPH::Shape>& geometry) {
+    JPH::RefConst<JPH::Shape> shape = makeCenteredShape3D(collider, geometry);
     if (collider.offset == glm::vec3{0.0F}) {
         return shape;
     }
@@ -187,11 +195,17 @@ JPH::RefConst<JPH::Shape> makeShape3D(const Collider3D& collider) {
 }
 
 JPH::BodyCreationSettings makeBodySettings3D(const Collider3D& collider, const RigidBody* body,
-                                             const transform::Transform3D& transform, std::uint64_t userData) {
+                                             const transform::Transform3D& transform, std::uint64_t userData,
+                                             const JPH::RefConst<JPH::Shape>& geometry) {
     const JPH::EMotionType motion = body != nullptr ? toMotionType(body->type) : JPH::EMotionType::Static;
+    if (geometry != nullptr && motion == JPH::EMotionType::Dynamic) {
+        throw exceptions::PhysicsException{
+            "A mesh or a height field cannot be a dynamic body: triangles have no inside, so no weight. Make it static "
+            "or kinematic, or give the body a box, a sphere or a capsule"};
+    }
     const JPH::ObjectLayer layer =
         layerOf(collider.layer, collider.mask, motion == JPH::EMotionType::Static, /*spatial=*/true);
-    JPH::BodyCreationSettings settings{makeShape3D(collider), toJolt(transform.position),
+    JPH::BodyCreationSettings settings{makeShape3D(collider, geometry), toJolt(transform.position),
                                        toJoltRotation3D(transform.rotation), motion, layer};
     settings.mUserData = userData;
     settings.mIsSensor = collider.sensor;
@@ -204,6 +218,14 @@ JPH::BodyCreationSettings makeBodySettings3D(const Collider3D& collider, const R
                                               JPH::EAllowedDOFs::TranslationZ
                                         : JPH::EAllowedDOFs::All);
         settings.mGravityFactor = 0.0F;
+    }
+    if (geometry != nullptr) {
+        // Without it, a body that slides or rolls over the triangles bumps on the edges between them.
+        settings.mEnhancedInternalEdgeRemoval = true;
+        // Jolt asks every body that may move for a mass, which triangles do not give; a kinematic body never uses it.
+        settings.mOverrideMassProperties = JPH::EOverrideMassProperties::MassAndInertiaProvided;
+        settings.mMassPropertiesOverride.mMass = 1.0F;
+        settings.mMassPropertiesOverride.mInertia = JPH::Mat44::sIdentity();
     }
     return settings;
 }
