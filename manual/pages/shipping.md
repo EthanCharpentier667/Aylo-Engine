@@ -99,6 +99,7 @@ exports/my_game/
   licenses/
     THIRD_PARTY_NOTICES.md   the notices of the libraries kept
   play.sh               or play.bat on Windows
+  standalone.txt        only with --standalone
   export.json           the engine version, the libraries kept and why, the SHA-256 of every file
 ```
 
@@ -113,10 +114,9 @@ not loaded from a pack.
 | `--name <name>` | the name of your game's folder (`my_game` for `my_game/game`) | the name of the export folder and of the program |
 | `--runtime <folder>` | the zip's `runtime/`, next to `tools/` | the runtime the export takes the program and the libraries from |
 | `--no-pack` | off | ships your game as its folder, `game/`, with the scripts as you wrote them, instead of `game.pak` |
+| `--standalone` | off | a single-player game: it starts in one window, without looking for a server (see below) |
 
-Your players run `play.sh` (`play.bat` on Windows), and a dedicated server runs `./play.sh --server`. A single-player
-game is played with `./play.sh --standalone`, which needs no server: without it, the game starts as a client and looks
-for one. Every other flag
+Your players run `play.sh` (`play.bat` on Windows), and a dedicated server runs `./play.sh --server`. Every other flag
 reaches your `project.luau` as `engine.args`, as with `aylo-runtime`. Check the export on a machine that has never seen
 the engine, or in a clean virtual machine, before you publish it.
 
@@ -124,6 +124,21 @@ the engine, or in a clean virtual machine, before you publish it.
     The export reads `project.luau` with no flags, as a player starts the game. If a flag changes the plugins or the
     backends you name (`engine.args.headless` in the template), name in the default branch everything the other
     branches need, or the export leaves it out and that branch stops with `unknown plugin`.
+
+### A single-player game
+
+An exported game starts as a client, which looks for a server. If yours is played alone, export it with `--standalone`:
+
+```sh
+./aylo-engine-0.3.0-linux-x86_64/tools/aylo-export my_game/game exports --standalone
+```
+
+Your players then start it with `play.sh` or the program itself, and both [sides](getting-started.md#playing-alone) run
+in one window, with no server and no network. The export holds one more file, `standalone.txt`, next to the program:
+that file is what makes it start this way, so keep it with the rest. Export without the option for a game your players
+join online.
+
+### What stays out
 
 What the export leaves out of your game: the files and folders whose name starts with a dot (`.luaurc` is for your
 editor), and in `plugins/` everything but the libraries and their `.sig` files: the sources of your

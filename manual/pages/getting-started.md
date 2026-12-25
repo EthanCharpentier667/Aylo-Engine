@@ -33,7 +33,8 @@ editor. You write nothing special for it: the same scripts run alone or online, 
 | play alone, or make a single-player game | `aylo-runtime --standalone <game>` |
 | play with others | `aylo-runtime --server <game>` once, then `aylo-runtime <game>` for each player |
 
-`--standalone` and `--server` cannot be given together.
+`--standalone` and `--server` cannot be given together. To ship a game that always starts this way, see
+[A single-player game](shipping.md#a-single-player-game).
 
 ### What the folder needs
 
