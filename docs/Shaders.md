@@ -63,8 +63,10 @@ compiled for `kScreen` only (see *Screen effects* below). One whose first lines 
 compiled for `kMesh` only: the parts of a static mesh (`MeshRenderer::material`), with `VERTEX` and `NORMAL` as `vec3`
 (`AYLO_MESH` in `common.glsl`; the templates are `mesh.vert.glsl` and `mesh.frag.glsl`). Each draw of a mesh is an
 `AyloMeshDraw` in a storage buffer of the frame (set 3, binding 0, std430: the model matrix, its inverse, the normal
-matrix, the draw's colour, the model's bounds and the draw's instance values), indexed by the push constants
-`AyloMeshPart` (the part's base colour and the draw's index). Both stages fill `MODEL_MATRIX`, `INV_MODEL_MATRIX`,
+matrix, the draw's colour, the model's bounds and the draw's instance values). A call draws many of them: instance
+`gl_InstanceIndex` is the draw `ayloMeshInstance[gl_InstanceIndex]` (set 3, binding 7, std430), kept in `ayloDraw` by
+both stages. The push constants `AyloMeshPart` hold the part's surface. Both stages fill `MODEL_MATRIX`,
+`INV_MODEL_MATRIX`,
 `NORMAL_MATRIX`, `AABB_MIN` and `AABB_MAX` from it (`ayloLoadMeshDraw()`), and read the instance values from it.
 
 A skinned mesh is skinned in the vertex template, before `vertex()`, so a 3D shader needs nothing for it. Each
@@ -365,7 +367,8 @@ A backend feeds these resources:
 | The frame's lights (meshes)          | Set 3, binding 1 (std430, `AyloLights`: ambient, count, `AyloLight`s) |
 | The sky's light (meshes)             | Set 3, bindings 4 (reflection, a mip a roughness) and 5 (irradiance), equirectangular; read while `count.z` (the mips) is not 0, times `ambient.w` |
 | The shadow maps (meshes)            | Set 3, binding 2 (std430, `AyloShadowTile`s), the atlas at binding 3 |
-| A static mesh's draws               | Set 3, binding 0 (std430, `AyloMeshDraw`), indexed by the push constants `AyloMeshPart` (base colour, draw index) |
+| A static mesh's draws               | Set 3, binding 0 (std430, `AyloMeshDraw`); the part's surface in the push constants `AyloMeshPart` |
+| The instances of a call (meshes)     | Set 3, binding 7 (std430, `uint ayloMeshInstance[]`): the draw each `gl_InstanceIndex` is |
 | The joint matrices (meshes)          | Set 3, binding 6 (std430, `mat4 ayloJoint[]`), a draw's from `AyloMeshDraw::skin.x`, `skin.y` of them |
 
 Instance values only exist for a shader that declares some: the assembler then defines `AYLO_INSTANCE_VALUES`.

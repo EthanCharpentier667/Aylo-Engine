@@ -307,9 +307,29 @@ view-projection matrix and tells whether it `sees()` a box; both renderers use i
   draws, which both pictures and the shadow maps share.
 - **What it shows.** `FrameStats::modelParts` and `culledParts`, of the scene, in the editor's Stats panel.
 
+### Instancing (RND-01)
+
+The parts that bind the same mesh, part, pipeline and material set are drawn by one instanced call.
+
+- **What differs per model.** Nothing of it is in the push constants any more: the world matrix, the draw's colour, its
+  instance values, its joints and whether it receives shadows are all in `AyloMeshDraw` (set 3, binding 0). So a tint, a
+  `MaterialInstance` or a pose does not split a call. A call's instances are a run of draw indices in a second storage
+  buffer (set 3, binding 7, `ayloMeshInstance[gl_InstanceIndex]`), written per picture and per shadow map; the vertex
+  stage passes the index on to the fragment stage (`ayloDraw`).
+- **The order.** `orderMeshDraws()` runs once per upload. It groups the opaque draws by what they bind, in the order each
+  binding first appears: the depth test makes the picture the same. Two things keep their place: a draw without the
+  depth test or its writes (a background) is drawn after all those listed before it and before all those after it, and a
+  material's next passes are drawn layer by layer, after the models. `batchPicture()` then drops what is out of the view
+  and sorts the blended draws back to front: only those that follow each other and bind the same share a call, as
+  their order is what they look like. `batchCasters()` does the same for a shadow map.
+- **raylib.** `World3D` draws a run of consecutive draws of one mesh and colour with `DrawMeshInstanced()`
+  (`instanceRunOf()`), and a small shader (`InstanceShader`) that reads the matrix from a vertex attribute. A
+  tint splits the run there, and a pose is drawn alone, as its joints are uniforms.
+- **What it shows.** `FrameStats::modelCalls` and `modelTriangles`, of the scene, in the editor's Stats panel.
+
 ## Not in this plan
 
 Reflection probes, global illumination, screen-space reflections, volumetrics, clustered or
 deferred shading (the light list is capped; a clustered pass can replace it later without changing what a shader sees:
-`Charles-Mahoudeau/rtype#64`), skinned meshes, GPU instancing and LOD (`Charles-Mahoudeau/rtype#65`), a general render
+`Charles-Mahoudeau/rtype#64`), LOD (`Charles-Mahoudeau/rtype#65`), a general render
 graph for every pass (`Charles-Mahoudeau/rtype#57`), a shader graph editor, lit materials on raylib.

@@ -198,8 +198,9 @@ culling, the base colour texture at set 1). Every mesh pipeline uses `_meshLayou
 set 3, the frame's draws. `uploadWorld()` turns the frame's `StaticMeshDraw`s into `rendering::StaticMeshDrawData`
 (model matrix, inverse, normal matrix, colour, bounds, instance values; `makeStaticMeshDrawData()`) in a host-visible
 storage buffer per frame in flight, grown by doubling and never shrunk, once per frame; the scene and the preview
-record the same draws. Each part is one indexed draw whose push constants are its base colour and its draw's index
-(`StaticMeshConstants`, 32 bytes); the meshes live in `_staticMeshes`, host-visible buffers written once
+record the same draws. The parts that bind the same are one instanced indexed draw, whose push constants are the part's
+surface (`StaticMeshConstants`) and whose instances are draw indices in a second storage buffer (set 3, binding 7;
+`docs/3d/rendering.md`, *Instancing*); the meshes live in `_staticMeshes`, host-visible buffers written once
 by `createStaticMesh()` and freed through the deletion queue. A draw with a game material
 (`StaticMeshDraw::material`) is drawn with the pipeline of its shader's `kMesh` variant for its render state (`GameShader` keeps one pipeline per state its
 materials ask for, in a deque so a frame's pointers stay valid; the culling, blending, depth test and write and depth
@@ -208,9 +209,10 @@ bias come from `RenderState`, the front face is counter-clockwise, which the pro
 set 2, found by `findMaterial()`; the others with the built-in pipeline. `uploadWorld()` turns each `StaticMeshDraw` into one draw per part, each with its material
 (`StaticMeshDraw::partMaterials`, copied by `drawStaticMesh()` since the span only lives during the call; a pass with
 `listedPartsOnly` skips the parts it does not name), so a blended part is sorted on its own; the parts of one mesh bind
-its buffers once. `StaticMeshPass::record()` draws the opaque draws first, in their order, then
-the blended ones back to front from the picture's camera (`orderMeshDraws()`: by distance to the centre of their box,
-or along the view for an orthographic camera), per picture, since the scene and the preview have their own camera. The 2D world then draws in a second scope that keeps the image (`loadedColorAttachment`), so
+its buffers once. `StaticMeshPass::record()` draws the opaque draws first, grouped by what they bind
+(`orderMeshDraws()`), then the blended ones back to front from the picture's camera (`batchPicture()`: by distance to
+the centre of their box, or along the view for an orthographic camera), per picture, since the scene and the preview
+have their own camera. The 2D world then draws in a second scope that keeps the image (`loadedColorAttachment`), so
 it lies over the 3D world; the screen effects and the overlay follow as before. Without a 3D view, nothing changes. The
 2D pipelines have no depth attachment, which is why the two worlds draw in two scopes.
 
