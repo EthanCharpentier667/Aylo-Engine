@@ -8,7 +8,9 @@ name: Release
 #
 # It builds and tests by itself instead of waiting for the CI workflow (workflow_run): the zips must come from the tests
 # of the release build (-m release) of the very commit they hold, and one workflow keeps the tag, the nightly and the
-# manual run on the same path. The price is that a nightly repeats the tests the CI ran on the same commit.
+# manual run on the same path. The price is that a nightly repeats the tests the CI ran on the same commit, in debug.
+# A tag does not repeat those of the nightly: when the nightly of its commit passed, the same tests of the same build on
+# the same runners, the tag skips them. It still builds, packages and smoke tests its own zips.
 
 on:
   push:
@@ -38,9 +40,14 @@ jobs:
   prepare:
     name: Decide what to release
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Lists the runs of this workflow, to find the nightly of a tag's commit.
+      actions: read
     outputs:
       kind: ${{ steps.what.outputs.kind }}
       suffix: ${{ steps.what.outputs.suffix }}
+      tested-by: ${{ steps.nightly.outputs.tested-by }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -86,6 +93,28 @@ jobs:
           echo "kind=$kind" >> "$GITHUB_OUTPUT"
           echo "suffix=$suffix" >> "$GITHUB_OUTPUT"
           echo "This run makes: ${kind} (version suffix: '${suffix}')"
+
+      # `tested-by` is the URL of the nightly that ran the tests of this commit. Empty, the tests run: no nightly (a push
+      # of docs only), one that failed, was cancelled or is still running, or a lookup that failed.
+      - name: Look for the nightly of the tag's commit
+        id: nightly
+        if: steps.what.outputs.kind == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          sha="$(git rev-parse HEAD)"
+          runs="repos/${REPO}/actions/workflows/release.yml/runs"
+          if ! url="$(gh api "${runs}?head_sha=${sha}&branch=main&event=push&status=success" \
+              --jq '.workflow_runs[0].html_url // empty')"; then
+            echo "::warning::Could not list the nightlies of ${sha}: the tests run."
+            url=""
+          elif [[ -n "$url" ]]; then
+            echo "::notice::The tests are not run again: they passed on ${sha} in the nightly ${url}"
+          else
+            echo "::notice::No nightly passed on ${sha}: the tests run."
+          fi
+          echo "tested-by=$url" >> "$GITHUB_OUTPUT"
 
   build:
     name: Build, test and package (${{ matrix.name }})
@@ -188,7 +217,9 @@ jobs:
           path: build/.build_cache
           key: ${{ steps.build-cache.outputs.cache-primary-key }}
 
+      # Skipped only on a tag whose commit has a nightly that passed (the prepare job).
       - name: Run tests
+        if: needs.prepare.outputs.tested-by == ''
         run: xmake test -v -y
 
       # The package task (xmake package-release) writes build/package/aylo-engine-<version>-<os>-<arch>/, the zip and the
