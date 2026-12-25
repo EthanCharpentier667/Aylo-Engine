@@ -1,7 +1,8 @@
 name: Manual
 
-# Builds the game developer manual (manual/) and the engine developer documentation (docs/), two Zensical sites, and
-# publishes them to GitHub Pages: the manual at the root, the developer documentation under /engine/.
+# Builds the game developer manual (manual/) and the engine developer documentation (docs/), two Zensical sites, for
+# every published release and for main (manual/build.py), and publishes them to GitHub Pages: the manual at the root, the
+# developer documentation under /engine/, each with a folder per version. See docs/release/release-process.md.
 
 on:
   push:
@@ -10,47 +11,73 @@ on:
       - "manual/**"
       - "docs/**"
       - ".github/workflows/manual.yml"
+  # A release a human published: its manual becomes the one readers land on.
+  release:
+    types: [published, unpublished, deleted]
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: pages
+  group: pages-${{ github.event_name == 'release' && 'release' || 'site' }}
   cancel-in-progress: false
 
 jobs:
-  build:
+  # GitHub Pages is only deployed from main, and a release runs on its tag: start the workflow again on main. The nightly
+  # is replaced at every push, whose own run is enough.
+  redeploy:
+    if: github.event_name == 'release' && startsWith(github.event.release.tag_name, 'v')
     runs-on: ubuntu-latest
+    permissions:
+      actions: write
     steps:
+      - name: Build the site on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run manual.yml --ref main --repo "$GITHUB_REPOSITORY"
+
+  build:
+    if: github.event_name != 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+    steps:
+      # The tags too: each release is built from its own.
       - uses: actions/checkout@v7
-
-      - uses: actions/setup-python@v5
         with:
-          python-version: "3.13"
+          fetch-depth: 0
 
-      - name: Install Zensical
-        run: pip install zensical
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: false
 
-      - name: Build the manual
-        run: zensical build -f manual/mkdocs.yml
-
-      - name: Build the developer documentation
+      # Published releases only: the tag of a draft has no manual yet.
+      - name: Build every version
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          zensical build -f docs/mkdocs.yml
-          cp -R docs/site manual/site/engine
+          releases=()
+          while IFS= read -r tag; do
+            releases+=(--release "$tag")
+          done < <(gh release list --limit 200 --json tagName,isDraft \
+            --jq '.[] | select(.isDraft | not) | .tagName | select(startswith("v"))')
+          uvx --from zensical python manual/build.py site --out build/site "${releases[@]}"
 
       - uses: actions/configure-pages@v5
 
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: manual/site
+          path: build/site
 
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
