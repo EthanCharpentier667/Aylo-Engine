@@ -1166,3 +1166,51 @@ TEST(ScriptPhysics, TheHeightfieldFormNamesWhatIsWrong) {
     EXPECT_NE(server.run("engine.assets.collider('steps.ogg')").find("a collider is read from a model"),
               std::string::npos);
 }
+
+TEST(ScriptPhysics, TheManualsRobotKnowsWhichPartWasHit) {
+    ServerScripts server;
+    ASSERT_EQ(server.run(R"(
+        engine.ecs.component("game.Part", { fields = { damage = "f32" } })
+        engine.ecs.system("game.SpawnRobot", {
+            phase = "Startup",
+            run = function(ctx)
+                local robot = ctx.commands:spawn({
+                    ["aylo.Transform3D"] = { position = vector.create(0, 1, 0) },
+                    ["aylo.Collider3D"] = { size = vector.create(1, 2, 1) },
+                    ["aylo.RigidBody"] = { type = "kinematic" },
+                    ["game.Part"] = { damage = 10 },
+                })
+                local head = ctx.commands:spawn({
+                    ["aylo.Transform3D"] = { position = vector.create(0, 1.4, 0) },
+                    ["aylo.Collider3D"] = { shape = "sphere", radius = 0.4 },
+                    ["game.Part"] = { damage = 50 },
+                })
+                ctx.commands:setParent(head, robot)
+            end,
+        })
+        engine.ecs.system("game.Shoot", {
+            phase = "Update",
+            calls = { "aylo.physics.raycast3D" },
+            run = function(ctx)
+                local forward = vector.create(0, 0, -1)
+                local head = engine.physics.raycast3D(ctx, vector.create(0, 2.4, 5), forward, 50)
+                local chest = engine.physics.raycast3D(ctx, vector.create(0, 1, 5), forward, 50)
+                if head and chest then
+                    probe.head = ctx:get(head.entity, "game.Part").damage
+                    probe.chest = ctx:get(chest.entity, "game.Part").damage
+                    probe.same = head.body == chest.entity and chest.body == chest.entity
+                end
+            end,
+        })
+    )"),
+              "");
+
+    server.runFrames();
+
+    EXPECT_EQ(server.run(R"(
+        assert(probe.head == 50, tostring(probe.head))
+        assert(probe.chest == 10, tostring(probe.chest))
+        assert(probe.same)
+    )"),
+              "");
+}
