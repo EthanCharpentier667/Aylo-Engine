@@ -175,6 +175,14 @@ TEST(RunModeFlags, AreTakenOutWhereverTheyAre) {
     EXPECT_EQ(standalone, (std::vector<std::string>{"my_game", "--port", "1"}));
 }
 
+TEST(RunModeFlags, WinOverTheDefaultOfTheProgram) {
+    std::vector<std::string> none{"my_game"};
+    std::vector<std::string> server{"--server"};
+
+    EXPECT_EQ(takeRunMode(none, RunMode::kStandalone), RunMode::kStandalone);
+    EXPECT_EQ(takeRunMode(server, RunMode::kStandalone), RunMode::kServer);
+}
+
 TEST(RunModeFlags, CannotBeGivenTogether) {
     std::vector<std::string> args{"--server", "--standalone", "my_game"};
 
