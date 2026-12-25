@@ -185,6 +185,43 @@ TEST(PhysicsCharacter3D, StepsUpAStairOnlyWithAStepHeight) {
     EXPECT_TRUE(stepped.grounded);
 }
 
+// A walk moves a few centimetres a tick: the round bottom of the capsule is then barely past the edge of the stair, and
+// touches that edge, whose normal is steep, instead of the top.
+TEST(PhysicsCharacter3D, StepsUpAStairHoweverSlowlyItWalks) {
+    Level level;
+    level.box({4.0F, 0.25F, 40.0F}, {-4.0F, 0.125F, 0.0F});  // a step 0.25 m high, from x = -2 on
+    const Slide3DSettings settings{.skin = kSkin, .stepHeight = 0.3F};
+    for (const float perTick : {0.01F, 0.03F, 0.06F}) {
+        const int ticks = static_cast<int>(std::lround(2.0F / perTick));
+        const Slide3DResult stepped = level.walk({-1.0F, kStanding, 0.0F}, {-perTick, 0.0F, 0.0F}, ticks, settings);
+        EXPECT_NEAR(stepped.position.x, -3.0F, 0.15F) << perTick;  // it gains what the edge would have cost it
+        EXPECT_NEAR(stepped.position.y, kStanding + 0.25F, kTolerance) << perTick;
+        EXPECT_TRUE(stepped.grounded) << perTick;
+    }
+}
+
+TEST(PhysicsCharacter3D, AWalkClimbsStairsAndStopsAtALedge) {
+    Level level;
+    for (int stair = 0; stair < 4; ++stair) {  // 0.2 m high, 0.3 m deep, from x = -2; then a ledge of 0.5 m
+        const float top = 0.2F * static_cast<float>(stair + 1);
+        level.box({4.0F, top, 40.0F}, {-4.0F - (0.3F * static_cast<float>(stair)), top / 2.0F, 0.0F});
+    }
+    level.box({1.0F, 1.3F, 40.0F}, {-5.0F, 0.65F, 0.0F});
+    const Slide3DResult moved =
+        level.walk({-1.0F, kStanding, 0.0F}, {-0.03F, 0.0F, 0.0F}, 200, {.skin = kSkin, .stepHeight = 0.3F});
+    EXPECT_NEAR(moved.position.x, -4.5F + 0.3F + kSkin, 0.05F);
+    EXPECT_NEAR(moved.position.y, kStanding + 0.8F, kTolerance);
+    EXPECT_TRUE(moved.grounded);
+}
+
+TEST(PhysicsCharacter3D, KeepsItsSkinAboveGroundThatRose) {
+    const Level level;
+    const Slide3DResult moved = moveAndSlide3D(level.world, kPlayer, {0.0F, kStanding - 0.015F, 0.0F},
+                                               {0.0F, -0.05F, 0.0F}, {}, Slide3DSettings{.skin = kSkin});
+    EXPECT_TRUE(moved.grounded);
+    EXPECT_NEAR(moved.position.y, kStanding, 0.001F);
+}
+
 TEST(PhysicsCharacter3D, DoesNotStepUpWhatIsHigherThanTheStepHeight) {
     Level level;
     level.box({2.0F, 0.5F, 40.0F}, {-3.0F, 0.25F, 0.0F});  // 0.5 m: a ledge, not a stair
