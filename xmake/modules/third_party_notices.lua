@@ -19,6 +19,8 @@ local packages = {
              project = "https://github.com/ocornut/imgui"},
     joltphysics = {name = "Jolt Physics", use = "physics", license = "MIT",
                    project = "https://github.com/jrouwe/JoltPhysics"},
+    ["ktx-read"] = {name = "KTX-Software (libktx)", use = "KTX2 textures", license = "Apache-2.0",
+                    project = "https://github.com/KhronosGroup/KTX-Software", with = {"basisu", "zstd"}},
     libcurl = {name = "curl", use = "HTTP requests", license = "curl",
                project = "https://curl.se", with = {"openssl"}},
     libsodium = {name = "libsodium", use = "signatures of the game plugins", license = "ISC",
@@ -48,6 +50,10 @@ local packages = {
 
 -- What a package brings in with it, by the name `with` gives.
 local extras = {
+    basisu = {name = "Basis Universal transcoder", use = "KTX2 textures", license = "Apache-2.0",
+              project = "https://github.com/BinomialLLC/basis_universal"},
+    zstd = {name = "Zstandard decoder", use = "KTX2 textures", license = "BSD-3-Clause",
+            project = "https://github.com/facebook/zstd"},
     openssl = {name = "OpenSSL", use = "HTTPS (not on Windows, which uses Schannel)", license = "Apache-2.0",
                project = "https://www.openssl.org"},
 }
