@@ -71,8 +71,8 @@ jobs:
         shell: bash
         run: .github/scripts/prefetch-sources.sh "$RUNNER_TEMP/xmake-sources"
 
+      # Not in bash: on Windows, xmake would take it for an msys build, which Jolt has no package for.
       - name: Build the programs
-        shell: bash
         run: |
           xmake f -y -m release --PhysicsDeterminism=y --PhysicsJobPool=y --physics-determinism=${{ matrix.determinism }}
           xmake build -y PhysicsDeterminism
