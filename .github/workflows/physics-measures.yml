@@ -82,7 +82,7 @@ jobs:
         shell: bash
         run: |
           mkdir measures
-          cp -R "$(dirname "$(find build -name 'PhysicsDeterminism*' -type f -path '*release*' | head -1)")" measures/program
+          cp -R build/*/*/release measures/program
           measures/program/PhysicsDeterminism record measures/${{ matrix.os }}.trace --name ${{ matrix.os }}
 
       - name: Measure the job pool
