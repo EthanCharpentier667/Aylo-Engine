@@ -73,6 +73,12 @@ class World3D {
         contract::renderer::TextureId texture;    ///< Its texture; none: white.
         std::optional<SkinShader::Buffers> skin;  ///< Its joints and weights; none: a rigid part.
     };
+    /// @brief A model, uploaded.
+    struct Model {
+        std::vector<Part> parts;                                   ///< Its parts, those with triangles.
+        contract::renderer::StaticMeshBounds bounds;               ///< The box its vertices fit in.
+        std::vector<contract::renderer::JointBounds> jointBounds;  ///< Their boxes by joint; empty: a rigid model.
+    };
     /// @brief A segment, already in the world.
     struct Segment {
         glm::vec3 from;                   ///< Where it starts.
@@ -80,17 +86,17 @@ class World3D {
         contract::renderer::Color color;  ///< Its colour.
     };
 
-    /// @return The parts of @p id, or nullptr for an unknown or destroyed one.
-    [[nodiscard]] const std::vector<Part>* find(contract::renderer::StaticMeshId id) const;
+    /// @return The model of @p id, or nullptr for an unknown or destroyed one.
+    [[nodiscard]] const Model* find(contract::renderer::StaticMeshId id) const;
     /// @return The triangles of @p part of @p desc, uploaded, with their skin if the shader can draw it.
     [[nodiscard]] Part upload(const contract::renderer::StaticMeshDesc& desc,
                               const contract::renderer::StaticMeshPart& part);
     /// @brief Frees @p parts.
     static void release(const std::vector<Part>& parts);
-    /// @brief Draws the kept meshes.
+    /// @brief Draws the kept meshes, those whose box the view shows.
     void drawMeshes(const TextureTable& textures);
 
-    std::vector<std::optional<std::vector<Part>>> _meshes;   ///< By StaticMeshId::index; empty: a free slot.
+    std::vector<std::optional<Model>> _meshes;               ///< By StaticMeshId::index; empty: a free slot.
     std::vector<std::uint32_t> _generations;                 ///< By StaticMeshId::index.
     std::vector<std::uint32_t> _freeSlots;                   ///< Slots to reuse.
     std::optional<contract::renderer::CameraView3D> _view;   ///< The frame's view; none: no 3D world.
