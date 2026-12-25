@@ -18,6 +18,7 @@
 #include <Jolt/Physics/Collision/Shape/SubShapeIDPair.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -38,9 +39,14 @@ std::uint64_t keyOf(JPH::BodyID first, JPH::BodyID second) noexcept {
     return a < b ? (a << kHalfBits) | b : (b << kHalfBits) | a;
 }
 
-/// @return Whether a moving body is asleep: Jolt removed its contacts, but it still touches what it touched.
-bool isAsleep(const JPH::BodyInterface& bodies, JPH::BodyID body) {
-    return bodies.IsAdded(body) && bodies.GetMotionType(body) != JPH::EMotionType::Static && !bodies.IsActive(body);
+/// @return Whether a pair fell asleep: Jolt removed its contacts because none of its bodies is active, but they still
+/// touch. When one of them is active, the contact did end, even if the other sleeps.
+bool isAsleep(const JPH::BodyInterface& bodies, const std::array<JPH::BodyID, 2>& pair) {
+    const auto moves = [&bodies](JPH::BodyID body) {
+        return bodies.IsAdded(body) && bodies.GetMotionType(body) != JPH::EMotionType::Static;
+    };
+    const auto active = [&bodies](JPH::BodyID body) { return bodies.IsActive(body); };
+    return std::ranges::any_of(pair, moves) && std::ranges::none_of(pair, active);
 }
 }  // namespace
 
@@ -135,7 +141,7 @@ void ContactCollector::settle(const JPH::BodyInterface& bodies) {
             continue;  // Forgotten with a destroyed body, or touching again within the same step.
         }
         Pair& pair = found->second;
-        if (std::ranges::any_of(pair.bodies, [&bodies](JPH::BodyID body) { return isAsleep(bodies, body); })) {
+        if (isAsleep(bodies, pair.bodies)) {
             pair.asleep = true;
             continue;
         }
