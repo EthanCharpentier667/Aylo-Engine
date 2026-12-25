@@ -133,6 +133,33 @@ if pushed and vector.dot(rules.vec(pushed.linear), direction) < rules.walkSpeed 
 end
 ```
 
+## A jump that shows
+
+The graph `models/mannequin.animgraph` has a state for each part of a jump: `jump` on the way up, `fall` for as long as
+it lasts, `land` when the feet touch. `server/walk.luau` only says that it jumped, and whether it is in the air:
+
+```luau
+if jumped then
+	engine.animation.trigger(animator, "jump")
+end
+local airborne = not data.grounded and (data.fall > 0 or data.air > rules.airborneAfter) -- 0.2 seconds
+engine.animation.set(animator, "airborne", airborne)
+```
+
+On the way down the stairs, the mannequin leaves the ground at each step, for 0.14 seconds. Without the delay, it would
+throw its arms up five times. A jump does not wait: its trigger starts the clip at once.
+
+After a landing, the graph goes back to `walk` at a third of the clip when the player still walks, and to `idle` at its
+end otherwise:
+
+```text
+[transition from="land" to="walk" exit=0.35 fade=0.2]
+when = { parameter="walking", equals=true }
+[transition from="land" to="idle" exit=1 fade=0.15]
+```
+
+See [Drive it with a state machine](animation.md#drive-it-with-a-state-machine).
+
 !!! note "Ask for the speed"
     The physics write a body's speed only if it has an `aylo.Velocity3D`. Every prop that moves has an empty one in its
     file, `aylo.Velocity3D = {}`; the level has none, which is also how the script tells them apart.
