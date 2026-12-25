@@ -8,6 +8,7 @@
 // aylo-runtime: runs a game in `game/` (or the <directory> given first), with the plugins and backends its project.luau
 // names, loaded from their libraries. It runs the client side by default, the headless server side with `--server`, and
 // both sides in one window, without a network, with `--standalone`.
+// A game exported to be played alone (`aylo-export --standalone`) runs both sides without the flag.
 // Every other flag goes to project.luau as `engine.args`. The editor is another program, `aylo-editor`.
 //   aylo-runtime [--server | --standalone] [--ticks <n>] [<directory>] [--<flag> <value>]...
 //   aylo-runtime --version
@@ -28,6 +29,7 @@
 #include "aylo/engine/CommandLine.hpp"
 #include "aylo/engine/Engine.hpp"
 #include "core/library/LibraryEntry.hpp"
+#include "core/system/ExecutablePath.hpp"
 #include "core/version/Version.hpp"
 
 namespace {
@@ -58,7 +60,8 @@ int main(const int argc, char** argv) {
             printVersion();
             return 0;
         }
-        const aylo::ecs::RunMode mode = aylo::engine::takeRunMode(args);
+        const aylo::ecs::RunMode mode =
+            aylo::engine::takeRunMode(args, aylo::engine::defaultRunMode(aylo::core::system::getExecutableDirectory()));
         const std::optional<std::size_t> ticks = aylo::engine::takeFrameLimit(args);
         aylo::engine::Engine engine{{
             .mode = mode,
