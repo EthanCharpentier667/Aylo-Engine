@@ -52,6 +52,7 @@ using core::layout::kLicensesFolder;
 using core::layout::kNoticesByLibraryFolder;
 using core::layout::kNoticesFile;
 using core::layout::kProgramExtension;
+using core::layout::kStandaloneFile;
 
 /// @brief Refuses a name that is not one file name: the export's folder and program are named after it.
 void checkName(const std::string& name) {
@@ -250,6 +251,7 @@ class Exporter {
         copyGame();
         writeNotices();
         writeLauncher();
+        writeStandalone();
         writeManifest();
     }
 
@@ -353,13 +355,21 @@ class Exporter {
         }
         const std::filesystem::path script = _folder / "play.sh";
         std::ofstream{script} << std::format(
-            "#!/bin/sh\n# Runs {0}; `./play.sh --server` runs its server.\n"
+            "#!/bin/sh\n# Runs {0}{2}.\n"
             "cd \"$(dirname \"$0\")\" || exit 1\nexec \"./{0}\" {1} \"$@\"\n",
-            _name, game);
+            _name, game, _request->standalone ? "" : "; `./play.sh --server` runs its server");
         std::filesystem::permissions(script,
                                      std::filesystem::perms::owner_exec | std::filesystem::perms::group_exec |
                                          std::filesystem::perms::others_exec,
                                      std::filesystem::perm_options::add);
+    }
+
+    /// @brief Writes the file that makes the program run both sides, for a game exported to be played alone.
+    void writeStandalone() const {
+        if (_request->standalone) {
+            std::ofstream{_folder / kStandaloneFile}
+                << "This game is played alone: while this file is here, it starts without looking for a server.\n";
+        }
     }
 
     /// @brief Writes `export.json`: the version, the libraries and why, and the hash of every other file.

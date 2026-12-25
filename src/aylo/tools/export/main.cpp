@@ -7,7 +7,7 @@
 
 // aylo-export: exports a game, the folder a player runs, with only the plugins and backends its project.luau needs
 // (docs/release/export.md). In the release zip it is in `tools/`, and ships the zip's `runtime/`.
-//   aylo-export <game> <output> [--name <name>] [--runtime <directory>] [--no-pack]
+//   aylo-export <game> <output> [--name <name>] [--runtime <directory>] [--no-pack] [--standalone]
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -36,12 +36,13 @@ constexpr bool kIsDebug = true;
 #endif
 
 constexpr std::string_view kUsage =
-    "usage: aylo-export <game> <output> [--name <name>] [--runtime <directory>] [--no-pack]\n"
+    "usage: aylo-export <game> <output> [--name <name>] [--runtime <directory>] [--no-pack] [--standalone]\n"
     "  <game>       the game folder, with its project.luau\n"
     "  <output>     where the exported game goes, as <output>/<name>/\n"
     "  --name       the game's name, its folder and its program (default: the game folder's)\n"
     "  --runtime    the runtime to ship (default: the zip's runtime/, next to tools/)\n"
-    "  --no-pack    ship the game as its folder, game/, instead of one game.pak\n";
+    "  --no-pack    ship the game as its folder, game/, instead of one game.pak\n"
+    "  --standalone a single-player game: it starts in one window, without looking for a server\n";
 
 /// @brief The command line, read.
 struct Options {
@@ -50,6 +51,7 @@ struct Options {
     std::string name;                              ///< The game's name; empty: the default.
     std::optional<std::filesystem::path> runtime;  ///< The runtime; empty: the default.
     bool pack{true};                               ///< The game in one pack.
+    bool standalone{false};                        ///< A single-player game.
 };
 
 /// @return The options of @p args, or nothing if they are not valid (the usage is printed).
@@ -64,6 +66,10 @@ std::optional<Options> parse(const std::vector<std::string>& args) {
         }
         if (arg == "--no-pack") {
             options.pack = false;
+            continue;
+        }
+        if (arg == "--standalone") {
+            options.standalone = true;
             continue;
         }
         if (arg == "--name" || arg == "--runtime") {
@@ -130,6 +136,7 @@ int main(const int argc, char** argv) {
             .engineVersion = std::string{aylo::build::kEngineVersion},
             .debug = kIsDebug,
             .pack = options->pack,
+            .standalone = options->standalone,
         });
         std::cout << std::format("Exported to {} ({})\n", report.folder.generic_string(), megabytes(report.bytes));
         for (const aylo::engine::exporting::SelectedLibrary& library : report.libraries) {
