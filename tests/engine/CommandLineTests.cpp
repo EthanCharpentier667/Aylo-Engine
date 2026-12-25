@@ -13,12 +13,15 @@
 #include <string>
 #include <vector>
 
+#include "aylo/ecs/schedule/RunMode.hpp"
 #include "aylo/engine/CommandLine.hpp"
 #include "aylo/engine/Exceptions.hpp"
 
 namespace {
+using aylo::ecs::RunMode;
 using aylo::engine::CommandLine;
 using aylo::engine::takeFrameLimit;
+using aylo::engine::takeRunMode;
 using aylo::engine::exceptions::RuntimeError;
 
 /// @return The flags of @p args.
@@ -153,4 +156,27 @@ TEST(FrameLimit, RejectsTheFlagGivenTwice) {
 
         EXPECT_THROW(static_cast<void>(takeFrameLimit(args)), RuntimeError);
     }
+}
+
+TEST(RunModeFlags, RunAClientWithoutAny) {
+    std::vector<std::string> args{"my_game", "--port", "1"};
+
+    EXPECT_EQ(takeRunMode(args), RunMode::kClient);
+    EXPECT_EQ(args, (std::vector<std::string>{"my_game", "--port", "1"}));
+}
+
+TEST(RunModeFlags, AreTakenOutWhereverTheyAre) {
+    std::vector<std::string> server{"--server", "my_game", "--port", "1"};
+    std::vector<std::string> standalone{"my_game", "--port", "1", "--standalone"};
+
+    EXPECT_EQ(takeRunMode(server), RunMode::kServer);
+    EXPECT_EQ(takeRunMode(standalone), RunMode::kStandalone);
+    EXPECT_EQ(server, (std::vector<std::string>{"my_game", "--port", "1"}));
+    EXPECT_EQ(standalone, (std::vector<std::string>{"my_game", "--port", "1"}));
+}
+
+TEST(RunModeFlags, CannotBeGivenTogether) {
+    std::vector<std::string> args{"--server", "--standalone", "my_game"};
+
+    EXPECT_THROW(static_cast<void>(takeRunMode(args)), RuntimeError);
 }
