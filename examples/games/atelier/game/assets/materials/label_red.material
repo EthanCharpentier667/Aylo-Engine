@@ -1,0 +1,10 @@
+{
+  "shader": "shaders/label.glsl",
+  "values": {
+    "paintColor": [
+      0.81,
+      0.23,
+      0.17
+    ]
+  }
+}

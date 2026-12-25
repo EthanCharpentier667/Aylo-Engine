@@ -1,0 +1,5 @@
+[capsule format=1]
+
+[node path="."]
+aylo.Transform3D = { scale = (1.5, 1.5, 1.5) }
+aylo.MeshRenderer = { mesh = "models/paint_pot.glb", material = "materials/tin.material", materials = ["materials/tin.material", "materials/label_red.material", "materials/pot_paint_red.material", "materials/tin.material"] }
