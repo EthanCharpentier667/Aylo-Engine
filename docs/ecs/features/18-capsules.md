@@ -159,7 +159,7 @@ flowchart LR
 One walk over the nodes: a node of the other side is skipped with its subtree; a
 node is a new entity, or the root its instance spawns; its kept values are added (presence: a client leaves out
 `kServerOnly` components, a dedicated server `kClientOnly` ones); it is parented to its parent's entity. The root gets a
-`CapsuleInstance { capsule, version, nested }`. A check pass runs first (every instanced capsule exists, none contains
+`CapsuleInstance { capsule, version, nested, shared }`. A check pass runs first (every instanced capsule exists, none contains
 itself), so a spawn creates everything or nothing.
 
 A level is a capsule whose root has no `Transform`: the `TransformPlugin` treats its children as roots, so they stay in
@@ -171,21 +171,31 @@ descendants go with it.
 A capsule the server spawns while the game runs reaches the clients as the entities replication sends, and a client
 spawns the rest of it, as Unity's Netcode and Godot's `MultiplayerSpawner` instance the same prefab on every peer:
 
-- `spawnCapsule()` gives the root a `SpawnedCapsule { capsule }` (`SpawnedCapsule.hpp`, `"aylo.SpawnedCapsule"`,
-  replicated `kSpawnOnly`, registered with those options whoever does it first) on the side that keeps server-only
-  components (a server, standalone), when the root has a replicated component (`detail::rootReplicates()`, through its
-  instance): a capsule with none stays off the network. `loadCapsule()` gives none: a level is loaded by both sides.
-- On a client, the Update system `aylo.Capsule.SpawnReplicated` (client side) finds the roots with a `SpawnedCapsule`
-  and no `CapsuleInstance`, and calls `spawnClientPart()`: `spawnTree()` with `clientPart` into that root, which adds
-  the root's values of components that are not replicated (`ComponentValues::isReplicated()`), spawns its `side=client`
-  children with their subtrees, then its `Name` and `CapsuleInstance`. Its `server` and `both` children are the
-  server's: they come through replication (`Parent` is replicated) with their replicated components only.
-- A capsule the client spawned or loaded itself already has its `CapsuleInstance`, and so has a standalone world's: it
-  is never spawned twice. A capsule id the client does not know (bytes from the network) is reported once, and the
-  root gets a `CapsuleInstance` so it is not tried again.
+- A server gives each entity the clients need a `SpawnedCapsule { capsule, node }` (`SpawnedCapsule.hpp`,
+  `"aylo.SpawnedCapsule"`, replicated `kSpawnOnly`, registered with those options whoever does it first): which node of
+  which capsule it is. `spawnCapsule()` gives it to the root (standalone too), `spawnTree()` to the nodes under any
+  root, a level's included. Being a replicated component, it is also what sends a node that has no other.
+- The clients need a node (`detail::isSent()`) when it has a replicated component, a `side=client` child, or a child
+  they need. So the parents of a client node are all sent, and it lands where the file puts it. A capsule, or a branch
+  of one, with nothing for the clients stays off the network.
+- An instance node is named by the capsule that places it, not as the root of the one it instances: the client finds
+  the client nodes of both from there.
+- On a client, the Update system `aylo.Capsule.SpawnReplicated` (client side) takes each entity that arrives with a
+  `SpawnedCapsule` and calls `spawnClientPart()`: `spawnTree()` with `clientPart` into that entity, which adds the
+  node's values of components that are not replicated (`ComponentValues::isReplicated()`), its `Name`, and spawns its
+  `side=client` children with their subtrees. A capsule's root gets its `CapsuleInstance`. The `server` and `both`
+  children are the server's: they come through replication (`Parent` is replicated), each with its own `SpawnedCapsule`.
+- **A level both sides load** is not doubled: `loadCapsule()` marks the root `CapsuleInstance::shared`, and a `both`
+  node under a shared one is shared too. Each side has its copy, so the server gives these no `SpawnedCapsule`. A reload
+  keeps the mark.
+- What a client spawned or loaded itself has no `SpawnedCapsule`, and a standalone world gives none but to the roots,
+  which already have their `CapsuleInstance`: nothing is spawned twice. A capsule or a node the client does not know
+  (bytes from the network) is reported once.
 - The client's hot reload leaves these roots alone: reloading them would despawn the server's children.
 
 Overrides of non-replicated components given at spawn stay on the server: a game replicates what differs per instance.
+A server node under a shared one (`both`) reaches the clients without its parent: `Parent` names the server's copy,
+which is not sent unless it has a replicated component.
 
 ### Loading: switching levels
 
