@@ -369,6 +369,7 @@ A backend feeds these resources:
 | The sky's light (meshes)             | Set 3, bindings 4 (reflection, a mip a roughness) and 5 (irradiance), equirectangular; read while `count.z` (the mips) is not 0, times `ambient.w` |
 | The shadow maps (meshes)            | Set 3, binding 2 (std430, `AyloShadowTile`s), the atlas at binding 3 |
 | A static mesh's draws               | Set 3, binding 0 (std430, `AyloMeshDraw`); the part's surface in the push constants `AyloMeshPart` |
+| The light clusters (lit meshes)      | Set 3, binding 8 (std430, `uint ayloLightClusters[]`): one bit per light, 8 words per cluster (`ayloLightClusterOf()`) |
 | The instances of a call (meshes)     | Set 3, binding 7 (std430, `uint ayloMeshInstance[]`): the draw each `gl_InstanceIndex` is |
 | The joint matrices (meshes)          | Set 3, binding 6 (std430, `mat4 ayloJoint[]`), a draw's from `AyloMeshDraw::skin.x`, `skin.y` of them |
 

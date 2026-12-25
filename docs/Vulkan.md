@@ -208,7 +208,9 @@ set 3, the frame's draws. `uploadWorld()` turns the frame's `StaticMeshDraw`s in
 storage buffer per frame in flight, grown by doubling and never shrunk, once per frame; the scene and the preview
 record the same draws. The parts that bind the same are one instanced indexed draw, whose push constants are the part's
 surface (`StaticMeshConstants`) and whose instances are draw indices in a second storage buffer (set 3, binding 7;
-`docs/3d/rendering.md`, *Instancing*); the meshes live in `_staticMeshes`, host-visible buffers written once
+`docs/3d/rendering.md`, *Instancing*); before each picture, `rendering::LightClusters` sorts the frame's lights by
+where they reach in it (a compute pass, set 3, binding 8; `docs/3d/rendering.md`, *Clustered lights*); the meshes live
+in `_staticMeshes`, host-visible buffers written once
 by `createStaticMesh()` and freed through the deletion queue. A draw with a game material
 (`StaticMeshDraw::material`) is drawn with the pipeline of its shader's `kMesh` variant for its render state (`GameShader` keeps one pipeline per state its
 materials ask for, in a deque so a frame's pointers stay valid; the culling, blending, depth test and write and depth
