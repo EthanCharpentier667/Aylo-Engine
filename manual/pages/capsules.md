@@ -143,7 +143,9 @@ adds the drawing plugins (`aylo.Sprite`, `aylo.Shape`, `aylo.Text`...) without t
 costs it nothing. A file that names a component the side does not know stops the game with `unknown component`.
 
 A scene both sides load (`engine.capsule.load` in a `side = "both"` system) spawns its client nodes on the clients,
-and its `both` nodes on every side, each its own copy (a static wall needs no network).
+and its `both` nodes on every side, each its own copy (a static wall needs no network). The server's nodes that players
+need reach the clients as an actor's do, below. Put them under the root or under a `server` node: under a `both` node
+with a transform, they arrive without their parent, so in the wrong place.
 
 ### Actors the server spawns
 
@@ -170,18 +172,21 @@ When the actor arrives on a client, the client spawns the part the server does n
 
 | Part of the actor | On a client |
 |---|---|
-| The root's replicated components (`game.Ship`) | from the server, as it changes them |
-| The root's other components (`aylo.SpriteRenderer`, `aylo.Collider`, `aylo.Transform2D`...) | from the file, once |
-| `side=client` nodes, with their `side=client` or `both` children | spawned by the client, under the root |
-| `server` and `both` nodes | the server's: they arrive with their replicated components only |
+| Replicated components (`game.Ship`), of the root or of a `server` or `both` node | from the server, as it changes them |
+| Their other components (`aylo.SpriteRenderer`, `aylo.Transform2D`...) | from the file, once |
+| `side=client` nodes, with their `side=client` or `both` children | spawned by the client, under the same parent as in the file |
 | Overrides given to `engine.capsule.spawn` | only those of replicated components |
 
-This needs a root with a replicated component of yours (`game.Ship` above): an actor whose root has none stays on the
-server, and nothing of it reaches the clients. A client never steps the physics, so the colliders it gets only follow
-their entity (the debug view shows them).
+A client node can be under any node, the server's too: a light on a turret the server moves. It works through instances,
+so the client nodes of the turret's own file are there as well.
+
+The server sends a node, root included, when it has a replicated component (`game.Ship` above), or when a node under it
+is sent or is `side=client`. The rest stays on the server: put what players must not know in a node of its own, with no
+replicated component and no client node. A client never steps the physics, so the colliders it gets only follow their
+entity (the debug view shows them).
 
 !!! warning "What differs per actor must be replicated"
-    The client reads the root's other components from the file, not from the server. A position the server gives at
+    The client reads the other components from the file, not from the server. A position the server gives at
     spawn (`{ ["aylo.Transform2D"] = { position = ... } }`) does not reach the client: replicate it in a component of
     yours (`game.Ship.position`) and copy it into `aylo.Transform2D` in a client system, as AYLO Duel does.
 

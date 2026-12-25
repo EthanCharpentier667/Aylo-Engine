@@ -63,10 +63,11 @@ Each `[node]` is one entity. The root comes first, and a parent always comes bef
 |---|---|---|
 | `path` | a string, required | `"."` is the root. Any other path names the node from the root: `"LeftTurret"` is a child of the root, `"LeftTurret/Muzzle"` a child of `LeftTurret`. The part before the last `/` must be a node written earlier; the last part is the node's name, unique among its siblings and not `.` or `..` |
 | `instance` | a string | Spawns another capsule in this node's place, by its path from `assets/`. See [Instances](#instances) |
-| `side` | `server`, `client` or `both` | Where the node is spawned. `server` when you leave it out, even under a `side=client` node: write it on each child too. A node whose parent is not spawned is not either. The root has no `side`: it spawns everywhere |
+| `side` | `server`, `client` or `both` | Where the node is spawned. `server` when you leave it out, even under a `side=client` node: write it on each child too. A `server` node under a `side=client` one is spawned nowhere online. The root has no `side`: it spawns everywhere |
 
 Nodes are the server's by default, and the server's entities reach the players by replication. Use `side=client` for
-what only players see (a shadow, a particle effect), so it is not sent over the network.
+what only players see (a shadow, a particle effect), so it is not sent over the network. It can be under a node of the
+server: see [Actors the server spawns](capsules.md#actors-the-server-spawns).
 
 ### Components
 
