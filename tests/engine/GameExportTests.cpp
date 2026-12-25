@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "aylo/ecs/schedule/RunMode.hpp"
+#include "aylo/engine/CommandLine.hpp"
 #include "aylo/engine/Engine.hpp"
 #include "aylo/engine/Exceptions.hpp"
 #include "aylo/engine/exporting/GameExport.hpp"
@@ -155,6 +156,17 @@ TEST_F(GameExportTest, TheEngineRunsTheExportedPack) {
 
     EXPECT_TRUE(engine.isPacked());
     EXPECT_TRUE(engine.app().getWorld().getComponents().find("game.Shield"));
+}
+
+TEST_F(GameExportTest, StartsAsAClientUnlessItIsExportedToBePlayedAlone) {
+    ExportRequest alone = request("Alone");
+    alone.standalone = true;
+    static_cast<void>(exportGame(request()));
+    static_cast<void>(exportGame(alone));
+
+    EXPECT_EQ(aylo::engine::defaultRunMode(_output / "MyGame"), aylo::ecs::RunMode::kClient);
+    EXPECT_EQ(aylo::engine::defaultRunMode(_output / "Alone"), aylo::ecs::RunMode::kStandalone);
+    EXPECT_NE(readText(_output / "Alone" / "export.json").find("standalone.txt"), std::string::npos);
 }
 
 TEST_F(GameExportTest, RefusesAScriptThatDoesNotCompile) {

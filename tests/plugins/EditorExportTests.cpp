@@ -23,11 +23,12 @@ TEST(EditorExport, GivesTheChoiceToTheExporterAndItsResultBack) {
             seen = choice;
             return ExportResult{.ok = true, .folder = "exports/Duel", .bytes = 42, .libraries = {"a: every game"}};
         },
-        ExportChoice{.output = "exports", .name = "Duel", .pack = false});
+        ExportChoice{.output = "exports", .name = "Duel", .pack = false, .standalone = true});
 
     EXPECT_EQ(seen.output, "exports");
     EXPECT_EQ(seen.name, "Duel");
     EXPECT_FALSE(seen.pack);
+    EXPECT_TRUE(seen.standalone);
     EXPECT_TRUE(result.ok);
     EXPECT_EQ(result.folder, "exports/Duel");
     EXPECT_EQ(result.libraries.size(), 1U);
