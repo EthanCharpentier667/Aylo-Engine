@@ -7,6 +7,10 @@
 The AYLO Engine runs games written entirely in Luau, of every kind: it is not made for one genre. You do not need to
 know anything about the engine's C++ code to make one.
 
+Each version of the engine has its own manual. Online, the version is next to the title: pick the one you have
+(`aylo-runtime --version` prints it), because a call or a component of a later version does not exist in yours. The
+manual in the zip of a release is always the right one, and names its version at the bottom of each page.
+
 ## A game is a folder
 
 ```
