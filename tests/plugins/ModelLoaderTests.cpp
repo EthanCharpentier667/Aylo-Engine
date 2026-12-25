@@ -9,7 +9,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <fstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -136,6 +138,24 @@ TEST(ModelLoader, KeepsTheNameOfEachPartsMaterial) {
     const aylo::model::Model model = aylo::model::loadModel("models/parts.gltf", source);
     ASSERT_EQ(model.mesh.parts.size(), 2U);
     EXPECT_EQ(model.partNames, (std::vector<std::string>{"Body", "Glass"}));
+}
+
+TEST(ModelLoader, PrefersTheKtx2ImageOfATexture) {
+    // KHR_texture_basisu: the plain image is there for the programs that do not read KTX2.
+    aylo::test::plugins::AssetsFolder assets;
+    assets.writePanel();
+    std::string panel{aylo::test::plugins::kPanel};
+    const std::string plain = R"("textures": [{"source": 0}], "images": [{"uri": "tex.png"}],)";
+    const std::size_t at = panel.find(plain);
+    ASSERT_NE(at, std::string::npos);
+    panel.replace(at, plain.size(),
+                  R"("textures": [{"source": 0, "extensions": {"KHR_texture_basisu": {"source": 1}}}],
+                     "images": [{"uri": "tex.png"}, {"uri": "tex.ktx2", "mimeType": "image/ktx2"}],)");
+    std::ofstream{assets.root() / "models/basisu.gltf"} << panel;
+    const aylo::core::vfs::DirectorySource source{assets.root()};
+    const aylo::model::Model model = aylo::model::loadModel("models/basisu.gltf", source);
+    ASSERT_EQ(model.images.size(), 1U);
+    EXPECT_EQ(model.images.front().path, "models/tex.ktx2");
 }
 
 TEST(ModelLoader, ReadsAGltfMaterialWithEveryMapAndTheVertexData) {

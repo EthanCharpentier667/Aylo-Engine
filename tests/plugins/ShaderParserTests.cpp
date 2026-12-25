@@ -112,7 +112,8 @@ TEST(ShaderParser, IgnoresDeclarationsInBlockComments) {
 
 TEST(ShaderParser, NamesTheShaderAndTheLineOfAnError) {
     EXPECT_EQ(errorOf("void fragment() {}\nuniform mat4 m;"),
-              "Shader 'test', line 2: type 'mat4' is not float, vec2, vec3, vec4, int or sampler2D");
+              "Shader 'test', line 2: type 'mat4' is not float, vec2, vec3, vec4, int, sampler2D, sampler2DArray or "
+              "samplerCube");
 }
 
 TEST(ShaderParser, RejectsWhatItCannotRead) {
