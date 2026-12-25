@@ -43,6 +43,7 @@
 #include "plugins/physics/Collider.hpp"
 #include "plugins/physics/Collider3D.hpp"
 #include "plugins/physics/ColliderAssets.hpp"
+#include "plugins/physics/ColliderPart.hpp"
 #include "plugins/physics/CollisionEvents.hpp"
 #include "plugins/physics/ComponentOptions.hpp"
 #include "plugins/physics/Joint.hpp"
@@ -54,6 +55,7 @@
 #include "plugins/physics/RigidBody.hpp"
 #include "plugins/physics/Velocity.hpp"
 #include "plugins/physics/Velocity3D.hpp"
+#include "plugins/physics/detail/ChildColliders.hpp"
 #include "plugins/physics/exceptions/PhysicsExceptions.hpp"
 #include "plugins/transform/Transform.hpp"
 #include "plugins/transform/TransformMath.hpp"
@@ -110,13 +112,21 @@ transform::Transform2D poseOf(const transform::WorldPoses& poses, ecs::Entity en
 /// @brief Creates an entity's 3D body. A mesh or a height field that cannot be one (a missing or unreadable file, a
 /// dynamic body) is reported once and leaves the entity without a body, until its components or its asset allow one.
 void createBody3D(PhysicsWorld& world, ColliderAssets& assets, ecs::Commands& commands, ecs::Entity entity,
-                  const Collider3D& collider, const RigidBody* body, const transform::Transform3D& transform) {
-    if (collider.shape != Shape3DType::kMesh && collider.shape != Shape3DType::kHeightfield) {
-        commands.entity(entity).add(world.createBody3D(entity, collider, body, transform));
+                  const Collider3D& collider, const RigidBody* body, const transform::Transform3D& transform,
+                  std::span<ColliderPart3D> parts) {
+    const auto needsAsset = [](const Collider3D& shape) {
+        return shape.shape == Shape3DType::kMesh || shape.shape == Shape3DType::kHeightfield;
+    };
+    if (!needsAsset(collider) && std::ranges::none_of(parts, needsAsset, &ColliderPart3D::collider)) {
+        commands.entity(entity).add(world.createBody3D(entity, collider, body, transform, nullptr, parts));
         return;
     }
+    for (ColliderPart3D& part : parts) {
+        part.geometry = needsAsset(part.collider) ? assets.read(part.collider.asset) : nullptr;
+    }
     try {
-        commands.entity(entity).add(world.createBody3D(entity, collider, body, transform, assets.read(collider.asset)));
+        commands.entity(entity).add(
+            world.createBody3D(entity, collider, body, transform, assets.read(collider.asset), parts));
     } catch (const exceptions::PhysicsException& error) {
         if (world.refuseBody3D(entity, error.what())) {
             std::cerr << std::format("[Physics] Entity {} has no body: {}\n", entity.getIndex(), error.what());
@@ -124,19 +134,23 @@ void createBody3D(PhysicsWorld& world, ColliderAssets& assets, ecs::Commands& co
     }
 }
 
-/// @brief Creates the 3D bodies, as syncBodies() does the 2D ones: no hierarchy, a 3D body is placed by its own
-/// Transform3D.
+/// @brief Creates the 3D bodies, as syncBodies() does the 2D ones: a 3D body is placed by its own Transform3D, whatever
+/// its parent, but a child's collider is part of its parent's body as in 2D.
 void syncBodies3D(PhysicsWorld& world, ColliderAssets& assets, ecs::Commands& commands,
-                  Bodies3D<ecs::Changed<Collider3D>>& colliders, ChangedBodies3D& bodies, Bodies3D<>& all) {
+                  detail::ChildColliders<detail::Spatial>& children, Bodies3D<ecs::Changed<Collider3D>>& colliders,
+                  ChangedBodies3D& bodies, Bodies3D<>& all) {
     for (auto [entity, collider, body, transform] : colliders) {
-        createBody3D(world, assets, commands, entity, collider, body, transform);
+        if (!children.isPart(entity)) {
+            createBody3D(world, assets, commands, entity, collider, body, transform, children.partsOf(entity));
+        }
     }
     for (auto [entity, collider, body, transform] : bodies) {
-        createBody3D(world, assets, commands, entity, collider, &body, transform);
+        createBody3D(world, assets, commands, entity, collider, &body, transform, children.partsOf(entity));
     }
     for (auto [entity, collider, body, transform] : all) {
-        if (!world.touchBody3D(entity, body != nullptr)) {
-            createBody3D(world, assets, commands, entity, collider, body, transform);
+        if (!children.isPart(entity) &&
+            (!world.syncParts3D(entity, children.partsOf(entity)) || !world.touchBody3D(entity, body != nullptr))) {
+            createBody3D(world, assets, commands, entity, collider, body, transform, children.partsOf(entity));
         }
     }
 }
@@ -144,7 +158,9 @@ void syncBodies3D(PhysicsWorld& world, ColliderAssets& assets, ecs::Commands& co
 /// @brief FixedUpdate, before the step: keeps one body per entity with a Collider and a Transform2D.
 /// @details Rebuilds the bodies whose Collider or RigidBody changed (creating the new ones), creates the missing ones
 /// and those whose RigidBody appeared or went, then destroys the bodies of entities that were despawned or lost their
-/// Collider or Transform2D. Their PhysicsHandle follows, through the commands applied at the end of the phase.
+/// Collider or Transform2D. A child without a RigidBody has no body: its collider is part of the body above it
+/// (detail::ChildColliders), rebuilt when the child changes and updated in place when it moves. Their PhysicsHandle
+/// follows, through the commands applied at the end of the phase.
 void syncBodies(
     ecs::ResMut<PhysicsWorld> world, ecs::ResMut<ColliderAssets> assets, ecs::Commands& commands,
     Bodies<ecs::Changed<Collider>> colliders,
@@ -152,24 +168,31 @@ void syncBodies(
                ecs::Without<Collider3D>, ecs::Changed<RigidBody>, ecs::Enabled>
         bodies,
     Bodies<> all, ecs::Query<const PhysicsHandle> handles, Placed placed, ChildBodies children,
-    Bodies3D<ecs::Changed<Collider3D>> colliders3D, ChangedBodies3D bodies3D, Bodies3D<> all3D) {
+    Bodies3D<ecs::Changed<Collider3D>> colliders3D, ChangedBodies3D bodies3D, Bodies3D<> all3D,
+    detail::Flat::Children childColliders, detail::ChildColliders<detail::Flat>::Links links,
+    detail::Spatial::Children childColliders3D, detail::ChildColliders<detail::Spatial>::Links links3D) {
     const transform::WorldPoses poses = collectPoses(placed, children);
+    detail::ChildColliders<detail::Flat> parts{childColliders, links};
+    detail::ChildColliders<detail::Spatial> parts3D{childColliders3D, links3D};
     world->beginBodyPass();
     for (auto [entity, collider, body, transform, parent] : colliders) {
-        commands.entity(entity).add(
-            world->createBody(entity, collider, body, poseOf(poses, entity, transform, parent)));
-    }
-    for (auto [entity, collider, body, transform, parent] : bodies) {
-        commands.entity(entity).add(
-            world->createBody(entity, collider, &body, poseOf(poses, entity, transform, parent)));
-    }
-    for (auto [entity, collider, body, transform, parent] : all) {
-        if (!world->touchBody(entity, body != nullptr)) {
-            commands.entity(entity).add(
-                world->createBody(entity, collider, body, poseOf(poses, entity, transform, parent)));
+        if (!parts.isPart(entity)) {
+            commands.entity(entity).add(world->createBody(
+                entity, collider, body, poseOf(poses, entity, transform, parent), parts.partsOf(entity)));
         }
     }
-    syncBodies3D(*world, *assets, commands, colliders3D, bodies3D, all3D);
+    for (auto [entity, collider, body, transform, parent] : bodies) {
+        commands.entity(entity).add(world->createBody(entity, collider, &body, poseOf(poses, entity, transform, parent),
+                                                      parts.partsOf(entity)));
+    }
+    for (auto [entity, collider, body, transform, parent] : all) {
+        if (!parts.isPart(entity) &&
+            (!world->syncParts(entity, parts.partsOf(entity)) || !world->touchBody(entity, body != nullptr))) {
+            commands.entity(entity).add(world->createBody(
+                entity, collider, body, poseOf(poses, entity, transform, parent), parts.partsOf(entity)));
+        }
+    }
+    syncBodies3D(*world, *assets, commands, parts3D, colliders3D, bodies3D, all3D);
     static_cast<void>(world->endBodyPass());
     for (auto [entity, handle] : handles) {
         if (!world->findBody(entity)) {
@@ -395,16 +418,27 @@ void sendContactEvents(ecs::ResMut<PhysicsWorld> world, ecs::EventWriter<Collisi
                                               .point = contact.point,
                                               .normal = contact.normal,
                                               .point3D = contact.point3D,
-                                              .normal3D = contact.normal3D});
+                                              .normal3D = contact.normal3D,
+                                              .firstBody = contact.firstBody,
+                                              .secondBody = contact.secondBody});
                 break;
             case PhysicsWorld::Contact::Kind::kCollisionEnded:
-                ended.send(CollisionEnded{.first = contact.first, .second = contact.second});
+                ended.send(CollisionEnded{.first = contact.first,
+                                          .second = contact.second,
+                                          .firstBody = contact.firstBody,
+                                          .secondBody = contact.secondBody});
                 break;
             case PhysicsWorld::Contact::Kind::kTriggerEntered:
-                entered.send(TriggerEntered{.trigger = contact.first, .other = contact.second});
+                entered.send(TriggerEntered{.trigger = contact.first,
+                                            .other = contact.second,
+                                            .triggerBody = contact.firstBody,
+                                            .otherBody = contact.secondBody});
                 break;
             case PhysicsWorld::Contact::Kind::kTriggerExited:
-                exited.send(TriggerExited{.trigger = contact.first, .other = contact.second});
+                exited.send(TriggerExited{.trigger = contact.first,
+                                          .other = contact.second,
+                                          .triggerBody = contact.firstBody,
+                                          .otherBody = contact.secondBody});
                 break;
         }
     }

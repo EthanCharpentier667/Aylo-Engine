@@ -10,11 +10,16 @@
 #include <Jolt/Physics/Body/Body.h>
 #include <Jolt/Physics/Body/BodyFilter.h>
 #include <Jolt/Physics/Body/BodyID.h>
+#include <Jolt/Physics/Body/BodyLockInterface.h>
 #include <Jolt/Physics/Collision/ObjectLayer.h>
+#include <Jolt/Physics/Collision/Shape/Shape.h>
+#include <Jolt/Physics/Collision/Shape/SubShapeID.h>
+#include <Jolt/Physics/Collision/ShapeFilter.h>
 
 #include <cstdint>
 
 #include "plugins/physics/Export.hpp"
+#include "plugins/physics/detail/CompoundBodies.hpp"
 
 namespace aylo::plugins::physics::detail {
 
@@ -55,6 +60,31 @@ class AYLO_PLUGIN_PHYSICS_API QueryBodyFilter final : public JPH::BodyFilter {
   private:
     JPH::BodyID _ignored;  ///< Invalid when nothing is ignored.
     bool _includeSensors;  ///< Whether sensors are hit.
+};
+
+/// @brief In a body made of several colliders, sees those whose categories are in the mask of the query, and the
+/// sensors if asked: the two filters above only know the body.
+class AYLO_PLUGIN_PHYSICS_API QueryPartFilter final : public JPH::ShapeFilter {
+  public:
+    /// @param bodies The bodies of the world, which the query already locks.
+    QueryPartFilter(const CompoundBodies& compounds, const JPH::BodyLockInterface& bodies, std::uint32_t mask,
+                    bool includeSensors);
+    ~QueryPartFilter() override = default;
+    QueryPartFilter(const QueryPartFilter& other) = delete;
+    QueryPartFilter& operator=(const QueryPartFilter& other) = delete;
+    QueryPartFilter(QueryPartFilter&& other) noexcept = delete;
+    QueryPartFilter& operator=(QueryPartFilter&& other) noexcept = delete;
+    /// @return Whether a ray sees this shape of the body it looks at.
+    [[nodiscard]] bool ShouldCollide(const JPH::Shape* shape, const JPH::SubShapeID& id) const override;
+    /// @return Whether the shape of a query sees this shape of the body it looks at.
+    [[nodiscard]] bool ShouldCollide(const JPH::Shape* queryShape, const JPH::SubShapeID& queryId,
+                                     const JPH::Shape* shape, const JPH::SubShapeID& id) const override;
+
+  private:
+    const CompoundBodies& _compounds;       ///< The world's.
+    const JPH::BodyLockInterface& _bodies;  ///< Takes no lock.
+    std::uint32_t _mask;                    ///< The categories the query sees.
+    bool _includeSensors;                   ///< Whether sensors are hit.
 };
 
 }  // namespace aylo::plugins::physics::detail

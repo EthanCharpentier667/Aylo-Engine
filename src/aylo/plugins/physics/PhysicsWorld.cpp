@@ -20,6 +20,7 @@
 #include <Jolt/Physics/Body/BodyLock.h>
 #include <Jolt/Physics/Body/BodyManager.h>
 #include <Jolt/Physics/Body/BodyType.h>
+#include <Jolt/Physics/Body/MotionProperties.h>
 #include <Jolt/Physics/Body/MotionType.h>
 #include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Collision/CollideShape.h>
@@ -41,18 +42,21 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <span>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
 #include "aylo/ecs/entity/Entity.hpp"
 #include "plugins/physics/Collider.hpp"
+#include "plugins/physics/ColliderPart.hpp"
 #include "plugins/physics/PhysicsHandle.hpp"
 #include "plugins/physics/PhysicsSettings.hpp"
 #include "plugins/physics/QueryFilter.hpp"
 #include "plugins/physics/RigidBody.hpp"
 #include "plugins/physics/Velocity.hpp"
 #include "plugins/physics/detail/BodySettings.hpp"
+#include "plugins/physics/detail/CompoundBodies.hpp"
 #include "plugins/physics/detail/ContactCollector.hpp"
 #include "plugins/physics/detail/JoltMath.hpp"
 #include "plugins/physics/detail/JoltRuntime.hpp"
@@ -211,42 +215,110 @@ void PhysicsWorld::releaseBroadPhase() {
     _impl->broadPhaseDirty = false;
 }
 
-PhysicsHandle PhysicsWorld::createBody(ecs::Entity entity, const Collider& collider, const RigidBody* body,
-                                       const transform::Transform2D& at) {
-    const JPH::BodyCreationSettings settings =
-        detail::makeBodySettings(collider, body, at, _impl->unitsPerMeter, entity.getBits());
-    JPH::BodyInterface& bodyInterface = _impl->system.GetBodyInterface();
-
+JPH::BodyID PhysicsWorld::Impl::replaceBody(const JPH::BodyCreationSettings& settings,
+                                            std::vector<detail::CompoundPart> parts, bool spatial) {
+    JPH::BodyInterface& bodyInterface = system.GetBodyInterface();
     JPH::Vec3 linearVelocity = JPH::Vec3::sZero();
     JPH::Vec3 angularVelocity = JPH::Vec3::sZero();
-    if (const auto old = _impl->bodies.find(entity.getBits()); old != _impl->bodies.end()) {
-        if (bodyInterface.GetMotionType(old->second.body) != JPH::EMotionType::Static) {
+    if (const auto old = bodies.find(settings.mUserData); old != bodies.end()) {
+        if (old->second.spatial == spatial &&
+            bodyInterface.GetMotionType(old->second.body) != JPH::EMotionType::Static) {
             linearVelocity = bodyInterface.GetLinearVelocity(old->second.body);
             angularVelocity = bodyInterface.GetAngularVelocity(old->second.body);
         }
-        _impl->destroy(old->second.body);
-        _impl->bodies.erase(old);
+        destroy(old->second.body);
+        bodies.erase(old);
     }
-
     const JPH::Body* const created = bodyInterface.CreateBody(settings);
     if (created == nullptr) {
         throw exceptions::PhysicsException{"The physics world is full: raise PhysicsSettings::maxBodies"};
     }
     const JPH::BodyID id = created->GetID();
+    if (parts.size() > 1) {
+        compounds.add(id, std::move(parts));
+    }
     const bool moving = settings.mMotionType != JPH::EMotionType::Static;
-    _impl->broadPhaseDirty = true;
+    broadPhaseDirty = true;
     bodyInterface.AddBody(id, moving ? JPH::EActivation::Activate : JPH::EActivation::DontActivate);
     if (moving) {
         bodyInterface.SetLinearAndAngularVelocity(id, linearVelocity, angularVelocity);
     }
+    return id;
+}
+
+void PhysicsWorld::Impl::refreshCompound(JPH::BodyID body) {
+    const std::vector<detail::CompoundPart>* const parts = compounds.find(body);
+    if (parts == nullptr) {
+        return;
+    }
+    const JPH::BodyInterface& bodyInterface = system.GetBodyInterface();
+    bodyInterface.SetShape(body, detail::makeCompound(*parts), /*inUpdateMassProperties=*/false,
+                           JPH::EActivation::Activate);
+    const JPH::BodyLockWrite lock{system.GetBodyLockInterface(), body};
+    if (!lock.Succeeded() || !lock.GetBody().IsDynamic()) {
+        return;
+    }
+    JPH::MotionProperties& motion = *lock.GetBody().GetMotionProperties();
+    const float inverseMass = motion.GetInverseMass();
+    if (inverseMass > 0.0F) {
+        motion.SetMassProperties(motion.GetAllowedDOFs(), detail::massOf(*parts, 1.0F / inverseMass));
+    }
+}
+
+PhysicsHandle PhysicsWorld::createBody(ecs::Entity entity, const Collider& collider, const RigidBody* body,
+                                       const transform::Transform2D& at, std::span<const ColliderPart> parts) {
+    const bool isStatic = body == nullptr || body->type == BodyType::kStatic;
+    const float unitsPerMeter = _impl->unitsPerMeter;
+    std::vector<detail::CompoundPart> colliders;
+    colliders.reserve(parts.size() + 1);
+    colliders.push_back(
+        detail::makePart(collider, unitsPerMeter, isStatic, entity.getBits(), transform::Transform2D{}));
+    for (const ColliderPart& part : parts) {
+        colliders.push_back(detail::makePart(part.collider, unitsPerMeter, isStatic, part.entity.getBits(), part.pose));
+    }
+    const JPH::BodyCreationSettings settings = detail::makeBodySettings(
+        colliders, body, detail::toJolt2D(at.position / unitsPerMeter), detail::toJoltRotation2D(at.rotation));
+    const JPH::BodyID id = _impl->replaceBody(settings, std::move(colliders), /*spatial=*/false);
     _impl->bodies.insert_or_assign(entity.getBits(), Impl::BodyEntry{
                                                          .body = id,
                                                          .hasRigidBody = body != nullptr,
                                                          .seenPass = _impl->pass,
                                                          .lastPosition = at.position,
                                                          .lastRotation = at.rotation,
+                                                         .parts = {parts.begin(), parts.end()},
                                                      });
     return PhysicsHandle{.body = id.GetIndexAndSequenceNumber()};
+}
+
+bool PhysicsWorld::syncParts(ecs::Entity entity, std::span<const ColliderPart> parts) {
+    const auto found = _impl->find(entity, /*spatial=*/false);
+    if (found == _impl->bodies.end()) {
+        return false;
+    }
+    std::vector<ColliderPart>& known = found->second.parts;
+    if (!std::ranges::equal(known, parts, [](const ColliderPart& left, const ColliderPart& right) {
+            return left.entity == right.entity && left.collider == right.collider;
+        })) {
+        return false;
+    }
+    bool moved = false;
+    std::size_t index = 0;
+    for (const ColliderPart& wanted : parts) {
+        transform::Transform2D& pose = known.at(index++).pose;
+        if (pose.position == wanted.pose.position && pose.rotation == wanted.pose.rotation) {
+            continue;
+        }
+        moved = true;
+        pose = wanted.pose;
+        // The body's own collider is the first of its parts.
+        detail::CompoundPart& part = _impl->compounds.find(found->second.body)->at(index);
+        part.position = detail::toJolt2D(pose.position / _impl->unitsPerMeter);
+        part.rotation = detail::toJoltRotation2D(pose.rotation);
+    }
+    if (moved) {
+        _impl->refreshCompound(found->second.body);
+    }
+    return true;
 }
 
 bool PhysicsWorld::destroyBody(ecs::Entity entity) {
@@ -409,12 +481,14 @@ std::vector<PhysicsWorld::Contact> PhysicsWorld::takeContacts() {
     std::vector<Contact> contacts;
     contacts.reserve(events.size());
     for (const detail::ContactCollector::ContactEvent& event : events) {
-        const auto body = _impl->bodies.find(event.first);
+        const auto body = _impl->bodies.find(event.firstBody);
         if (body != _impl->bodies.end() && body->second.spatial) {
             contacts.push_back(Contact{
                 .kind = static_cast<Contact::Kind>(event.kind),
                 .first = detail::entityFromBits(event.first),
                 .second = detail::entityFromBits(event.second),
+                .firstBody = detail::entityFromBits(event.firstBody),
+                .secondBody = detail::entityFromBits(event.secondBody),
                 .spatial = true,
                 .point3D = detail::fromJolt(event.point),
                 .normal3D = detail::fromJolt(event.normal),
@@ -425,6 +499,8 @@ std::vector<PhysicsWorld::Contact> PhysicsWorld::takeContacts() {
             .kind = static_cast<Contact::Kind>(event.kind),
             .first = detail::entityFromBits(event.first),
             .second = detail::entityFromBits(event.second),
+            .firstBody = detail::entityFromBits(event.firstBody),
+            .secondBody = detail::entityFromBits(event.secondBody),
             .point = detail::fromJolt2D(event.point) * _impl->unitsPerMeter,
             .normal = detail::fromJolt2D(event.normal),
         });
@@ -441,69 +517,59 @@ std::optional<glm::vec2> queryDirection(glm::vec2 direction, float maxDistance) 
     }
     return direction / length;
 }
+
+/// @return The ray of a query; nothing when its direction has no length or it has no reach.
+std::optional<JPH::RRayCast> rayOf(glm::vec2 origin, glm::vec2 direction, float maxDistance,
+                                   float unitsPerMeter) noexcept {
+    const std::optional<glm::vec2> unit = queryDirection(direction, maxDistance);
+    if (!unit) {
+        return std::nullopt;
+    }
+    return JPH::RRayCast{detail::toJolt2D(origin / unitsPerMeter),
+                         detail::toJolt2D(*unit * (maxDistance / unitsPerMeter))};
+}
+
+/// @return What @p ray hit, in world units; nothing if the body went away.
+template <typename Impl>
+std::optional<PhysicsWorld::RayHit> hitOf(const Impl& world, const JPH::RRayCast& ray, const JPH::RayCastResult& result,
+                                          float maxDistance) {
+    const JPH::RVec3 point = ray.GetPointOnRay(result.mFraction);
+    const auto touched = world.touchedBy(result.mBodyID, result.mSubShapeID2, &point);
+    if (!touched) {
+        return std::nullopt;
+    }
+    return PhysicsWorld::RayHit{.entity = touched->entity,
+                                .point = detail::fromJolt2D(point) * world.unitsPerMeter,
+                                .normal = detail::fromJolt2D(touched->normal),
+                                .distance = result.mFraction * maxDistance,
+                                .body = touched->body};
+}
 }  // namespace
 
 std::optional<PhysicsWorld::RayHit> PhysicsWorld::raycast(glm::vec2 origin, glm::vec2 direction, float maxDistance,
                                                           const QueryFilter& filter) const {
-    const std::optional<glm::vec2> unit = queryDirection(direction, maxDistance);
-    if (!unit) {
+    const std::optional<JPH::RRayCast> ray = rayOf(origin, direction, maxDistance, _impl->unitsPerMeter);
+    if (!ray) {
         return std::nullopt;
     }
-    const JPH::RRayCast ray{detail::toJolt2D(origin / _impl->unitsPerMeter),
-                            detail::toJolt2D(*unit * (maxDistance / _impl->unitsPerMeter))};
-    const detail::MaskLayerFilter layerFilter{filter.mask, false};
-    const detail::QueryBodyFilter bodyFilter{_impl->ignoredBody(filter), filter.includeSensors};
-    JPH::RayCastResult result;
-    if (!_impl->system.GetNarrowPhaseQuery().CastRay(ray, result, {}, layerFilter, bodyFilter)) {
-        return std::nullopt;
-    }
-    const JPH::RVec3 point = ray.GetPointOnRay(result.mFraction);
-    JPH::Vec3 normal = JPH::Vec3::sZero();
-    {
-        // why the extra scope?
-        // Because the lock must be released before makeHit() reads the body again to get its user data.
-        const JPH::BodyLockRead lock{_impl->system.GetBodyLockInterface(), result.mBodyID};
-        if (lock.Succeeded()) {
-            normal = lock.GetBody().GetWorldSpaceSurfaceNormal(result.mSubShapeID2, point);
-        }
-    }
-    return _impl->makeHit(result.mBodyID, point, normal, result.mFraction * maxDistance);
+    JPH::ClosestHitCollisionCollector<JPH::CastRayCollector> collector;
+    _impl->castRay(*ray, filter, /*spatial=*/false, collector);
+    return collector.HadHit() ? hitOf(*_impl, *ray, collector.mHit, maxDistance) : std::nullopt;
 }
 
 std::vector<PhysicsWorld::RayHit> PhysicsWorld::raycastAll(glm::vec2 origin, glm::vec2 direction, float maxDistance,
                                                            const QueryFilter& filter) const {
-    const std::optional<glm::vec2> unit = queryDirection(direction, maxDistance);
-    if (!unit) {
+    const std::optional<JPH::RRayCast> ray = rayOf(origin, direction, maxDistance, _impl->unitsPerMeter);
+    if (!ray) {
         return {};
     }
-    const JPH::RRayCast ray{detail::toJolt2D(origin / _impl->unitsPerMeter),
-                            detail::toJolt2D(*unit * (maxDistance / _impl->unitsPerMeter))};
-    const detail::MaskLayerFilter layerFilter{filter.mask, false};
-    const detail::QueryBodyFilter bodyFilter{_impl->ignoredBody(filter), filter.includeSensors};
     JPH::AllHitCollisionCollector<JPH::CastRayCollector> collector;
-    _impl->system.GetNarrowPhaseQuery().CastRay(ray, JPH::RayCastSettings{}, collector, {}, layerFilter, bodyFilter);
+    _impl->castRay(*ray, filter, /*spatial=*/false, collector);
     collector.Sort();
     std::vector<RayHit> hits;
-    hits.reserve(collector.mHits.size());
-    std::vector<JPH::BodyID> seen;
-    const JPH::BodyLockInterface& locks = _impl->system.GetBodyLockInterface();
     for (const JPH::RayCastResult& result : collector.mHits) {
-        if (std::ranges::find(seen, result.mBodyID) != seen.end()) {
-            continue;
-        }
-        seen.push_back(result.mBodyID);
-        const JPH::RVec3 point = ray.GetPointOnRay(result.mFraction);
-        JPH::Vec3 normal = JPH::Vec3::sZero();
-        {
-            // why the extra scope?
-            // Because the lock must be released before makeHit() reads the body again to get its user data.
-            const JPH::BodyLockRead lock{locks, result.mBodyID};
-            if (lock.Succeeded()) {
-                normal = lock.GetBody().GetWorldSpaceSurfaceNormal(result.mSubShapeID2, point);
-            }
-        }
-        if (const std::optional<RayHit> hit =
-                _impl->makeHit(result.mBodyID, point, normal, result.mFraction * maxDistance)) {
+        const std::optional<RayHit> hit = hitOf(*_impl, *ray, result, maxDistance);
+        if (hit && std::ranges::find(hits, hit->entity, &RayHit::entity) == hits.end()) {
             hits.push_back(*hit);
         }
     }
@@ -524,14 +590,22 @@ std::optional<PhysicsWorld::RayHit> PhysicsWorld::shapeCast(const Collider& shap
     const detail::QueryBodyFilter bodyFilter{_impl->ignoredBody(filter), filter.includeSensors};
     JPH::ClosestHitCollisionCollector<JPH::CastShapeCollector> collector;
     _impl->system.GetNarrowPhaseQuery().CastShape(cast, JPH::ShapeCastSettings{}, JPH::RVec3::sZero(), collector, {},
-                                                  layerFilter, bodyFilter);
+                                                  layerFilter, bodyFilter, _impl->partFilter(filter));
     if (!collector.HadHit()) {
         return std::nullopt;
     }
     const JPH::ShapeCastResult& result = collector.mHit;
     const JPH::Vec3 normal =
         result.mPenetrationAxis.IsNearZero() ? JPH::Vec3::sZero() : -result.mPenetrationAxis.Normalized();
-    return _impl->makeHit(result.mBodyID2, JPH::RVec3{result.mContactPointOn2}, normal, result.mFraction * maxDistance);
+    const std::optional<Impl::Touched> touched = _impl->touchedBy(result.mBodyID2, result.mSubShapeID2);
+    if (!touched) {
+        return std::nullopt;
+    }
+    return RayHit{.entity = touched->entity,
+                  .point = detail::fromJolt2D(JPH::RVec3{result.mContactPointOn2}) * _impl->unitsPerMeter,
+                  .normal = detail::fromJolt2D(normal),
+                  .distance = result.mFraction * maxDistance,
+                  .body = touched->body};
 }
 
 std::vector<ecs::Entity> PhysicsWorld::overlap(const Collider& shape, glm::vec2 at, const QueryFilter& filter) const {
@@ -543,13 +617,12 @@ std::vector<ecs::Entity> PhysicsWorld::overlap(const Collider& shape, glm::vec2 
     JPH::AllHitCollisionCollector<JPH::CollideShapeCollector> collector;
     _impl->system.GetNarrowPhaseQuery().CollideShape(joltShape.GetPtr(), JPH::Vec3::sOne(), transform,
                                                      JPH::CollideShapeSettings{}, JPH::RVec3::sZero(), collector, {},
-                                                     layerFilter, bodyFilter);
+                                                     layerFilter, bodyFilter, _impl->partFilter(filter));
     std::vector<ecs::Entity> entities;
     for (const JPH::CollideShapeResult& result : collector.mHits) {
-        const std::optional<ecs::Entity> entity =
-            findEntity(PhysicsHandle{.body = result.mBodyID2.GetIndexAndSequenceNumber()});
-        if (entity && std::ranges::find(entities, *entity) == entities.end()) {
-            entities.push_back(*entity);
+        const std::optional<Impl::Touched> touched = _impl->touchedBy(result.mBodyID2, result.mSubShapeID2);
+        if (touched && std::ranges::find(entities, touched->entity) == entities.end()) {
+            entities.push_back(touched->entity);
         }
     }
     return entities;

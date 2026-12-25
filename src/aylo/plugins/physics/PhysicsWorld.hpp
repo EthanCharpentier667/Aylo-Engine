@@ -14,6 +14,7 @@
 #include <glm/ext/vector_float4.hpp>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -22,6 +23,7 @@
 #include "plugins/physics/Collider.hpp"
 #include "plugins/physics/Collider3D.hpp"
 #include "plugins/physics/ColliderAssets.hpp"
+#include "plugins/physics/ColliderPart.hpp"
 #include "plugins/physics/Export.hpp"
 #include "plugins/physics/Joint.hpp"
 #include "plugins/physics/Joint3D.hpp"
@@ -77,11 +79,13 @@ class AYLO_PLUGIN_PHYSICS_API PhysicsWorld {
         Kind kind = Kind::kCollisionStarted;  ///< What happened.
         ecs::Entity first;                    ///< The first entity: the sensor's, for a trigger.
         ecs::Entity second;                   ///< The other entity.
-        glm::vec2 point{0.0F, 0.0F};          ///< Where they touched, in world units, Y down; zero for an end.
-        glm::vec2 normal{0.0F, 0.0F};         ///< Unit vector from first to second, Y down; zero for an end.
-        bool spatial = false;                 ///< Whether it is between 3D bodies: point3D and normal3D are set.
-        glm::vec3 point3D{0.0F};              ///< Between 3D bodies: where they touched, in metres; else zero.
-        glm::vec3 normal3D{0.0F};             ///< Between 3D bodies: unit vector from first to second; else zero.
+        ecs::Entity firstBody;         ///< The entity of the first one's body: itself, or the parent it is part of.
+        ecs::Entity secondBody;        ///< The entity of the second one's body.
+        glm::vec2 point{0.0F, 0.0F};   ///< Where they touched, in world units, Y down; zero for an end.
+        glm::vec2 normal{0.0F, 0.0F};  ///< Unit vector from first to second, Y down; zero for an end.
+        bool spatial = false;          ///< Whether it is between 3D bodies: point3D and normal3D are set.
+        glm::vec3 point3D{0.0F};       ///< Between 3D bodies: where they touched, in metres; else zero.
+        glm::vec3 normal3D{0.0F};      ///< Between 3D bodies: unit vector from first to second; else zero.
     };
 
     /// @brief Where a 3D body is, as a Transform3D sees it.
@@ -97,18 +101,20 @@ class AYLO_PLUGIN_PHYSICS_API PhysicsWorld {
     };
     /// @brief What a 3D ray hit.
     struct RayHit3D {
-        ecs::Entity entity;      ///< The hit entity.
+        ecs::Entity entity;      ///< The hit entity: the one whose collider was hit.
         glm::vec3 point{0.0F};   ///< Where, in metres.
         glm::vec3 normal{0.0F};  ///< The surface normal there, unit, pointing out of the hit body.
         float distance = 0.0F;   ///< From the origin, in metres.
+        ecs::Entity body;        ///< The entity of its body: itself, or the parent it is part of.
     };
 
     /// @brief What a ray or a moving shape hit.
     struct RayHit {
-        ecs::Entity entity;            ///< The hit entity.
+        ecs::Entity entity;            ///< The hit entity: the one whose collider was hit.
         glm::vec2 point{0.0F, 0.0F};   ///< Where, in world units, Y down.
         glm::vec2 normal{0.0F, 0.0F};  ///< The surface normal there, unit, pointing out of the hit body, Y down.
         float distance = 0.0F;         ///< From the origin, in world units.
+        ecs::Entity body;              ///< The entity of its body: itself, or the parent it is part of.
     };
 
     /// @brief Builds the world, setting Jolt up if this is the process's first world.
@@ -176,9 +182,14 @@ class AYLO_PLUGIN_PHYSICS_API PhysicsWorld {
     /// @param body How it moves, or nullptr for a static body.
     /// @param at Where it is, in world units, Y down.
     /// @return The new body.
+    /// @param parts The colliders of children merged into the body, in a stable order: it moves as one, and the events
+    /// and the queries name the part that is touched.
     /// @throws exceptions::PhysicsException When the components are invalid or the world holds maxBodies bodies.
     PhysicsHandle createBody(ecs::Entity entity, const Collider& collider, const RigidBody* body,
-                             const transform::Transform2D& at);
+                             const transform::Transform2D& at, std::span<const ColliderPart> parts = {});
+    /// @brief Moves the parts of the entity's body to where @p parts puts them, keeping the body and its contacts.
+    /// @return False when its body must be created again: it has none, or its parts are not these colliders.
+    [[nodiscard]] bool syncParts(ecs::Entity entity, std::span<const ColliderPart> parts);
     /// @brief Destroys the entity's body.
     /// @return Whether it had one.
     bool destroyBody(ecs::Entity entity);
@@ -267,7 +278,7 @@ class AYLO_PLUGIN_PHYSICS_API PhysicsWorld {
     /// @details Only the bodies Jolt keeps active. Each velocity is remembered, so isVelocityOutOfSync() does not take
     /// the Velocity written from it for a change by gameplay.
     [[nodiscard]] std::vector<BodyVelocity> collectChangedVelocities();
-    /// @brief Takes the contacts the steps reported since the last call: one start and one end per pair of bodies,
+    /// @brief Takes the contacts the steps reported since the last call: one start and one end per pair of colliders,
     /// whatever the number of contact points.
     /// @details A pair whose body was destroyed (entity despawned, collider removed, body rebuilt) reports no end.
     [[nodiscard]] std::vector<Contact> takeContacts();
@@ -282,7 +293,7 @@ class AYLO_PLUGIN_PHYSICS_API PhysicsWorld {
     /// @return The closest hit, or nothing.
     [[nodiscard]] std::optional<RayHit> raycast(glm::vec2 origin, glm::vec2 direction, float maxDistance,
                                                 const QueryFilter& filter = {}) const;
-    /// @brief Casts a ray and returns every body it hits, closest first: one hit per body.
+    /// @brief Casts a ray and returns every collider it hits, closest first: one hit per collider.
     [[nodiscard]] std::vector<RayHit> raycastAll(glm::vec2 origin, glm::vec2 direction, float maxDistance,
                                                  const QueryFilter& filter = {}) const;
     /// @brief Sweeps a shape along a direction and returns the first body it would touch.
@@ -313,7 +324,10 @@ class AYLO_PLUGIN_PHYSICS_API PhysicsWorld {
     /// @throws exceptions::PhysicsException When the components are invalid (a dynamic mesh, a geometry that is missing
     /// or could not be read) or the world holds maxBodies bodies.
     PhysicsHandle createBody3D(ecs::Entity entity, const Collider3D& collider, const RigidBody* body,
-                               const transform::Transform3D& at, const ColliderAssets::Entry* geometry = nullptr);
+                               const transform::Transform3D& at, const ColliderAssets::Entry* geometry = nullptr,
+                               std::span<const ColliderPart3D> parts = {});
+    /// @brief Moves the parts of the entity's 3D body, as syncParts().
+    [[nodiscard]] bool syncParts3D(ecs::Entity entity, std::span<const ColliderPart3D> parts);
     /// @brief Leaves an entity without a body in the current body pass, because its components cannot make one.
     /// @return Whether the reason is new for this entity, to report it once.
     bool refuseBody3D(ecs::Entity entity, std::string_view reason);
@@ -355,7 +369,7 @@ class AYLO_PLUGIN_PHYSICS_API PhysicsWorld {
     /// @param filter Which bodies it sees.
     [[nodiscard]] std::optional<RayHit3D> raycast3D(const glm::vec3& origin, const glm::vec3& direction,
                                                     float maxDistance, const QueryFilter& filter = {}) const;
-    /// @brief Casts a ray among the 3D bodies and returns every body it hits, closest first: one hit per body.
+    /// @brief Casts a ray among the 3D bodies and returns every collider it hits, closest first: one hit per collider.
     [[nodiscard]] std::vector<RayHit3D> raycastAll3D(const glm::vec3& origin, const glm::vec3& direction,
                                                      float maxDistance, const QueryFilter& filter = {}) const;
     /// @brief Sweeps a 3D shape along a direction among the 3D bodies and returns the first it would touch, as

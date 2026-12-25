@@ -65,6 +65,7 @@ template <typename Arguments>
         .point = hit->point,
         .normal = hit->normal,
         .distance = hit->distance,
+        .body = hit->body,
     };
 }
 
@@ -123,8 +124,12 @@ Hit3DResult raycast3D(ecs::Res<PhysicsWorld> world, const Raycast3DArguments& ar
     if (!hit) {
         return Hit3DResult{};
     }
-    return Hit3DResult{
-        .hit = true, .entity = hit->entity, .point = hit->point, .normal = hit->normal, .distance = hit->distance};
+    return Hit3DResult{.hit = true,
+                       .entity = hit->entity,
+                       .point = hit->point,
+                       .normal = hit->normal,
+                       .distance = hit->distance,
+                       .body = hit->body};
 }
 
 /// @return A Collider3D with the shape fields of call arguments, the others left at their defaults.
@@ -146,8 +151,12 @@ Hit3DResult shapeCast3D(ecs::Res<PhysicsWorld> world, const ShapeCast3DArguments
     if (!hit) {
         return Hit3DResult{};
     }
-    return Hit3DResult{
-        .hit = true, .entity = hit->entity, .point = hit->point, .normal = hit->normal, .distance = hit->distance};
+    return Hit3DResult{.hit = true,
+                       .entity = hit->entity,
+                       .point = hit->point,
+                       .normal = hit->normal,
+                       .distance = hit->distance,
+                       .body = hit->body};
 }
 
 OverlapResult overlap3D(ecs::Res<PhysicsWorld> world, const Overlap3DArguments& arguments) {
@@ -172,7 +181,8 @@ MoveAndSlide3DResult slide3D(ecs::Res<PhysicsWorld> world, ecs::Query<const Coll
         return MoveAndSlide3DResult{.position = result.position,
                                     .grounded = result.grounded,
                                     .groundNormal = result.groundNormal,
-                                    .ground = result.ground};
+                                    .ground = result.ground,
+                                    .groundBody = result.groundBody};
     }
     throw exceptions::PhysicsException{
         std::format("{}: entity {} has no Collider3D", kMoveAndSlide3DCall, arguments.entity.getIndex())};

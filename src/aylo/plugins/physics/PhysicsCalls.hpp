@@ -83,12 +83,13 @@ AYLO_ECS_CALL_DATA(ShapeCastArguments, "aylo.physics.ShapeCastArguments", shape,
 /// there is one.
 struct HitResult {
     bool hit{false};               ///< Whether something was hit; the other fields are zero when not.
-    ecs::Entity entity;            ///< The hit entity.
+    ecs::Entity entity;            ///< The hit entity: the one whose collider was hit.
     glm::vec2 point{0.0F, 0.0F};   ///< Where, in world units, Y down.
     glm::vec2 normal{0.0F, 0.0F};  ///< The surface normal there, pointing out of the hit body, Y down.
     float distance{0.0F};          ///< How far the ray or the shape went before the hit, in world units.
+    ecs::Entity body;              ///< The entity of its body: itself, or the parent it is part of.
 };
-AYLO_ECS_CALL_DATA(HitResult, "aylo.physics.HitResult", hit, entity, point, normal, distance);
+AYLO_ECS_CALL_DATA(HitResult, "aylo.physics.HitResult", hit, entity, point, normal, distance, body);
 
 /// @brief The arguments of `aylo.physics.overlap`: a shape, named by Collider's shape fields, placed somewhere.
 struct OverlapArguments {
@@ -164,12 +165,13 @@ AYLO_ECS_CALL_DATA(Raycast3DArguments, "aylo.physics.Raycast3DArguments", origin
 /// @brief The result of `aylo.physics.raycast3D`: PhysicsWorld::RayHit3D, and whether there is one.
 struct Hit3DResult {
     bool hit{false};         ///< Whether something was hit; the other fields are zero when not.
-    ecs::Entity entity;      ///< The hit entity.
+    ecs::Entity entity;      ///< The hit entity: the one whose collider was hit.
     glm::vec3 point{0.0F};   ///< Where, in metres.
     glm::vec3 normal{0.0F};  ///< The surface normal there, pointing out of the hit body.
     float distance{0.0F};    ///< How far the ray went before the hit, in metres.
+    ecs::Entity body;        ///< The entity of its body: itself, or the parent it is part of.
 };
-AYLO_ECS_CALL_DATA(Hit3DResult, "aylo.physics.Hit3DResult", hit, entity, point, normal, distance);
+AYLO_ECS_CALL_DATA(Hit3DResult, "aylo.physics.Hit3DResult", hit, entity, point, normal, distance, body);
 
 /// @brief The arguments of `aylo.physics.applyForce3D`, `applyImpulse3D` and `applyTorque3D`.
 struct Push3DArguments {
@@ -239,8 +241,10 @@ struct MoveAndSlide3DResult {
     bool grounded{false};          ///< Whether it stands on ground no steeper than maxSlope.
     glm::vec3 groundNormal{0.0F};  ///< That ground's normal; zero when not grounded.
     ecs::Entity ground;            ///< The entity it stands on; null when not grounded.
+    ecs::Entity groundBody;        ///< The entity of its body: itself, or the parent it is part of.
 };
-AYLO_ECS_CALL_DATA(MoveAndSlide3DResult, "aylo.physics.MoveAndSlide3DResult", position, grounded, groundNormal, ground);
+AYLO_ECS_CALL_DATA(MoveAndSlide3DResult, "aylo.physics.MoveAndSlide3DResult", position, grounded, groundNormal, ground,
+                   groundBody);
 
 /// @brief The arguments of `aylo.physics.loadCollider`: asks for the geometry of a mesh or height field collider.
 struct LoadColliderArguments {
