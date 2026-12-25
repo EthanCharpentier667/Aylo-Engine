@@ -26,8 +26,9 @@ engine.ecs.system("workshop.Walk", {
 			wish /= math.max(vector.magnitude(wish), 1)
 			local walking = vector.magnitude(wish) > 0.2
 
+			local jumped = data.grounded and engine.input.read(ctx, player, "jump").pressed
 			if data.grounded then
-				data.fall = if engine.input.read(ctx, player, "jump").pressed then rules.jumpSpeed else 0
+				data.fall = if jumped then rules.jumpSpeed else 0
 			end
 			data.fall += rules.gravity * dt
 
@@ -46,6 +47,7 @@ engine.ecs.system("workshop.Walk", {
 			)
 			transform.position = moved.position
 			data.grounded = moved.grounded
+			data.air = if moved.grounded then 0 else data.air + dt
 			grounds[player.bits] = if moved.grounded then moved.groundBody else nil
 
 			-- Its weight: the physics do not know it, since a kinematic body does not lean on anything.
@@ -69,7 +71,12 @@ engine.ecs.system("workshop.Walk", {
 			transform.rotation = quat.fromEuler(0, data.yaw, 0)
 
 			engine.animation.set(animator, "walking", walking)
-			animator.speed = if walking then rules.walkSpeed / rules.clipSpeed else 1
+			if jumped then
+				engine.animation.trigger(animator, "jump")
+			end
+			-- Rising is a jump, at once; the rest only once it lasts, or it would fall at each step of the stairs.
+			local airborne = not data.grounded and (data.fall > 0 or data.air > rules.airborneAfter)
+			engine.animation.set(animator, "airborne", airborne)
 		end
 	end,
 })

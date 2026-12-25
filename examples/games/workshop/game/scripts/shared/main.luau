@@ -26,6 +26,7 @@ engine.ecs.component("workshop.Player", {
 		yaw = "f32", -- radians, 0 facing +Z
 		fall = "f32", -- metres per second, up
 		grounded = "bool",
+		air = "f32", -- seconds since it left the ground; 0 on it
 		throwing = "f32", -- seconds until the ball leaves its hand; 0 when it holds none
 	},
 	presence = "serverOnly",
