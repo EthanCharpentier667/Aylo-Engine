@@ -122,4 +122,26 @@ struct StaticMeshDraw {
 /// @return The box @p desc's vertices fit in; zeros for a mesh without vertices.
 [[nodiscard]] AYLO_CONTRACT_RENDERER_API StaticMeshBounds computeBounds(const StaticMeshDesc& desc) noexcept;
 
+/// @brief The box of the vertices of a skinned mesh that one joint moves, in the mesh's own axes.
+struct JointBounds {
+    std::uint32_t joint{0};   ///< Its index in StaticMeshDraw::joints; kNoJoint for the vertices no joint moves.
+    StaticMeshBounds bounds;  ///< Where they are in the bind pose.
+
+    /// @brief The joint of the vertices whose weights are all 0, which stay as uploaded.
+    static constexpr std::uint32_t kNoJoint = 0xFFFFFFFFU;
+};
+
+/// @return One box per joint that moves vertices of @p desc, by joint; empty for a rigid mesh.
+[[nodiscard]] AYLO_CONTRACT_RENDERER_API std::vector<JointBounds> computeJointBounds(const StaticMeshDesc& desc);
+
+/// @return The box, in the world, of what @p bounds becomes once placed by @p world: it holds the turned box.
+[[nodiscard]] AYLO_CONTRACT_RENDERER_API StaticMeshBounds placeBounds(const StaticMeshBounds& bounds,
+                                                                      const glm::mat4& world) noexcept;
+
+/// @return The box, in the world, of a skinned mesh in the pose of @p joints (StaticMeshDraw::joints), placed by
+/// @p world. A vertex is between the places its joints put it in, so it is always inside. @p parts must not be empty.
+[[nodiscard]] AYLO_CONTRACT_RENDERER_API StaticMeshBounds placeBounds(std::span<const JointBounds> parts,
+                                                                      std::span<const glm::mat4> joints,
+                                                                      const glm::mat4& world) noexcept;
+
 }  // namespace aylo::contract::renderer
