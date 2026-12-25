@@ -206,7 +206,9 @@ std::optional<FileFormat> findFormat(std::uint32_t vkFormat) {
             .format = static_cast<TextureFormat>(static_cast<std::uint32_t>(TextureFormat::kAstc4x4) + offset),
             .channels = std::nullopt};
     }
-    const auto* const found = std::ranges::find(kFileFormats, vkFormat, &FileFormat::vkFormat);
+    // The iterator of a std::array is a pointer for libstdc++ and libc++, a class for MSVC.
+    // NOLINTNEXTLINE(readability-qualified-auto)
+    const auto found = std::ranges::find(kFileFormats, vkFormat, &FileFormat::vkFormat);
     return found != kFileFormats.end() ? std::optional{*found} : std::nullopt;
 }
 

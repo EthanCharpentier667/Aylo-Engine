@@ -22,7 +22,6 @@
 #include <cstdint>
 #include <format>
 #include <glm/ext/vector_float3.hpp>
-#include <memory>
 #include <string_view>
 #include <utility>
 
