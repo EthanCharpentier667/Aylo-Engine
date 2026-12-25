@@ -495,9 +495,13 @@ void AnimationPlugin::build(ecs::App& app) {
         .before(std::string{kAssignIdsSystem})
         .before(std::string{kSnapshotSystem})
         .setSide(ecs::Side::kServer);
-    app.addSystem(ecs::Phase::kPostUpdate, std::string{kFollowSystem}, &followAnimators)
-        .before(std::string{kAnimateSystem})
-        .setSide(ecs::Side::kClient);
+    // Only where the server is elsewhere: in a standalone App the animators are the server's own, and following the
+    // sync of the last frame would undo what the scripts wrote in them since (a parameter, a trigger).
+    if (!ecs::runsIn(ecs::Side::kServer, mode)) {
+        app.addSystem(ecs::Phase::kPostUpdate, std::string{kFollowSystem}, &followAnimators)
+            .before(std::string{kAnimateSystem})
+            .setSide(ecs::Side::kClient);
+    }
     // Only files on disk are followed: a pack has none to watch.
     const std::filesystem::path directory = assetDirectoryOf(resources);
     core::reload::HotReloader* reloader = hotReloaderOf(resources);
