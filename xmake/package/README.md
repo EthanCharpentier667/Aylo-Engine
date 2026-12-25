@@ -24,6 +24,7 @@ From this folder:
 ```sh
 runtime/aylo-runtime --server templates/game     # the server, no window
 runtime/aylo-runtime templates/game              # a client, in a window
+runtime/aylo-runtime --standalone templates/game # both in one window, no network
 runtime/aylo-runtime --version                          # which engine this is
 editor/aylo-editor templates/game                # the game in the editor, both sides in one window
 ```
