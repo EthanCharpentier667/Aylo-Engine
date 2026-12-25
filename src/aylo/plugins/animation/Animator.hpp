@@ -63,6 +63,8 @@ struct Animator {
     core::asset::AssetId fromAnimations;  ///< The file of the clip faded out; none: the skeleton's.
     core::asset::AssetId fromClip;        ///< clipId() of the clip faded out; none: the rest pose.
     float fromTime = 0.0F;                ///< Seconds into the clip faded out (the part of its cycle, for a blend).
+    float fromSpeed = 1.0F;               ///< The `speed` the clip faded out played at.
+    bool fromLoop = true;                 ///< Whether the clip faded out loops; false: it stops on its last pose.
     float fade = 0.0F;                    ///< Seconds since the crossfade started.
     float fadeDuration = 0.0F;            ///< How long the crossfade lasts; 0: none under way.
     core::asset::AssetId graph;           ///< Its .animgraph (AnimGraphAssets); none: no state machine.
@@ -97,10 +99,10 @@ struct Animator {
     bool applyRootMotion = true;
 };
 AYLO_ECS_COMPONENT(Animator, "aylo.Animator", skeleton, animations, clip, time, speed, loop, playing, fromAnimations,
-                   fromClip, fromTime, fade, fadeDuration, graph, state, direct, parameterNames, parameterValues,
-                   fromState, exposedBones, layerStates, layerTimes, layerFromStates, layerFromTimes, layerFades,
-                   layerFadeDurations, layerNames, layerWeights, layerSpeedNames, layerSpeeds, timeScale, replicate,
-                   applyRootMotion);
+                   fromClip, fromTime, fromSpeed, fromLoop, fade, fadeDuration, graph, state, direct, parameterNames,
+                   parameterValues, fromState, exposedBones, layerStates, layerTimes, layerFromStates, layerFromTimes,
+                   layerFades, layerFadeDurations, layerNames, layerWeights, layerSpeedNames, layerSpeeds, timeScale,
+                   replicate, applyRootMotion);
 
 /// @brief How far the root bone moved the entity in the last frame ("aylo.RootMotion", both sides, not replicated):
 /// written by the AnimationPlugin while its animator is in a state with `rootMotion`, zero otherwise.

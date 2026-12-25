@@ -80,6 +80,8 @@ void followBase(Animator& animator, const AnimatorSync& sync, bool fresh, const 
             animator.fromClip = animator.clip;
             animator.fromState = animator.state;
             animator.fromTime = animator.time;
+            animator.fromSpeed = animator.speed;
+            animator.fromLoop = animator.loop;
             animator.fadeDuration = fade;
         } else {
             animator.fadeDuration = 0.0F;

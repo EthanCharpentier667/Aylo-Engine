@@ -167,9 +167,10 @@ std::vector<float> weightsOf(const Animator& animator, const AnimGraph& graph, c
     return blendWeights2D(points, state.triangulation, {x, parameterValue(animator, graph.parameters.at(*state.y))});
 }
 
-/// @return How fast the base layer of @p animator plays: its `speed`, times what a script set for that layer.
-float baseSpeed(const Animator& animator, const AnimGraph* graph) {
-    return graph != nullptr ? animator.speed * layerSpeed(animator, *graph, 0) : animator.speed;
+/// @return How fast the base layer of @p animator plays a clip of speed @p speed: times what a script set for that
+/// layer.
+float baseSpeed(const Animator& animator, const AnimGraph* graph, float speed) {
+    return graph != nullptr ? speed * layerSpeed(animator, *graph, 0) : speed;
 }
 
 /// @brief Moves the time of @p animator by @p delta at @p speed, stopping what does not loop at its ends.
@@ -524,7 +525,7 @@ void extractRootMotion(const Animator& animator, AnimatorPose& pose, const AnimG
     const Placed start = rootAt(0.0F);
     const Placed last = rootAt(from);
     const Placed now = placed(parent, pose.local.at(*root));
-    const bool forward = baseSpeed(animator, graph) >= 0.0F;
+    const bool forward = baseSpeed(animator, graph, animator.speed) >= 0.0F;
     glm::vec3 moved = now.position - last.position;
     // Headings are from where the clip starts, whichever way the bone's axes point there.
     const float heading = headingFrom(start.rotation, last.rotation);
@@ -629,7 +630,7 @@ AnimateResult animate(Animator& animator, AnimatorPose& pose, AnimationAssets& a
         }
     }
     current = playingNow(used);
-    const float speed = baseSpeed(animator, graph);  // after the step: a state entered writes its own
+    const float speed = baseSpeed(animator, graph, animator.speed);  // after the step: a state entered writes its own
     if (animator.playing) {
         passMarkers(graph, current, animator.time, delta * speed * current.rate(), animator.loop, result);
     }
@@ -644,7 +645,9 @@ AnimateResult animate(Animator& animator, AnimatorPose& pose, AnimationAssets& a
         const Playing from = bindPlaying(pose, assets, animator, animator.fromAnimations, animator.fromClip, graph,
                                          blendOf(graph, animator.fromState, animator.fromClip), used, result);
         animator.fade += delta;
-        animator.fromTime += animator.playing ? delta * speed * from.rate() : 0.0F;
+        // At its own speed, and held at its end when it does not loop: `speed` and `loop` are the entered clip's.
+        const float fromSpeed = baseSpeed(animator, graph, animator.fromSpeed);
+        animator.fromTime += animator.playing ? delta * fromSpeed * from.rate() : 0.0F;
         if (animator.fade >= animator.fadeDuration) {
             animator.fade = 0.0F;
             animator.fadeDuration = 0.0F;
@@ -652,8 +655,10 @@ AnimateResult animate(Animator& animator, AnimatorPose& pose, AnimationAssets& a
             animator.fromAnimations = AssetId{};
             animator.fromState = AssetId{};
             animator.fromTime = 0.0F;
+            animator.fromSpeed = 1.0F;
+            animator.fromLoop = true;
         } else {
-            sample(bones, from, animator.fromTime, animator.loop, pose.from, pose.motion);
+            sample(bones, from, animator.fromTime, animator.fromLoop, pose.from, pose.motion);
             pinFadedRoot(animator, pose, graph, from, result);
             blendPoses(pose.from, pose.local, animator.fade / animator.fadeDuration, pose.local);
         }

@@ -65,6 +65,8 @@ local function start(form, animator, clip, fade, options)
 	animations = animations or animator.animations
 	-- The script drives the animator now: its graph waits until engine.animation.resume.
 	animator.direct = true
+	-- What the clip playing goes on with if it is faded out, before the options change them for the new one.
+	local fromLoop, fromSpeed = animator.loop ~= false, animator.speed or 1
 	if options.loop ~= nil then
 		animator.loop = options.loop
 	end
@@ -81,6 +83,8 @@ local function start(form, animator, clip, fade, options)
 		animator.fromClip = animator.clip
 		animator.fromState = animator.state -- a blend state is faded out as a blend
 		animator.fromTime = animator.time or 0
+		animator.fromSpeed = fromSpeed
+		animator.fromLoop = fromLoop
 		animator.fade = 0
 		animator.fadeDuration = fade
 	else
