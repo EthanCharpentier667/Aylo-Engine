@@ -22,6 +22,10 @@ struct CapsuleInstance {
     core::asset::AssetId capsule;  ///< The capsule (Capsule::getId()).
     std::uint32_t version{0};      ///< The capsule's version when it was spawned (Capsule::getVersion()).
     bool nested{false};            ///< Spawned as a node of another capsule, not by itself.
+    /// Every side has its own copy of the root: a level each side loads (loadCapsule()), or a `both` node of one. The
+    /// server does not send such a copy's place in its capsule (SpawnedCapsule), or the clients would complete it
+    /// twice.
+    bool shared{false};
 };
-AYLO_ECS_COMPONENT(CapsuleInstance, "aylo.CapsuleInstance", capsule, version, nested);
+AYLO_ECS_COMPONENT(CapsuleInstance, "aylo.CapsuleInstance", capsule, version, nested, shared);
 }  // namespace aylo::plugins::capsule
