@@ -16,7 +16,8 @@ The workflow never publishes a stable release.
 On Linux (Ubuntu 22.04, the oldest glibc the zip runs on), macOS (arm64) and Windows:
 
 1. Build in release mode with the tests (`xmake f -y -m release --Tests=y`, `xmake build -y`).
-2. `xmake test -v -y`. A failing test stops the platform, and so the release.
+2. `xmake test -v -y`. A failing test stops the platform, and so the release. A tag skips this step when the nightly of
+   its commit passed (below).
 3. `xmake package-release -y`: the zip `aylo-engine-<version>-<os>-<arch>.zip` and the `-symbols` zip, in
    `build/package/`.
 4. On macOS, check that every binary of the zip has a valid signature ([`signing.md`](signing.md)).
@@ -28,6 +29,12 @@ job allowed to write to the repository (`contents: write`).
 
 The build and its tests run again in this workflow rather than being taken from the CI of the same commit: the zip must
 come from the tests of the release build, and one path serves the tag, the nightly and the manual run.
+
+A tag does not repeat the tests of its nightly, which are the same: same commit, same release build, same runners. The
+`prepare` job looks for a run of this workflow on that commit, from a push to `main`, that succeeded. When it finds one,
+the platforms skip the tests, and the run shows a notice with the link to that nightly. In every other case the tests
+run: no nightly (a push that changes only docs starts none), one that failed, was cancelled or is still running, or a
+lookup that fails. The zips are always built, packaged and smoke tested again: those of the nightly carry its version.
 
 ### The compiler
 
@@ -55,6 +62,7 @@ library fails on the pull request and not on the tag.
 
    The workflow refuses a tag that is not a version, that is not on `main`, or that differs from the version in
    `xmake.lua`.
+   Wait for the nightly of the commit to pass before you tag, and the tag skips the tests, most of its wait.
 3. Wait for the workflow. It ends with a **draft** release, `v0.2.0`, holding the three zips and `SHA256SUMS`. A tag with
    a `-` (`v0.2.0-rc.1`) makes a prerelease.
 4. Review the draft: the notes (pull requests grouped by label, see `.github/release.yml`; edit them freely), and the
