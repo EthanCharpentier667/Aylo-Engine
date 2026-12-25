@@ -19,7 +19,8 @@ On Linux (Ubuntu 22.04, the oldest glibc the zip runs on), macOS (arm64) and Win
 2. `xmake test -v -y`. A failing test stops the platform, and so the release. A tag skips this step when the nightly of
    its commit passed (below).
 3. `xmake package-release -y`: the zip `aylo-engine-<version>-<os>-<arch>.zip` and the `-symbols` zip, in
-   `build/package/`.
+   `build/package/`. It builds the offline manual with `uvx`, which the job installs just before; without it, or without
+   `manual/index.html` in the zip (step 5), the job fails.
 4. On macOS, check that every binary of the zip has a valid signature ([`signing.md`](signing.md)).
 5. The smoke test of the zip (`.github/scripts/smoke-test.sh`, `.ps1` on Windows) in an empty directory.
 6. A provenance attestation of each zip (`actions/attest-build-provenance`).
