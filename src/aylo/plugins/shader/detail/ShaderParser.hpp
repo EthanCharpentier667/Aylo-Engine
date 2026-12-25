@@ -45,10 +45,10 @@ struct ParsedShader {
     std::vector<std::byte> materialDefaults;                      ///< The material block filled with the defaults.
     std::vector<DeclaredValue> instanceValues;                    ///< `instance uniform` values, in declaration order.
     contract::renderer::ShaderInstanceValues instanceDefaults{};  ///< The instance values' defaults.
-    std::vector<contract::renderer::ShaderTexture> textures;      ///< `uniform sampler2D`, slots in declaration order.
-    std::vector<DeclaredVarying> varyings;                        ///< `varying` values, in declaration order.
-    bool hasVertex{false};                                        ///< Whether it defines `void vertex()`.
-    bool hasFragment{false};                                      ///< Whether it defines `void fragment()`.
+    std::vector<contract::renderer::ShaderTexture> textures;  ///< The `uniform` samplers, slots in declaration order.
+    std::vector<DeclaredVarying> varyings;                    ///< `varying` values, in declaration order.
+    bool hasVertex{false};                                    ///< Whether it defines `void vertex()`.
+    bool hasFragment{false};                                  ///< Whether it defines `void fragment()`.
     bool screen{false};       ///< Whether it says `#pragma screen`: a screen effect, drawn over the whole scene.
     bool mesh{false};         ///< Whether it says `#pragma mesh`: a 3D shader, drawn on static meshes.
     bool lit{false};          ///< Whether it says `#pragma lit`: a 3D shader the engine lights from its surface.
