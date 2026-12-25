@@ -196,6 +196,10 @@ jobs:
           key: xmake-build-cache-${{ matrix.os }}-release-${{ hashFiles('**/xmake.lua', 'src/**', 'tests/**') }}
           restore-keys: xmake-build-cache-${{ matrix.os }}-release-
 
+      - name: Prefetch package sources
+        shell: bash
+        run: .github/scripts/prefetch-sources.sh "$RUNNER_TEMP/xmake-sources"
+
       - name: Build project and tests
         run: |
           xmake f -y -m release --Tests=y
