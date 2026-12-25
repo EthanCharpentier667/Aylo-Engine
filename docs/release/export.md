@@ -39,7 +39,7 @@ A shipped game today is the engine's `runtime/` folder as it came, next to the g
 ## 3. What an export makes
 
 ```
-aylo-export <game> <out> [--name MyGame] [--runtime <dir>] [--no-pack]
+aylo-export <game> <out> [--name MyGame] [--runtime <dir>] [--no-pack] [--standalone]
 ```
 
 ```
@@ -53,6 +53,7 @@ aylo-export <game> <out> [--name MyGame] [--runtime <dir>] [--no-pack]
   vulkan/                 as in the runtime, when it has one (the MoltenVK manifest on macOS)
   licenses/               THIRD_PARTY_NOTICES.md: the notices of the binaries kept
   play.sh / play.bat      the launcher (the program finds game.pak next to it, so it can also be started alone)
+  standalone.txt          only with --standalone: the program runs both sides by default
   export.json             the engine version, the plugins and backends kept and why, the sha256 of every file
 ```
 
@@ -60,6 +61,11 @@ aylo-export <game> <out> [--name MyGame] [--runtime <dir>] [--no-pack]
 so a developer can see why a library is in their game.
 
 The program starts the pack next to it when no game folder is given, so the launcher becomes optional.
+
+**A single-player game** is exported with `--standalone` (`ExportRequest::standalone`, a checkbox in the editor). It is
+a file next to the program rather than a flag in the launcher, because the launcher is optional: the program reads it
+(`defaultRunMode()`) before it opens the game, whose `project.luau` already depends on the sides it runs. `--server`
+still wins over it.
 
 ## 4. Tasks
 

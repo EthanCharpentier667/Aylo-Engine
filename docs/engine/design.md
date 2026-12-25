@@ -83,7 +83,9 @@ Luau game; no example does any more.
 
 The runtime takes `--server` and `--standalone` for itself (`takeRunMode()`: neither is in `engine.args`, and giving
 both is an error); every other flag goes to the game. `--standalone` is `RunMode::kStandalone`, both sides in one world
-with no socket, as the editor runs a game (`../network/design.md`, "Standalone"), without the debug run. The build copies
+with no socket, as the editor runs a game (`../network/design.md`, "Standalone"), without the debug run. With neither
+flag it runs `defaultRunMode()`: a client, or both sides when `standalone.txt` is next to the program, which
+`aylo-export --standalone` writes ([`../release/export.md`](../release/export.md)). The build copies
 `aylo-runtime` to the repository root (rule `aylo.copy_to_root` in the root `xmake.lua`). The copy finds the project's shared libraries in the build folder through a relative rpath on Linux and
 macOS. On Windows, the rule copies the build folder's DLLs next to them.
 
