@@ -365,6 +365,9 @@ workflow, a character in one FBX and each animation in another (`Pose.AClipOfAno
   snaps a time that is more than `kSnapSeconds` (0.2 s) off, or `kSnapCycle` (0.15) of a blend's cycle, measured around
   the loop of the layer's length (`AnimatorPose::lengths`). The client runs the same graph in between, so its motion is
   smooth, and a trigger the client never saw still takes it to the server's state.
+- **Standalone** (the editor, single player): the animators are the server's own, so nothing follows. The system is
+  added only on a client App: beside `Sync`, it would write back the parameters of the last frame over those the scripts
+  set since, and a graph driven by a script would never change state.
 - **Measured**: an AnimatorSync of two layers, two parameters and a layer speed is 113 bytes on the wire
   (`AnimationReplicationTests`), sent when it changes; asset ids are 8 bytes each. Quantizing the times and the
   parameters, or per-field deltas (network v1 sends whole components), would cut it further.
