@@ -17,6 +17,7 @@
 #include <format>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -28,6 +29,7 @@
 #include "TestModels.hpp"
 #include "aylo/contract/renderer/shaders/CompiledShader.hpp"
 #include "aylo/ecs/app/App.hpp"
+#include "aylo/ecs/entity/Entity.hpp"
 #include "aylo/ecs/schedule/RunMode.hpp"
 #include "aylo/ecs/world/World.hpp"
 #include "aylo/model/Clip.hpp"
@@ -39,7 +41,9 @@
 #include "plugins/animation/AnimationAssets.hpp"
 #include "plugins/animation/AnimationPlugin.hpp"
 #include "plugins/animation/Animator.hpp"
+#include "plugins/graphics/Camera.hpp"
 #include "plugins/mesh/MeshAssets.hpp"
+#include "plugins/mesh/MeshLevels.hpp"
 #include "plugins/mesh/MeshPlugin.hpp"
 #include "plugins/mesh/MeshRenderer.hpp"
 #include "plugins/shader/Material.hpp"
@@ -394,4 +398,142 @@ TEST(MeshPlugin, LoadsAModelOfTheAssetLoaders) {
     EXPECT_TRUE(loaders->load("models/tri.gltf"));
 
     EXPECT_NE(mesh.meshes().get(aylo::core::asset::AssetId::fromPath("models/tri.gltf")), nullptr);
+}
+
+namespace {
+using aylo::plugins::mesh::MeshLevels;
+using aylo::plugins::transform::Transform3D;
+
+/// @brief A MeshApp with a camera on the axis of the models with levels, whose parts are one unit wide: at a distance d
+/// one takes 0.866 / d of the view's height.
+class LevelsApp : public MeshApp {
+  public:
+    explicit LevelsApp(const AssetsFolder& assets) : MeshApp{assets} {
+        app().getWorld().spawn(Transform3D{.position = {0.5F, 5.5F, 0.0F}}, aylo::plugins::graphics::Camera3D{});
+    }
+
+    /// @return The mesh drawn by the next frame for the one model there is, seen from @p distance; none: not drawn.
+    std::optional<aylo::contract::renderer::StaticMeshId> drawnAt(aylo::ecs::Entity model, float distance) {
+        app().getWorld().getComponents().getMut<Transform3D>(model)->position.z = -distance;
+        state().staticMeshDraws.clear();
+        state().staticMeshPartMaterials.clear();
+        runFrames(1);
+        return state().staticMeshDraws.empty() ? std::nullopt : std::optional{state().staticMeshDraws.back().mesh};
+    }
+};
+}  // namespace
+
+TEST(MeshLevels, AFarModelIsDrawnAsTheLowerLevelsOfItsFile) {
+    const AssetsFolder assets;
+    assets.writeLevels();
+    LevelsApp fixture{assets};
+    const aylo::core::asset::AssetId id = fixture.meshes().load("models/levels.gltf");
+    const aylo::ecs::Entity model = fixture.app().getWorld().spawn(Transform3D{}, MeshRenderer{.mesh = id});
+    fixture.runFrames(4);
+    const MeshAssets::Entry& entry = *fixture.meshes().get(id);
+    ASSERT_EQ(entry.state, MeshState::kLoaded) << entry.error;
+    ASSERT_EQ(entry.levels.size(), 2U);
+
+    EXPECT_EQ(fixture.drawnAt(model, 1.0F), entry.mesh);
+    EXPECT_EQ(fixture.drawnAt(model, 3.0F), entry.levels.at(0).mesh);   // 0.29, under 0.5
+    EXPECT_EQ(fixture.drawnAt(model, 10.0F), entry.levels.at(1).mesh);  // 0.087, under 0.2
+    EXPECT_EQ(fixture.drawnAt(model, 200.0F), std::nullopt);            // 0.004, under 0.01
+    // Coming back: 0.52 is past 0.5, but not by enough to leave the level it is at.
+    EXPECT_EQ(fixture.drawnAt(model, 3.0F), entry.levels.at(0).mesh);
+    EXPECT_EQ(fixture.drawnAt(model, 1.66F), entry.levels.at(0).mesh);
+    EXPECT_EQ(fixture.drawnAt(model, 1.4F), entry.mesh);
+    EXPECT_EQ(fixture.drawnAt(model, 1.66F), entry.mesh);
+}
+
+TEST(MeshLevels, AScaledModelIsBigger) {
+    const AssetsFolder assets;
+    assets.writeLevels();
+    LevelsApp fixture{assets};
+    const aylo::core::asset::AssetId id = fixture.meshes().load("models/levels.gltf");
+    const aylo::ecs::Entity model =
+        fixture.app().getWorld().spawn(Transform3D{.scale = {4.0F, 1.0F, 1.0F}}, MeshRenderer{.mesh = id});
+    fixture.runFrames(4);
+
+    EXPECT_EQ(fixture.drawnAt(model, 3.0F), fixture.meshes().get(id)->mesh);
+}
+
+TEST(MeshLevels, TheEntityListsItsLevelsAndTheirSizes) {
+    const AssetsFolder assets;
+    assets.writeLevels();
+    assets.writeTwoParts();
+    LevelsApp fixture{assets};
+    const aylo::core::asset::AssetId near = fixture.meshes().load("models/levels.gltf");
+    const aylo::core::asset::AssetId far = fixture.meshes().load("models/parts.gltf");
+    const aylo::ecs::Entity model = fixture.app().getWorld().spawn(Transform3D{}, MeshRenderer{.mesh = near},
+                                                                   MeshLevels{.meshes = {far}, .sizes = {0.1F, 0.05F}});
+    fixture.runFrames(4);
+
+    EXPECT_EQ(fixture.drawnAt(model, 3.0F), fixture.meshes().get(near)->mesh);
+    EXPECT_EQ(fixture.drawnAt(model, 10.0F), fixture.meshes().get(far)->mesh);
+    EXPECT_EQ(fixture.drawnAt(model, 20.0F), std::nullopt);
+    // Sizes alone are those of the file's levels.
+    *fixture.app().getWorld().getComponents().getMut<MeshLevels>(model) = MeshLevels{.sizes = {0.1F, 0.05F}};
+    EXPECT_EQ(fixture.drawnAt(model, 3.0F), fixture.meshes().get(near)->mesh);
+    EXPECT_EQ(fixture.drawnAt(model, 10.0F), fixture.meshes().get(near)->levels.at(0).mesh);
+}
+
+TEST(MeshLevels, ALevelThatIsNotLoadedIsReplacedByAMoreDetailedOne) {
+    const AssetsFolder assets;
+    assets.writeLevels();
+    LevelsApp fixture{assets};
+    const aylo::core::asset::AssetId id = fixture.meshes().load("models/levels.gltf");
+    const aylo::core::asset::AssetId missing = fixture.meshes().load("models/missing.gltf");
+    const aylo::ecs::Entity model =
+        fixture.app().getWorld().spawn(Transform3D{}, MeshRenderer{.mesh = id}, MeshLevels{.meshes = {missing}});
+    fixture.runFrames(4);
+
+    EXPECT_EQ(fixture.drawnAt(model, 50.0F), fixture.meshes().get(id)->mesh);
+}
+
+TEST(MeshLevels, ALevelWithOtherBonesIsNotDrawnAndSaysSo) {
+    const AssetsFolder assets;
+    assets.writeTwoParts();
+    assets.write("models/bar.glb", aylo::test::plugins::bytesOf(aylo::test::plugins::kSkinnedBarGlb));
+    LevelsApp fixture{assets};
+    const aylo::core::asset::AssetId bar = fixture.meshes().load("models/bar.glb");
+    const aylo::core::asset::AssetId rigid = fixture.meshes().load("models/parts.gltf");
+    const aylo::ecs::Entity model =
+        fixture.app().getWorld().spawn(Transform3D{}, MeshRenderer{.mesh = bar}, MeshLevels{.meshes = {rigid}});
+    fixture.runFrames(4);
+
+    testing::internal::CaptureStderr();
+    EXPECT_EQ(fixture.drawnAt(model, 500.0F), fixture.meshes().get(bar)->mesh);
+    EXPECT_EQ(fixture.drawnAt(model, 501.0F), fixture.meshes().get(bar)->mesh);
+    const std::string log = testing::internal::GetCapturedStderr();
+
+    const std::size_t said = log.find("models/parts.gltf");
+    ASSERT_NE(said, std::string::npos) << log;
+    EXPECT_EQ(log.find("models/parts.gltf", said + 1), std::string::npos) << log;  // once
+}
+
+TEST(MeshLevels, APartKeepsTheMaterialOfItsNameAtEveryLevel) {
+    const AssetsFolder assets;
+    assets.writeLevels();
+    LevelsApp fixture{assets};
+    fixture.state().shaders = true;
+    auto& resources = fixture.app().getWorld().getResources();
+    const aylo::core::asset::AssetId shader =
+        resources.getMut<aylo::plugins::shader::ShaderAssets>()->add("plain", "#pragma mesh\nvoid fragment() {}\n");
+    auto materials = resources.getMut<aylo::plugins::shader::MaterialAssets>();
+    const aylo::core::asset::AssetId paint = materials->add("paint", {.shader = shader});
+    const aylo::core::asset::AssetId glass = materials->add("glass", {.shader = shader});
+    const aylo::ecs::Entity model = fixture.app().getWorld().spawn(
+        Transform3D{}, MeshRenderer{.mesh = fixture.meshes().load("models/levels.gltf"), .materials = {paint, glass}});
+    fixture.runFrames(4);
+    const auto* handles = &*resources.get<aylo::plugins::shader::ShaderHandles>();
+    const auto created = [handles](aylo::core::asset::AssetId id) { return handles->getMaterial(id)->material; };
+    using Materials = std::vector<aylo::contract::renderer::MaterialId>;
+
+    static_cast<void>(fixture.drawnAt(model, 1.0F));
+    EXPECT_EQ(fixture.state().staticMeshPartMaterials.back(), (Materials{created(paint), created(glass)}));
+    // The first lower level has the glass first; the second has no glass.
+    static_cast<void>(fixture.drawnAt(model, 3.0F));
+    EXPECT_EQ(fixture.state().staticMeshPartMaterials.back(), (Materials{created(glass), created(paint)}));
+    static_cast<void>(fixture.drawnAt(model, 10.0F));
+    EXPECT_EQ(fixture.state().staticMeshPartMaterials.back(), (Materials{created(paint)}));
 }

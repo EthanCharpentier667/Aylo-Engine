@@ -35,15 +35,23 @@ enum class PartMap : std::uint8_t {
 /// @brief Number of PartMap values.
 inline constexpr std::size_t kPartMapCount = 4;
 
-/// @brief What a model file holds for the renderer, whatever its format: one mesh, its nodes flattened, and the images
-/// of its parts.
-struct Model {
+/// @brief One level of detail of a model: a mesh, and the images of its parts, in Model::images.
+struct ModelLevel {
     contract::renderer::StaticMeshDesc mesh;  ///< The vertices, indices and parts; the parts' textures unset.
     std::vector<std::optional<std::size_t>> partImages;  ///< Per part: its base colour image in `images`, or none.
     /// Per part: the images of its other maps in `images`, by PartMap; none for a map it does not have.
     std::vector<std::array<std::optional<std::size_t>, kPartMapCount>> partMaps;
-    std::vector<ModelImage> images;      ///< The images the parts use.
     std::vector<std::string> partNames;  ///< Per part: the name of its material in the file, or empty without one.
+};
+
+/// @brief What a model file holds for the renderer, whatever its format: one mesh, its nodes flattened, and the images
+/// of its parts. The model itself is its most detailed level.
+struct Model : ModelLevel {
+    std::vector<ModelLevel> levels;  ///< The less detailed ones, from the nearest to the farthest (glTF's MSFT_lod).
+    /// Per level, the most detailed first: the share of the view's height under which the next one is drawn, and after
+    /// the last level, nothing. Empty when the file gives none.
+    std::vector<float> levelSizes;
+    std::vector<ModelImage> images;  ///< The images the parts of every level use.
     /// The bones that move its vertices; empty for a model with nothing that moves (see Skeleton). When it is not,
     /// `mesh.joints` gives each vertex up to four bones, indices in `skeleton.bones`, and `mesh.weights` their weights,
     /// adding up to 1: the joint matrices of a draw follow the order of the bones.

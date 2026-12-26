@@ -183,3 +183,59 @@ TEST(ModelLoader, AModelWithoutTheNewDataKeepsNone) {
     EXPECT_TRUE(model.mesh.colors.empty());
     EXPECT_TRUE(model.mesh.uv2.empty());
 }
+
+TEST(ModelLoader, ReadsTheLevelsOfDetailOfAGltf) {
+    const AssetsFolder assets;
+    assets.writeLevels();
+    const aylo::core::vfs::DirectorySource source{assets.root()};
+
+    const Model model = aylo::model::loadModel("models/levels.gltf", source);
+
+    EXPECT_EQ(model.partNames, (std::vector<std::string>{"Body", "Glass"}));
+    ASSERT_EQ(model.levels.size(), 2U);
+    EXPECT_EQ(model.levels.at(0).partNames, (std::vector<std::string>{"Glass", "Body"}));
+    EXPECT_EQ(model.levels.at(1).partNames, (std::vector<std::string>{"Body"}));
+    // Each level is under the parent of the node it replaces, with its own transform.
+    EXPECT_FLOAT_EQ(model.levels.at(0).mesh.vertices.at(1).position.x, 2.0F);
+    EXPECT_FLOAT_EQ(model.levels.at(0).mesh.vertices.at(1).position.y, 5.0F);
+    EXPECT_FLOAT_EQ(model.levels.at(1).mesh.vertices.at(1).position.x, 2.0F);
+    EXPECT_FLOAT_EQ(model.levels.at(1).mesh.vertices.at(1).position.y, 5.0F);
+    // The shares of the area the file gives, as shares of the height.
+    ASSERT_EQ(model.levelSizes.size(), 3U);
+    EXPECT_FLOAT_EQ(model.levelSizes.at(0), 0.5F);
+    EXPECT_FLOAT_EQ(model.levelSizes.at(1), 0.2F);
+    EXPECT_FLOAT_EQ(model.levelSizes.at(2), 0.01F);
+}
+
+TEST(ModelLoader, ALevelTheSceneAlsoHoldsIsNotDrawnTwice) {
+    const AssetsFolder assets;
+    assets.writeLevels();
+    std::string text{aylo::test::plugins::kLevels};
+    const std::string_view scene = R"("scenes": [{"nodes": [0]}])";
+    text.replace(text.find(scene), scene.size(), R"("scenes": [{"nodes": [0, 2, 3]}])");
+    assets.write("models/listed.gltf", text);
+    const aylo::core::vfs::DirectorySource source{assets.root()};
+
+    const Model model = aylo::model::loadModel("models/listed.gltf", source);
+
+    EXPECT_EQ(model.mesh.parts.size(), 2U);
+    EXPECT_EQ(model.levels.size(), 2U);
+}
+
+TEST(ModelLoader, LevelsThatNameNoNodeAreLeftOut) {
+    const AssetsFolder assets;
+    assets.writeLevels();
+    const aylo::core::vfs::DirectorySource source{assets.root()};
+    const auto loadWith = [&](std::string_view ids) {
+        std::string text{aylo::test::plugins::kLevels};
+        const std::string_view given = "[2, 3]";
+        text.replace(text.find(given), given.size(), ids);
+        assets.write("models/broken.gltf", text);
+        return aylo::model::loadModel("models/broken.gltf", source);
+    };
+
+    EXPECT_TRUE(loadWith("[]").levels.empty());
+    EXPECT_TRUE(loadWith("[99, -1, 1]").levels.empty());  // no such nodes, then the node itself
+    EXPECT_TRUE(loadWith("\"no\"").levels.empty());
+    EXPECT_EQ(loadWith("[99, 3]").levels.size(), 1U);
+}

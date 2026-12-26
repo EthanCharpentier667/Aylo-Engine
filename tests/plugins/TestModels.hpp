@@ -55,6 +55,32 @@ inline constexpr std::string_view kTwoParts = R"({
                 {"bufferView": 2, "componentType": 5123, "count": 3, "type": "SCALAR"}]
 })";
 
+/// @brief The two parts of kTwoParts as a node "tree" with two lower levels (MSFT_lod): "near", its two parts in the
+/// other order and twice as big, under the same parent at y = 5; then "far", its first part alone, 1 to the right. They
+/// are drawn from a coverage of 0.25, 0.04 and, for the last, 0.0001.
+inline constexpr std::string_view kLevels = R"({
+  "asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}],
+  "extensionsUsed": ["MSFT_lod"],
+  "nodes": [{"name": "root", "translation": [0, 5, 0], "children": [1]},
+            {"name": "tree", "mesh": 0, "extensions": {"MSFT_lod": {"ids": [2, 3]}},
+             "extras": {"MSFT_screencoverage": [0.25, 0.04, 0.0001]}},
+            {"name": "near", "mesh": 1, "scale": [2, 2, 2]},
+            {"name": "far", "children": [4], "translation": [1, 0, 0]},
+            {"name": "far mesh", "mesh": 2}],
+  "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "TEXCOORD_0": 1}, "indices": 2, "material": 0},
+                             {"attributes": {"POSITION": 0, "TEXCOORD_0": 1}, "indices": 2, "material": 1}]},
+             {"primitives": [{"attributes": {"POSITION": 0, "TEXCOORD_0": 1}, "indices": 2, "material": 1},
+                             {"attributes": {"POSITION": 0, "TEXCOORD_0": 1}, "indices": 2, "material": 0}]},
+             {"primitives": [{"attributes": {"POSITION": 0, "TEXCOORD_0": 1}, "indices": 2, "material": 0}]}],
+  "materials": [{"name": "Body"}, {"name": "Glass"}],
+  "buffers": [{"uri": "tri.bin", "byteLength": 68}],
+  "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 36}, {"buffer": 0, "byteOffset": 36, "byteLength": 24},
+                  {"buffer": 0, "byteOffset": 60, "byteLength": 6}],
+  "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 0]},
+                {"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC2"},
+                {"bufferView": 2, "componentType": 5123, "count": 3, "type": "SCALAR"}]
+})";
+
 /// @brief A square of side 2 facing +Z with every map glTF has (base colour with KHR_texture_transform, normal,
 /// metallic-roughness, occlusion, emissive with KHR_materials_emissive_strength), a cutout alpha, one side, vertex
 /// colours and a second UV set, drawn again as a blended two-sided part "Glass". Its buffer is panel.bin.
@@ -213,6 +239,12 @@ class AssetsFolder {
     /// @brief Writes the two-part model and its buffer under models/: parts.gltf and tri.bin.
     void writeTwoParts() const {
         write("models/parts.gltf", kTwoParts);
+        write("models/tri.bin", triangleBuffer());
+    }
+
+    /// @brief Writes the model with levels of detail and its buffer under models/: levels.gltf and tri.bin.
+    void writeLevels() const {
+        write("models/levels.gltf", kLevels);
         write("models/tri.bin", triangleBuffer());
     }
 

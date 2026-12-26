@@ -8,11 +8,13 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 
 #include "aylo/contract/platform/IPlatform.hpp"
 #include "aylo/contract/platform/PlatformRegistry.hpp"
 #include "aylo/contract/renderer/IRenderer.hpp"
 #include "aylo/contract/renderer/RendererRegistry.hpp"
+#include "aylo/contract/renderer/view/View3D.hpp"
 #include "core/config/Settings.hpp"
 #include "plugins/graphics/Export.hpp"
 
@@ -25,6 +27,7 @@ struct Backend {
     std::unique_ptr<contract::renderer::IRenderer> renderer;
     bool warnedNo3D = false;      ///< Whether the plugin said this renderer does not draw 3D (said once).
     bool warnedNoLights = false;  ///< Whether the plugin said this renderer does not light 3D (said once).
+    std::optional<contract::renderer::View3D> view3D;  ///< Where this frame's 3D world is seen from; none without one.
 };
 
 /// @brief The platforms and renderers a program can start, so the configuration picks the pair instead of the code.

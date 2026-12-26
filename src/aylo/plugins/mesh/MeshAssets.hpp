@@ -47,17 +47,25 @@ enum class MeshState : std::uint8_t {
 /// per path.
 class AYLO_PLUGIN_MESH_API MeshAssets {
   public:
-    /// @brief One model.
-    struct Entry {
-        std::string path;                           ///< Its file, from the assets folder.
-        MeshState state{MeshState::kQueued};        ///< Where it is in its loading.
-        std::shared_ptr<aylo::model::Model> model;  ///< The file read, until the renderer created the mesh.
+    /// @brief One level of detail of a model, as the renderer draws it.
+    struct Level {
         std::vector<std::optional<core::asset::AssetId>> partTextures;  ///< Per part: its texture asset, or none.
         /// Per part: the texture assets of its other maps (model::PartMap order), or none.
         std::vector<std::array<std::optional<core::asset::AssetId>, kPartMaps>> partMapTextures;
         std::vector<std::string> partNames;     ///< Per part: its material's name in the file, empty without one.
         contract::renderer::StaticMeshId mesh;  ///< The renderer's id, once loaded.
-        std::string error;                      ///< Why it failed to load.
+    };
+
+    /// @brief One model: its most detailed level, and the others its file holds.
+    struct Entry : Level {
+        std::string path;                             ///< Its file, from the assets folder.
+        MeshState state{MeshState::kQueued};          ///< Where it is in its loading.
+        std::shared_ptr<aylo::model::Model> model;    ///< The file read, until the renderer created the mesh.
+        std::vector<Level> levels;                    ///< The less detailed ones of its file, the nearest first.
+        std::vector<float> levelSizes;                ///< The sizes its file gives (MeshLevels::sizes).
+        contract::renderer::StaticMeshBounds bounds;  ///< The box of its vertices, once loaded.
+        std::uint64_t skeleton{0};  ///< What its bones are, to know the models one pose fits; 0 without any.
+        std::string error;          ///< Why it failed to load.
     };
 
     MeshAssets() = default;

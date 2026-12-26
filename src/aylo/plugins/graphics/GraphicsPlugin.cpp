@@ -288,6 +288,7 @@ void applyCamera3D(ecs::NonSendMut<plugins::graphics::Backend> backend,
             shownPriority = camera.priority;
         }
     }
+    backend->view3D = shown;
     if (shown && draws3D(*backend)) {
         backend->renderer->setView3D(*shown);
     }

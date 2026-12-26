@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -33,12 +34,16 @@
 #include <glm/gtc/quaternion.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <glm/matrix.hpp>
+#include <istream>
+#include <locale>
 #include <memory>
 #include <optional>
 #include <span>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -299,36 +304,122 @@ std::vector<Clip> readClips(const cgltf_data& data, const SceneNodes& nodes, con
     return clips;
 }
 
+/// @return The numbers of the array @p key of the JSON object @p json; none if it has no such array.
+std::vector<double> numbersOf(const char* json, std::string_view key) {
+    const std::string_view text{json != nullptr ? json : ""};
+    const std::size_t name = text.find(std::format("\"{}\"", key));
+    const std::size_t open = name == std::string_view::npos ? name : text.find('[', name);
+    const std::size_t close = open == std::string_view::npos ? open : text.find(']', open);
+    std::vector<double> numbers;
+    if (close == std::string_view::npos) {
+        return numbers;
+    }
+    std::istringstream list{std::string{text.substr(open + 1, close - open - 1)}};
+    list.imbue(std::locale::classic());
+    double number = 0.0;
+    while (list >> number) {
+        numbers.push_back(number);
+        list >> std::ws;
+        if (list.peek() == ',') {
+            list.get();
+        }
+    }
+    return numbers;
+}
+
+/// @brief The levels of detail of a file's nodes (the extension MSFT_lod): for a node, those drawn in its place farther
+/// away.
+struct NodeLevels {
+    std::unordered_map<const cgltf_node*, std::vector<const cgltf_node*>> lower;  ///< Per node: its lower levels.
+    std::unordered_set<const cgltf_node*> replacements;  ///< Every node of `lower`: not drawn at its own place.
+    std::vector<float> sizes;                            ///< Model::levelSizes, of the first node that gives them.
+    std::size_t count{0};                                ///< The most lower levels a node has.
+};
+
+/// @return The levels of detail of the nodes of @p data.
+NodeLevels collectLevels(const cgltf_data& data) {
+    NodeLevels levels;
+    const std::span<const cgltf_node> nodes{data.nodes, data.nodes_count};
+    for (const cgltf_node& node : nodes) {
+        std::vector<const cgltf_node*> lower;
+        for (const cgltf_extension& extension : std::span{node.extensions, node.extensions_count}) {
+            if (extension.name == nullptr || std::string_view{extension.name} != "MSFT_lod") {
+                continue;
+            }
+            for (const double id : numbersOf(extension.data, "ids")) {
+                // A number that names no node, or the node itself, is a broken file's: left out.
+                if (id >= 0.0 && id < static_cast<double>(nodes.size()) &&
+                    &nodes.subspan(static_cast<std::size_t>(id), 1).front() != &node) {
+                    lower.push_back(&nodes.subspan(static_cast<std::size_t>(id), 1).front());
+                }
+            }
+        }
+        if (lower.empty()) {
+            continue;
+        }
+        if (levels.sizes.empty()) {
+            // The file gives shares of the view's area; the engine compares heights.
+            for (const double coverage : numbersOf(node.extras.data, "MSFT_screencoverage")) {
+                levels.sizes.push_back(static_cast<float>(std::sqrt(std::max(coverage, 0.0))));
+            }
+        }
+        levels.count = std::max(levels.count, lower.size());
+        levels.replacements.insert(lower.begin(), lower.end());
+        levels.lower.emplace(&node, std::move(lower));
+    }
+    return levels;
+}
+
 /// @brief Builds a Model from a parsed file.
 class ModelBuilder {
   public:
     ModelBuilder(std::string_view path, const cgltf_options& options, const SceneNodes& nodes)
         : _path{path}, _options{&options}, _nodes{&nodes}, _layout{layOutGltfSkeleton(nodes, path)} {}
 
-    /// @brief Adds every triangle primitive of @p mesh, placed by @p world, its vertices following @p node's bones.
-    void addMesh(const cgltf_mesh& mesh, const glm::mat4& world, const cgltf_node* node) {
+    /// @brief What the vertices of a mesh follow.
+    struct Follows {
+        const cgltf_skin* skin = nullptr;  ///< The joints of this skin.
+        const cgltf_node* node = nullptr;  ///< Without one, the bone of this node.
+    };
+
+    /// @brief Adds every triangle primitive of @p mesh, placed by @p world, its vertices following @p follows.
+    void addMesh(const cgltf_mesh& mesh, const glm::mat4& world, const Follows& follows) {
         const glm::mat3 normals = glm::transpose(glm::inverse(glm::mat3{world}));
         for (const cgltf_primitive& primitive : std::span{mesh.primitives, mesh.primitives_count}) {
             if (primitive.type == cgltf_primitive_type_triangles) {
-                addPrimitive(primitive, world, normals, node);
+                addPrimitive(primitive, world, normals, follows);
             }
         }
     }
 
-    /// @brief Adds the mesh of every node of the scene, placed by its rest world matrix.
-    void addNodes() {
+    /// @brief Adds the mesh of every node of the scene, placed by its rest world matrix, at level @p level of
+    /// @p levels: 0 for the scene as it is, else each node that has lower levels gives its place to its @p level-th
+    /// one, or its last.
+    void addNodes(const NodeLevels& levels, std::size_t level) {
+        std::unordered_set<const cgltf_node*> skipped;  // the nodes not drawn at their place, with all below them
         for (std::size_t index = 0; index < _nodes->order.size(); ++index) {
             const cgltf_node* node = _nodes->order.at(index);
-            if (node->mesh != nullptr) {
-                addMesh(*node->mesh, _nodes->source.at(index).world, node);
+            if (levels.replacements.contains(node) || skipped.contains(node->parent)) {
+                skipped.insert(node);
+                continue;
+            }
+            const auto lower = level > 0 ? levels.lower.find(node) : levels.lower.end();
+            if (lower != levels.lower.end()) {
+                skipped.insert(node);
+                addReplacement(*lower->second.at(std::min(level, lower->second.size()) - 1), index);
+            } else if (node->mesh != nullptr) {
+                addMesh(*node->mesh, _nodes->source.at(index).world, Follows{.skin = node->skin, .node = node});
             }
         }
     }
 
-    /// @return The model built.
+    /// @return Whether something was added since the last level taken.
+    [[nodiscard]] bool hasTriangles() const noexcept { return !_model.mesh.indices.empty(); }
+
+    /// @return What was added since the last level taken.
     /// @throws core::asset::exceptions::AssetLoadException If it has no triangle.
-    Model take() {
-        if (_model.mesh.indices.empty()) {
+    ModelLevel takeLevel() {
+        if (!hasTriangles()) {
             throw core::asset::exceptions::AssetLoadException{
                 std::format("Mesh '{}': it has no triangles to draw", _path)};
         }
@@ -338,9 +429,7 @@ class ModelBuilder {
         if (!_anyUv2) {
             _model.mesh.uv2.clear();
         }
-        if (!_layout.skeleton.bones.empty()) {
-            _model.skeleton = std::move(_layout.skeleton);
-        } else {
+        if (_layout.skeleton.bones.empty()) {
             _model.mesh.joints.clear();
             _model.mesh.weights.clear();
         }
@@ -357,10 +446,50 @@ class ModelBuilder {
         } else {
             _model.mesh.tangents.clear();
         }
-        return std::move(_model);
+        _knownTangents.clear();
+        _anyTangent = false;
+        _anyColor = false;
+        _anyUv2 = false;
+        return std::exchange(_model, ModelLevel{});
     }
 
+    /// @return The images of the levels taken, for their model.
+    std::vector<ModelImage> takeImages() { return std::exchange(_madeImages, {}); }
+    /// @return The skeleton of the levels taken, for their model.
+    Skeleton takeSkeleton() { return std::exchange(_layout.skeleton, {}); }
+
   private:
+    /// @brief Adds the meshes of @p root and the nodes below it in place of the scene's node @p replaced: under its
+    /// parent, following its bones.
+    void addReplacement(const cgltf_node& root, std::size_t replaced) {
+        const cgltf_node* node = _nodes->order.at(replaced);
+        glm::mat4 parent{1.0F};
+        if (node->parent != nullptr) {
+            cgltf_node_transform_world(node->parent, glm::value_ptr(parent));
+        }
+        std::vector<std::pair<const cgltf_node*, glm::mat4>> pending{{&root, parent}};
+        std::unordered_set<const cgltf_node*> met;  // a broken file may have a loop
+        while (!pending.empty()) {
+            const auto [current, above] = pending.back();
+            pending.pop_back();
+            if (!met.insert(current).second) {
+                continue;
+            }
+            glm::mat4 local{1.0F};
+            cgltf_node_transform_local(current, glm::value_ptr(local));
+            const glm::mat4 world = above * local;
+            if (current->mesh != nullptr) {
+                // A skinned mesh is where its joints are, whatever its node: placed as the one it replaces, as the
+                // skeleton's inverse binds expect.
+                addMesh(*current->mesh, current->skin != nullptr ? _nodes->source.at(replaced).world : world,
+                        Follows{.skin = current->skin, .node = node});
+            }
+            for (const cgltf_node* child : std::span{current->children, current->children_count}) {
+                pending.emplace_back(child, world);
+            }
+        }
+    }
+
     /// @brief The accessors of a primitive's attributes the model uses; null for one it does not have.
     struct Attributes {
         const cgltf_accessor* positions = nullptr;  ///< POSITION.
@@ -398,14 +527,14 @@ class ModelBuilder {
         return found;
     }
 
-    /// @brief Appends the bones of vertex @p index of @p attributes: its skin's joints, or else @p node's bone, or
+    /// @brief Appends the bones of vertex @p index of @p attributes: its skin's joints, or else its node's bone, or
     /// else the static bone. Nothing for a model without a skeleton.
-    void addInfluences(const Attributes& attributes, cgltf_size index, const cgltf_node* node) {
+    void addInfluences(const Attributes& attributes, cgltf_size index, const Follows& follows) {
         if (_layout.skeleton.bones.empty()) {
             return;
         }
         std::optional<Influences> influences;
-        const cgltf_skin* skin = node != nullptr ? node->skin : nullptr;
+        const cgltf_skin* skin = follows.skin;
         if (skin != nullptr && attributes.joints != nullptr && attributes.weights != nullptr &&
             index < attributes.joints->count && index < attributes.weights->count) {
             std::array<cgltf_uint, 4> joints{};
@@ -424,7 +553,7 @@ class ModelBuilder {
             influences = strongestInfluences(std::move(found));
         }
         if (!influences) {
-            const std::optional<std::uint32_t> own = node != nullptr ? boneOfNode(node) : std::nullopt;
+            const std::optional<std::uint32_t> own = follows.node != nullptr ? boneOfNode(follows.node) : std::nullopt;
             const std::uint32_t bone = own ? *own : _layout.staticBoneOf();
             influences = Influences{.bones = glm::u16vec4{static_cast<std::uint16_t>(bone), 0, 0, 0},
                                     .weights = glm::vec4{1.0F, 0.0F, 0.0F, 0.0F}};
@@ -441,7 +570,7 @@ class ModelBuilder {
 
     /// @brief Appends the vertices of @p attributes, placed by @p world (their normals by @p normals).
     void addVertices(const Attributes& attributes, const glm::mat4& world, const glm::mat3& normals,
-                     const cgltf_node* node) {
+                     const Follows& follows) {
         for (cgltf_size index = 0; index < attributes.positions->count; ++index) {
             contract::renderer::StaticMeshVertex vertex;
             glm::vec3 position{0.0F};
@@ -458,7 +587,7 @@ class ModelBuilder {
             }
             _model.mesh.vertices.push_back(vertex);
             addVertexData(attributes, index, world);
-            addInfluences(attributes, index, node);
+            addInfluences(attributes, index, follows);
         }
     }
 
@@ -567,13 +696,13 @@ class ModelBuilder {
 
     /// @brief Adds a triangle primitive: its vertices, its indices (a count not a multiple of 3 cut), and its part.
     void addPrimitive(const cgltf_primitive& primitive, const glm::mat4& world, const glm::mat3& normals,
-                      const cgltf_node* node) {
+                      const Follows& follows) {
         const Attributes attributes = attributesOf(primitive);
         if (attributes.positions == nullptr || attributes.positions->count == 0) {
             return;
         }
         const auto base = static_cast<std::uint32_t>(_model.mesh.vertices.size());
-        addVertices(attributes, world, normals, node);
+        addVertices(attributes, world, normals, follows);
         const auto offset = static_cast<std::uint32_t>(_model.mesh.indices.size());
         addIndices(primitive, base, attributes.positions->count);
         const auto count = static_cast<std::uint32_t>(_model.mesh.indices.size()) - offset;
@@ -609,9 +738,9 @@ class ModelBuilder {
         } else {
             return std::nullopt;
         }
-        _model.images.push_back(std::move(made));
-        _images.emplace(&image, _model.images.size() - 1);
-        return _model.images.size() - 1;
+        _madeImages.push_back(std::move(made));
+        _images.emplace(&image, _madeImages.size() - 1);
+        return _madeImages.size() - 1;
     }
 
     /// @return The bytes of a base64 data URI (`data:image/png;base64,...`); none for another kind.
@@ -638,7 +767,8 @@ class ModelBuilder {
 
     std::string _path;                                            ///< For the messages, and to find the images.
     const cgltf_options* _options;                                ///< To decode data URIs.
-    Model _model;                                                 ///< What is built.
+    ModelLevel _model;                                            ///< The level being built.
+    std::vector<ModelImage> _madeImages;                          ///< The images of every level.
     std::vector<bool> _knownTangents;                             ///< Per vertex: whether the file gave its tangent.
     bool _anyTangent{false};                                      ///< Whether some vertex has one from the file.
     bool _anyColor{false};                                        ///< Whether some vertex has a colour.
@@ -709,15 +839,27 @@ Model loadGltf(std::string_view path, const core::vfs::FileSource& source) {
     const std::unique_ptr<ParsedGltf> parsed = parseGltf(path, source, "Mesh");
     const cgltf_scene* scene = parsed->scene();
     const SceneNodes nodes = collectNodes(*parsed->data, scene);
+    const NodeLevels levels = collectLevels(*parsed->data);
     ModelBuilder builder{path, parsed->options, nodes};
     if (scene != nullptr) {
-        builder.addNodes();
+        builder.addNodes(levels, 0);
     } else {
         for (const cgltf_mesh& mesh : std::span{parsed->data->meshes, parsed->data->meshes_count}) {
-            builder.addMesh(mesh, glm::mat4{1.0F}, nullptr);
+            builder.addMesh(mesh, glm::mat4{1.0F}, {});
         }
     }
-    return builder.take();
+    Model model{builder.takeLevel()};
+    for (std::size_t level = 1; scene != nullptr && level <= levels.count; ++level) {
+        builder.addNodes(levels, level);
+        if (!builder.hasTriangles()) {
+            break;  // an empty level: nothing to draw from there on
+        }
+        model.levels.push_back(builder.takeLevel());
+    }
+    model.levelSizes = levels.sizes;
+    model.images = builder.takeImages();
+    model.skeleton = builder.takeSkeleton();
+    return model;
 }
 
 Animations loadGltfAnimations(std::string_view path, const core::vfs::FileSource& source) {
