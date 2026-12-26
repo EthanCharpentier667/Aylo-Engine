@@ -6,7 +6,15 @@
 -- JPH_DEBUG_RENDERER), and a define that differs from the library's makes JPH::RegisterTypes() abort.
 -- 32-bit object layers: each body's layer holds a static flag, its collision categories and its mask (1 + 15 + 15 bits,
 -- see physics/detail/Layers). This option does reach Jolt's CMake, and the package adds the matching define for us.
-add_requires("joltphysics 5.6.x", {alias = "joltphysics", configs = {object_layer_bits = "32"}})
+-- cross_platform_deterministic is off: what it gives and costs is measured (docs/physics/design.md, "Determinism between
+-- platforms"), with this option, which .github/workflows/physics-measures.yml sets.
+option("physics-determinism", {default = "off", showmenu = true, values = {"off", "jolt", "strict"},
+                               description = "To measure: \"jolt\" builds Jolt with CROSS_PLATFORM_DETERMINISTIC, "
+                                             .. "\"strict\" also the physics plugin without fused operations"})
+add_requires("joltphysics 5.6.x",
+             {alias = "joltphysics",
+              configs = {object_layer_bits = "32",
+                         cross_platform_deterministic = (get_config("physics-determinism") or "off") ~= "off"}})
 add_requires("nlohmann_json 3.12.x", {alias = "nlohmann_json"})
 add_requires("yoga 3.2.x", {alias = "yoga"})
 includes("graphics/ktx.lua")
@@ -133,6 +141,9 @@ plugin("physics", {"plugin-transform", "model"})
     add_headerfiles("physics/**.hpp|debug/**.hpp", "physics/**.tpp")
     -- The physics engine. Private: only physics .cpp files and physics/detail/ include Jolt.
     add_packages("joltphysics")
+    if get_config("physics-determinism") == "strict" and not is_plat("windows") then
+        add_cxflags("-ffp-contract=off")  -- MSVC does not fuse unless asked to
+    end
     -- Reads the images of the height fields. Private: only physics/ColliderAssets.cpp includes it.
     add_packages("stb")
 

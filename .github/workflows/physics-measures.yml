@@ -1,0 +1,142 @@
+name: Physics measures
+
+# The numbers of docs/physics/design.md ("A job pool for the rooms?", "Determinism between platforms"): how often a
+# client's prediction is corrected for each pair of platforms, with Jolt built as usual ("off"), with its
+# CROSS_PLATFORM_DETERMINISTIC ("jolt"), and with the physics plugin's own floating point kept strict too ("strict").
+# Not a check: nothing fails when the numbers change. It runs by hand, and when what it measures with changes.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/physics-measures.yml
+      - examples/plugins/PhysicsDeterminism/**
+      - examples/plugins/PhysicsJobPool/**
+
+concurrency:
+  group: physics-measures-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  record:
+    name: Record (${{ matrix.os }}, ${{ matrix.determinism }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        determinism: ["off", jolt, strict]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Linux dependencies
+        if: contains(runner.os, 'linux')
+        uses: ./.github/actions/setup-clang
+        with:
+          packages: >-
+            libvulkan-dev vulkan-tools libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl-dev libxss-dev
+            xutils-dev libxkbcommon-dev
+
+      - name: Setup macOS dependencies
+        if: contains(runner.os, 'macos')
+        run: brew install molten-vk vulkan-loader glslang autoconf automake libtool pkg-config
+
+      - name: Install xmake
+        uses: xmake-io/github-action-setup-xmake@v1
+        with:
+          xmake-version: latest
+
+      - name: Locate xmake packages
+        id: packages
+        shell: bash
+        env:
+          XMAKE_ROOT: y
+        run: |
+          xmake repo --update
+          echo "dir=$(xmake l -c 'import("core.package.package"); print(package.installdir())' | tr -d '\r')" >> "$GITHUB_OUTPUT"
+
+      # The packages of the CI, saved from main: only Jolt is built again.
+      - name: Restore package cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ steps.packages.outputs.dir }}
+          key: xmake-package-cache-${{ matrix.os }}-tests-measures
+          restore-keys: xmake-package-cache-${{ matrix.os }}-tests-
+
+      - name: Prefetch package sources
+        shell: bash
+        run: .github/scripts/prefetch-sources.sh "$RUNNER_TEMP/xmake-sources"
+
+      # Not in bash: on Windows, xmake would take it for an msys build, which Jolt has no package for.
+      - name: Build the programs
+        run: |
+          xmake f -y -m release --PhysicsDeterminism=y --PhysicsJobPool=y --physics-determinism=${{ matrix.determinism }}
+          xmake build -y PhysicsDeterminism
+          xmake build -y PhysicsJobPool
+
+      - name: Record a trace
+        shell: bash
+        run: |
+          mkdir measures
+          cp -R build/*/*/release measures/program
+          measures/program/PhysicsDeterminism record measures/${{ matrix.os }}.trace --name ${{ matrix.os }}
+
+      - name: Measure the job pool
+        if: matrix.determinism == 'off'
+        shell: bash
+        run: measures/program/PhysicsJobPool --runs 3 | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the program
+        uses: actions/upload-artifact@v4
+        with:
+          name: program-${{ matrix.determinism }}-${{ matrix.os }}
+          path: measures/program
+          retention-days: 7
+
+      - name: Keep the trace
+        uses: actions/upload-artifact@v4
+        with:
+          name: trace-${{ matrix.determinism }}-${{ matrix.os }}
+          path: measures/*.trace
+          retention-days: 30
+
+  replay:
+    name: Replay (${{ matrix.os }}, ${{ matrix.determinism }})
+    needs: record
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        determinism: ["off", jolt, strict]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Fetch the program
+        uses: actions/download-artifact@v4
+        with:
+          name: program-${{ matrix.determinism }}-${{ matrix.os }}
+          path: program
+
+      - name: Fetch the traces
+        uses: actions/download-artifact@v4
+        with:
+          pattern: trace-${{ matrix.determinism }}-*
+          path: traces
+          merge-multiple: true
+
+      - name: Replay each trace
+        shell: bash
+        run: |
+          chmod +x program/PhysicsDeterminism* || true
+          {
+            echo "Jolt built with: ${{ matrix.determinism }}"
+            echo
+            echo "| Server | Client | Corrected ticks, 3D | Largest | Corrected ticks, 2D | Largest | Boxes part at | After 10 s |"
+            echo "|---|---|---:|---:|---:|---:|---|---:|"
+            for trace in traces/*.trace; do
+              program/PhysicsDeterminism replay "$trace" --name ${{ matrix.os }}
+            done
+          } | tee -a "$GITHUB_STEP_SUMMARY"
