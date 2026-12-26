@@ -23,6 +23,7 @@
 #include <utility>
 #include <vector>
 
+#include "aylo/contract/renderer/drawing/Texture.hpp"
 #include "aylo/contract/renderer/shaders/CompiledShader.hpp"
 #include "plugins/shader/RenderStateNames.hpp"
 #include "plugins/shader/exceptions/ShaderExceptions.hpp"
@@ -301,6 +302,20 @@ std::string collapseSpaces(std::string_view code) {
 
 namespace {
 
+/// @return The textures the sampler @p type reads, or nothing if it is no sampler.
+std::optional<contract::renderer::TextureLayout> samplerLayout(std::string_view type) noexcept {
+    if (type == "sampler2D") {
+        return contract::renderer::TextureLayout::kFlat;
+    }
+    if (type == "sampler2DArray") {
+        return contract::renderer::TextureLayout::kArray;
+    }
+    if (type == "samplerCube") {
+        return contract::renderer::TextureLayout::kCube;
+    }
+    return std::nullopt;
+}
+
 /// @brief What parseShader() builds while it reads a shader.
 struct Parser {
     ParsedShader shader;                   ///< The result.
@@ -309,16 +324,16 @@ struct Parser {
     std::uint32_t instanceCursor{0};       ///< End of the instance block so far.
     std::vector<std::string> names;        ///< Every name declared so far.
 
-    /// @brief Adds the texture @p declaration, read on @p line.
-    void addTexture(const Declaration& declaration, std::uint32_t line) {
+    /// @brief Adds the texture @p declaration, read by a sampler of @p layout, read on @p line.
+    void addTexture(const Declaration& declaration, contract::renderer::TextureLayout layout, std::uint32_t line) {
         if (declaration.instance || declaration.defaultValue) {
-            fail(shader.name, line, "a texture is a plain 'uniform sampler2D <name>;'");
+            fail(shader.name, line, std::format("a texture is a plain 'uniform {} <name>;'", declaration.type));
         }
         if (shader.textures.size() == contract::renderer::kShaderMaxTextures) {
             fail(shader.name, line, std::format("more than {} textures", contract::renderer::kShaderMaxTextures));
         }
         shader.textures.push_back(
-            {.name = declaration.name, .slot = static_cast<std::uint32_t>(shader.textures.size())});
+            {.name = declaration.name, .slot = static_cast<std::uint32_t>(shader.textures.size()), .layout = layout});
     }
 
     /// @brief Lays out the value @p declaration, read on @p line, in its block, with its default.
@@ -326,7 +341,9 @@ struct Parser {
         const TypeInfo* type = findType(declaration.type);
         if (type == nullptr) {
             fail(shader.name, line,
-                 std::format("type '{}' is not float, vec2, vec3, vec4, int or sampler2D", declaration.type));
+                 std::format("type '{}' is not float, vec2, vec3, vec4, int, sampler2D, sampler2DArray or "
+                             "samplerCube",
+                             declaration.type));
         }
         const std::vector<float> numbers = declaration.defaultValue
                                                ? readDefault(*declaration.defaultValue, *type, shader.name, line)
@@ -475,8 +492,8 @@ struct Parser {
     void addDeclaration(std::string_view code, std::uint32_t line) {
         const Declaration declaration = readDeclaration(code, shader.name, line);
         checkName(declaration.name, line);
-        if (declaration.type == "sampler2D") {
-            addTexture(declaration, line);
+        if (const std::optional<contract::renderer::TextureLayout> layout = samplerLayout(declaration.type)) {
+            addTexture(declaration, *layout, line);
         } else {
             addValue(declaration, line);
         }

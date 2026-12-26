@@ -413,3 +413,23 @@ TEST(ShaderCompiler, CompilesTheManualsScreenEffects) {
         EXPECT_EQ(errorOf(source), "") << source;
     }
 }
+
+TEST(ShaderCompiler, ReadsTextureArraysAndCubes) {
+    const CompiledShader shader = compileShader(
+        "uniform sampler2DArray tiles;\n"
+        "uniform samplerCube room;\n"
+        "uniform sampler2D noise;\n"
+        "uniform float layer = 1.0;\n"
+        "void fragment() {\n"
+        "    COLOR.rgb = texture(tiles, vec3(UV, layer)).rgb + texture(room, vec3(UV, 1.0)).rgb * texture(noise, "
+        "UV).r;\n"
+        "}\n",
+        "layers");
+    ASSERT_EQ(shader.textures.size(), 3U);
+    EXPECT_EQ(shader.textures.at(0).layout, aylo::contract::renderer::TextureLayout::kArray);
+    EXPECT_EQ(shader.textures.at(1).layout, aylo::contract::renderer::TextureLayout::kCube);
+    EXPECT_EQ(shader.textures.at(1).slot, 1U);
+    EXPECT_EQ(shader.textures.at(2).layout, aylo::contract::renderer::TextureLayout::kFlat);
+    EXPECT_NE(errorOf("instance uniform samplerCube room;\nvoid fragment() { COLOR.r = 1.0; }\n").find("samplerCube"),
+              std::string::npos);
+}

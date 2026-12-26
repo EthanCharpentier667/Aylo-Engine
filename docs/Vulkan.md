@@ -120,6 +120,12 @@ as `layout(set = 1, binding = 0) uniform sampler2D`, next to the frame's uniform
 binds its set. The sets come from a `descriptor::DescriptorAllocator`, which adds a pool of 64 sets whenever the
 current one is full, so the number of textures has no fixed limit; a destroyed texture gives its set back to its pool.
 
+A texture may be compressed (`texture::toVulkanFormat()` says the format, `supportsTexture()` asks the device), have mip
+levels, and be an array or a cube. Set 1 always holds the 2D view of its first layer, so any texture can be drawn;
+`texture::Texture::viewAs()` gives the view a material's `sampler2DArray` or `samplerCube` needs. The fallback texture
+is
+a cube of white pixels, which every sampler can read.
+
 ## Shader layout
 
 Every pipeline the renderer builds shares one layout (`VulkanRenderer`'s pipeline layout), with the data grouped by

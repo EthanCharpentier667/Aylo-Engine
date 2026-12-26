@@ -27,8 +27,13 @@ namespace aylo::render::vulkan::material {
 
 GameMaterial::GameMaterial(const memory::Allocator& allocator, descriptor::DescriptorAllocator& descriptors,
                            const descriptor::DescriptorSetLayout& layout, std::uint32_t materialSize,
-                           const contract::renderer::MaterialDesc& desc, std::size_t framesInFlight)
-    : _shader{desc.shader}, _values{desc.values}, _textures{desc.textures}, _renderState{desc.renderState} {
+                           const TextureLayouts& layouts, const contract::renderer::MaterialDesc& desc,
+                           std::size_t framesInFlight)
+    : _shader{desc.shader},
+      _layouts{layouts},
+      _values{desc.values},
+      _textures{desc.textures},
+      _renderState{desc.renderState} {
     _frames.reserve(framesInFlight);
     for (std::size_t frame = 0; frame < framesInFlight; ++frame) {
         Frame& created = _frames.emplace_back(Frame{.set = descriptors.allocate(layout)});
@@ -58,13 +63,16 @@ void GameMaterial::writeCopy(const core::Device& device, std::size_t frameIndex,
         writer.writeBuffer(kMaterialValuesBinding, *frame.values->getBuffer(), 0, frame.values->getSize());
     }
     for (std::size_t slot = 0; slot < _textures.size(); ++slot) {
+        const contract::renderer::TextureLayout layout = _layouts.at(slot);
         std::optional<TextureBinding> binding =
-            slot < overrides.size() ? overrides.subspan(slot, 1).front() : std::nullopt;
+            slot < overrides.size() && layout == contract::renderer::TextureLayout::kFlat
+                ? overrides.subspan(slot, 1).front()
+                : std::nullopt;
         if (!binding && _textures.at(slot) != contract::renderer::TextureId{}) {
-            binding = findTexture(_textures.at(slot));
+            binding = findTexture(_textures.at(slot), layout);
         }
         if (!binding) {
-            binding = findTexture(fallback);
+            binding = findTexture(fallback, layout);
         }
         if (binding) {
             writer.writeImage(kMaterialFirstTextureBinding + static_cast<std::uint32_t>(slot), binding->view,
@@ -92,10 +100,10 @@ vk::DescriptorSet GameMaterial::prepare(const core::Device& device, std::size_t 
     for (std::size_t slot = 0; slot < _textures.size(); ++slot) {
         contract::renderer::TextureId texture = _textures.at(slot);
         std::optional<TextureBinding> binding =
-            texture == contract::renderer::TextureId{} ? std::nullopt : findTexture(texture);
+            texture == contract::renderer::TextureId{} ? std::nullopt : findTexture(texture, _layouts.at(slot));
         if (!binding) {
             texture = fallback;
-            binding = findTexture(fallback);
+            binding = findTexture(fallback, _layouts.at(slot));
         }
         if (binding && frame.bound.at(slot) != texture) {
             writer.writeImage(kMaterialFirstTextureBinding + static_cast<std::uint32_t>(slot), binding->view,

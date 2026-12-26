@@ -95,6 +95,7 @@
 #include "texture/Premultiply.hpp"
 #include "texture/SamplerCache.hpp"
 #include "texture/Texture.hpp"
+#include "texture/TextureFormat.hpp"
 
 namespace aylo::render::vulkan {
 
@@ -102,13 +103,6 @@ namespace {
 
 /// @brief Waits on fences and acquires images without a timeout.
 constexpr std::uint64_t kNoTimeout = std::numeric_limits<std::uint64_t>::max();
-
-/// @brief Format of the colour textures: the RGBA8 pixels IRenderer::createTexture() takes, decoded from sRGB when
-/// sampled.
-constexpr vk::Format kTextureFormat = vk::Format::eR8G8B8A8Srgb;
-
-/// @brief Format of the data textures (TextureEncoding::kLinear): the same pixels, sampled as they are stored.
-constexpr vk::Format kDataTextureFormat = vk::Format::eR8G8B8A8Unorm;
 
 /// @brief Format of the scene: half-float, so a colour may exceed 1 (a bloom, a tonemap among the screen effects).
 /// Every pass that draws the world renders into it, the window's format only comes with the copy of the frame
@@ -448,8 +442,13 @@ void VulkanRenderer::init(contract::platform::IPlatform& platform) {
     _device->setName(*_screenLayout->getLayout(), "Screen effects pipeline layout");
     _device->setName(*_layout->getLayout(), "Shared pipeline layout");
     _device->setName(*_materialLayout->getLayout(), "Game shaders pipeline layout");
-    constexpr std::array<std::byte, 4> kWhite{std::byte{0xFF}, std::byte{0xFF}, std::byte{0xFF}, std::byte{0xFF}};
-    _fallbackTexture = createTexture(contract::renderer::TextureDesc{.size = {1, 1}}, kWhite);
+    std::array<std::byte, std::size_t{4} * contract::renderer::kCubeFaces> white{};
+    white.fill(std::byte{0xFF});
+    // A cube, so that every kind of sampler can read it (texture::Texture::viewAs()).
+    _fallbackTexture = createTexture(contract::renderer::TextureDesc{.size = {1, 1},
+                                                                     .layout = contract::renderer::TextureLayout::kCube,
+                                                                     .layers = contract::renderer::kCubeFaces},
+                                     white);
     _shadowAtlas = std::make_unique<memory::Image>(
         *_device, *_allocator, vk::Extent2D{rendering::kShadowAtlasSize, rendering::kShadowAtlasSize}, kDepthFormat,
         vk::ImageUsageFlagBits::eDepthStencilAttachment | vk::ImageUsageFlagBits::eSampled);
@@ -582,30 +581,73 @@ std::size_t VulkanRenderer::getLastRecordedFrame() const {
     return _acquiredImage ? frameIndex : (frameIndex + kFramesInFlight - 1) % kFramesInFlight;
 }
 
-contract::renderer::TextureId VulkanRenderer::createTexture(const contract::renderer::TextureDesc& desc,
-                                                            std::span<const std::byte> pixels) {
-    if (!_uploader) {
-        throw std::logic_error("VulkanRenderer::createTexture() called before init()");
+bool VulkanRenderer::supportsTexture(contract::renderer::TextureFormat format,
+                                     contract::renderer::TextureLayout /*layout*/,
+                                     contract::renderer::TextureEncoding encoding) const {
+    const vk::Format wanted = texture::toVulkanFormat(format, encoding);
+    if (!_physicalDevice || wanted == vk::Format::eUndefined) {
+        return false;
     }
+    constexpr vk::FormatFeatureFlags kNeeded =
+        vk::FormatFeatureFlagBits::eSampledImage | vk::FormatFeatureFlagBits::eTransferDst;
+    const vk::FormatFeatureFlags has =
+        _physicalDevice->getPhysicalDevice().getFormatProperties(wanted).optimalTilingFeatures;
+    return (has & kNeeded) == kNeeded;
+}
+
+void VulkanRenderer::checkTexture(const contract::renderer::TextureDesc& desc, std::size_t bytes) const {
     const std::uint32_t maxSize = _physicalDevice->getLimits().maxImageDimension2D;
     if (desc.size.x == 0 || desc.size.y == 0 || desc.size.x > maxSize || desc.size.y > maxSize) {
         throw std::invalid_argument(
             std::format("VulkanRenderer::createTexture(): a {}x{} texture, sides must be 1 to {}", desc.size.x,
                         desc.size.y, maxSize));
     }
-    const bool data = desc.encoding == contract::renderer::TextureEncoding::kLinear;
-    const bool hdr = desc.encoding == contract::renderer::TextureEncoding::kHdr;
-    vk::Format format = data ? kDataTextureFormat : kTextureFormat;
-    if (hdr) {
-        format = vk::Format::eR32G32B32A32Sfloat;
+    if (!supportsTexture(desc.format, desc.layout, desc.encoding)) {
+        throw std::invalid_argument(
+            std::format("VulkanRenderer::createTexture(): this GPU does not sample {} textures of this encoding",
+                        contract::renderer::nameOf(desc.format)));
     }
-    memory::Image image{*_device, *_allocator, vk::Extent2D{desc.size.x, desc.size.y}, format,
-                        vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eTransferDst};
-    if (data || hdr) {
-        _uploader->upload(pixels, image);
-    } else {
+    const std::uint32_t maxLayers = _physicalDevice->getLimits().maxImageArrayLayers;
+    const bool layered =
+        desc.layout == contract::renderer::TextureLayout::kArray
+            ? desc.layers > 0 && desc.layers <= maxLayers
+            : desc.layers ==
+                  (desc.layout == contract::renderer::TextureLayout::kCube ? contract::renderer::kCubeFaces : 1U);
+    if (!layered || (desc.layout == contract::renderer::TextureLayout::kCube && desc.size.x != desc.size.y)) {
+        throw std::invalid_argument(std::format(
+            "VulkanRenderer::createTexture(): {} layers of {}x{}: a cube has 6 square faces, an array 1 to {} layers, "
+            "any other texture 1",
+            desc.layers, desc.size.x, desc.size.y, maxLayers));
+    }
+    if (desc.levels == 0 || desc.levels > contract::renderer::maxLevels(desc.size)) {
+        throw std::invalid_argument(std::format("VulkanRenderer::createTexture(): {} mip levels for a {}x{} texture",
+                                                desc.levels, desc.size.x, desc.size.y));
+    }
+    if (bytes != contract::renderer::textureBytes(desc)) {
+        throw std::invalid_argument(std::format("VulkanRenderer::createTexture(): {} bytes of pixels instead of {}",
+                                                bytes, contract::renderer::textureBytes(desc)));
+    }
+}
+
+contract::renderer::TextureId VulkanRenderer::createTexture(const contract::renderer::TextureDesc& desc,
+                                                            std::span<const std::byte> pixels) {
+    if (!_uploader) {
+        throw std::logic_error("VulkanRenderer::createTexture() called before init()");
+    }
+    checkTexture(desc, pixels.size());
+    const bool cube = desc.layout == contract::renderer::TextureLayout::kCube;
+    memory::Image image{*_device,
+                        *_allocator,
+                        vk::Extent2D{desc.size.x, desc.size.y},
+                        texture::toVulkanFormat(desc.format, desc.encoding),
+                        vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eTransferDst,
+                        memory::ImageShape{.mipLevels = desc.levels, .layers = desc.layers, .cube = cube}};
+    if (desc.encoding == contract::renderer::TextureEncoding::kSrgb && !desc.premultiplied &&
+        desc.format == contract::renderer::TextureFormat::kRgba) {
         // Premultiplied once here, so the shaders and the blending can assume it (rendering/Blend.hpp).
         _uploader->upload(texture::premultiplySrgb(pixels), image);
+    } else {
+        _uploader->upload(pixels, image);
     }
     _uploader->flush();
     vk::raii::DescriptorSet set = _textureDescriptors->allocate(*_textureSetLayout);
@@ -615,7 +657,15 @@ contract::renderer::TextureId VulkanRenderer::createTexture(const contract::rend
         .update(*_device, *set);
     const contract::renderer::TextureId id =
         _textures.insert(texture::Texture{.image = std::move(image), .desc = desc, .set = std::move(set)});
-    const texture::Texture& created = *_textures.find(id);
+    texture::Texture& created = *_textures.find(id);
+    if (desc.layout != contract::renderer::TextureLayout::kFlat) {
+        created.array = created.image.createLayeredView(*_device, vk::ImageViewType::e2DArray);
+        _device->setName(*created.array, std::format("Texture {} array view", id.index));
+    }
+    if (cube) {
+        created.cube = created.image.createLayeredView(*_device, vk::ImageViewType::eCube);
+        _device->setName(*created.cube, std::format("Texture {} cube view", id.index));
+    }
     _device->setName(*created.image.getImage(), std::format("Texture {}", id.index));
     _device->setName(*created.image.getImageView(), std::format("Texture {} view", id.index));
     _device->setName(*created.set, std::format("Texture {} set", id.index));
@@ -863,7 +913,10 @@ vk::DescriptorSet VulkanRenderer::effectMaterialSet(std::size_t frameIndex, std:
     _materials.find(pass.material)
         ->writeCopy(
             *_device, frameIndex, *copies.at(index), overrides,
-            [this](contract::renderer::TextureId texture) { return findTextureBinding(texture); }, _fallbackTexture);
+            [this](contract::renderer::TextureId texture, contract::renderer::TextureLayout layout) {
+                return findTextureBinding(texture, layout);
+            },
+            _fallbackTexture);
     return *copies.at(index);
 }
 
@@ -1118,7 +1171,8 @@ const memory::Image& VulkanRenderer::acquireAttachment(std::unique_ptr<memory::I
         // Only the resolved image is kept: a GPU that draws by tiles need not write this one to memory.
         usage |= vk::ImageUsageFlagBits::eTransientAttachment;
     }
-    slot = std::make_unique<memory::Image>(*_device, *_allocator, extent, format, usage, 1, samples);
+    slot = std::make_unique<memory::Image>(*_device, *_allocator, extent, format, usage,
+                                           memory::ImageShape{.samples = samples});
     _device->setName(*slot->getImage(), std::string{name});
     return *slot;
 }
@@ -1199,7 +1253,10 @@ void VulkanRenderer::recordWorld3D(const vk::raii::CommandBuffer& commandBuffer,
         rendering::StaticMeshPass::PartTextureSource{
             .descriptors = _meshPartDescriptors.get(),
             .layout = _meshPartSetLayout.get(),
-            .findTexture = [this](contract::renderer::TextureId texture) { return findTextureBinding(texture); },
+            .findTexture =
+                [this](contract::renderer::TextureId texture, contract::renderer::TextureLayout layout) {
+                    return findTextureBinding(texture, layout);
+                },
             .fallback = _fallbackTexture,
             .framesInFlight = kFramesInFlight});
     if (target.counted) {
@@ -1387,16 +1444,23 @@ contract::renderer::StaticMeshBounds VulkanRenderer::boxOf(const rendering::GpuS
 }
 
 std::uint32_t VulkanRenderer::skyLightLevels() const {
-    return _environment3D.lightingFromSky && skyImage() != vk::ImageView{} ? rendering::kSkySpecularLevels : 0U;
+    return _environment3D.lightingFromSky && skyImage().flat != vk::ImageView{} ? rendering::kSkySpecularLevels : 0U;
 }
 
-vk::ImageView VulkanRenderer::skyImage() const {
+rendering::SkyImage VulkanRenderer::skyImage() const {
+    const texture::Texture& fallback = *_textures.find(_fallbackTexture);
     switch (_environment3D.sky) {
         case contract::renderer::SkyKind::kGradient:
-            return *_textures.find(_fallbackTexture)->image.getImageView();  // not read: the gradient needs no image
+            return {.flat = *fallback.image.getImageView(), .cube = *fallback.cube};  // not read: no image needed
         case contract::renderer::SkyKind::kTexture: {
             const texture::Texture* texture = _textures.find(_environment3D.skyTexture);
-            return texture != nullptr ? *texture->image.getImageView() : vk::ImageView{};
+            if (texture == nullptr) {
+                return {};
+            }
+            const bool cube = texture->desc.layout == contract::renderer::TextureLayout::kCube;
+            return {.flat = *texture->image.getImageView(),
+                    .cube = cube ? *texture->cube : *fallback.cube,
+                    .fromCube = cube};
         }
         case contract::renderer::SkyKind::kNone:
             break;
@@ -1435,7 +1499,8 @@ void VulkanRenderer::recordShadows(const vk::raii::CommandBuffer& commandBuffer,
     const rendering::StaticMeshPass::PartTextureSource textures{
         .descriptors = _meshPartDescriptors.get(),
         .layout = _meshPartSetLayout.get(),
-        .findTexture = [this](contract::renderer::TextureId texture) { return findTextureBinding(texture); },
+        .findTexture = [this](contract::renderer::TextureId texture,
+                              contract::renderer::TextureLayout layout) { return findTextureBinding(texture, layout); },
         .fallback = _fallbackTexture,
         .framesInFlight = kFramesInFlight};
     const auto size = static_cast<float>(rendering::kShadowAtlasSize);
@@ -1786,12 +1851,13 @@ void VulkanRenderer::recordSpritesAndParticles(const vk::raii::CommandBuffer& co
 }
 
 std::optional<material::GameMaterial::TextureBinding> VulkanRenderer::findTextureBinding(
-    contract::renderer::TextureId texture) const {
+    contract::renderer::TextureId texture, contract::renderer::TextureLayout layout) const {
     const texture::Texture* found = _textures.find(texture);
-    if (found == nullptr) {
+    const vk::ImageView view = found != nullptr ? found->viewAs(layout) : vk::ImageView{};
+    if (!view) {
         return std::nullopt;
     }
-    return material::GameMaterial::TextureBinding{.view = *found->image.getImageView(),
+    return material::GameMaterial::TextureBinding{.view = view,
                                                   .sampler = *_samplers->get(found->desc.filter, found->desc.repeat)};
 }
 
@@ -1830,7 +1896,8 @@ contract::renderer::MaterialId VulkanRenderer::createMaterial(const contract::re
     }
     checkMaterial(desc, *shader, "createMaterial");
     return _materials.insert(material::GameMaterial{*_allocator, *_materialDescriptors, *_materialSetLayout,
-                                                    shader->getMaterialSize(), desc, kFramesInFlight});
+                                                    shader->getMaterialSize(), shader->getTextureLayouts(), desc,
+                                                    kFramesInFlight});
 }
 
 void VulkanRenderer::updateMaterial(contract::renderer::MaterialId material,
@@ -1891,7 +1958,9 @@ rendering::MaterialBinding VulkanRenderer::findMaterial(contract::renderer::Mate
     if (pipeline == nullptr) {
         return {};
     }
-    const auto findTexture = [this](contract::renderer::TextureId texture) { return findTextureBinding(texture); };
+    const auto findTexture = [this](contract::renderer::TextureId texture, contract::renderer::TextureLayout layout) {
+        return findTextureBinding(texture, layout);
+    };
     return {.pipeline = pipeline,
             .set = found->prepare(*_device, frameIndex, findTexture, _fallbackTexture),
             .instanceValues = shader->hasInstanceValues(),

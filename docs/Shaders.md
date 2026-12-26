@@ -44,7 +44,8 @@ One declaration per line, outside any function:
 
 - `uniform <type> <name> = <default>;`: a value of the **material**.
 - `instance uniform <type> <name> = <default>;`: a value of **each drawing**.
-- `uniform sampler2D <name>;`: an extra texture of the material, readable in both stages.
+- `uniform sampler2D <name>;`: an extra texture of the material, readable in both stages. `sampler2DArray` reads a
+  texture array, `samplerCube` a cube (`ShaderTexture::layout`); both come from a KTX2 file.
 - `varying <type> <name>;`: a value `vertex()` writes and `fragment()` reads, interpolated (`float`, `vec2` to `vec4`;
   an `int` is `flat`). At most 5 (`kShaderMaxVaryings`). The assembler declares each `out` in the vertex stage and `in`
   in the fragment stage, from the first location the target leaves free (`firstVaryingLocation()`: 7 for sprites,
@@ -320,7 +321,7 @@ engine.settings.hotReload = true
 | What                              | Limit                                                    |
 |-----------------------------------|----------------------------------------------------------|
 | `instance uniform` of a shader    | 64 bytes in all (`kShaderInstanceBytes`): 16 `float`, or 4 `vec4` |
-| `uniform sampler2D` of a shader   | 3 (`kShaderMaxTextures`), besides the drawing's texture  |
+| `uniform` samplers of a shader    | 3 (`kShaderMaxTextures`), besides the drawing's texture  |
 | `uniform` of a material           | Not bound by these 64 bytes: they are shared, in a block of the material |
 
 The limits only concern the data of a drawing, not what a shader does. 64 bytes hold what usually differs between two

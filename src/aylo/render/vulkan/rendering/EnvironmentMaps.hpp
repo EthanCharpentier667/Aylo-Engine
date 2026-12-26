@@ -38,6 +38,16 @@ inline constexpr std::uint32_t kSkySpecularLevels = 7;
 /// @brief Size of the sky's irradiance: it varies slowly with the direction.
 inline constexpr vk::Extent2D kSkyDiffuseExtent{64, 32};
 
+/// @brief The image a sky is made from. Both views are always of images ready to be sampled: a pass's set holds the
+/// two, and its shader reads one.
+struct SkyImage {
+    vk::ImageView flat;    ///< An equirectangular image; null: no image, so no sky.
+    vk::ImageView cube;    ///< The faces of a cube.
+    bool fromCube{false};  ///< Which one is the sky.
+
+    [[nodiscard]] bool operator==(const SkyImage& other) const = default;
+};
+
 /// @brief The sky of the 3D world (contract::renderer::Environment3D) and its light: the environment, an
 /// equirectangular image of the sky with its mips; its reflection prefiltered for each roughness (GGX, split sum, Karis
 /// 2013), a level a roughness; its irradiance. The lit meshes read the two last (set 3, bindings 4 and 5), the sky pass
@@ -60,11 +70,11 @@ class AYLO_RENDER_VULKAN_API EnvironmentMaps {
 
     /// @brief Records, outside a rendering scope, the making of the maps if @p environment's sky changed since the last
     /// call.
-    /// @param skyTexture The view of the sky's image for SkyKind::kTexture, null if it is not loaded (no sky then);
-    /// for SkyKind::kGradient, any image ready to be sampled, which is not read.
-    /// @param sampler Reads @p skyTexture.
+    /// @param image The sky's image for SkyKind::kTexture, null if it is not loaded (no sky then); for
+    /// SkyKind::kGradient, any image ready to be sampled, which is not read.
+    /// @param sampler Reads @p image.
     void update(const vk::raii::CommandBuffer& commandBuffer, std::size_t frameIndex,
-                const contract::renderer::Environment3D& environment, vk::ImageView skyTexture, vk::Sampler sampler);
+                const contract::renderer::Environment3D& environment, const SkyImage& image, vk::Sampler sampler);
 
     /// @return Whether a sky is drawn: one is set and its maps are made.
     [[nodiscard]] bool hasSky() const noexcept { return _shown; }
@@ -96,9 +106,9 @@ class AYLO_RENDER_VULKAN_API EnvironmentMaps {
 
     /// @return The maps, made the first time.
     Maps& createMaps();
-    /// @brief Records the making of @p maps for @p environment's sky, made from @p skyTexture.
+    /// @brief Records the making of @p maps for @p environment's sky, made from @p image.
     void recordMaps(const vk::raii::CommandBuffer& commandBuffer, std::size_t frameIndex, const Maps& maps,
-                    const contract::renderer::Environment3D& environment, vk::ImageView skyTexture,
+                    const contract::renderer::Environment3D& environment, const SkyImage& image,
                     vk::Sampler sampler) const;
     /// @brief Records the environment's mips of @p maps, halving its first level.
     static void recordMips(const vk::raii::CommandBuffer& commandBuffer, const Maps& maps);
@@ -106,7 +116,7 @@ class AYLO_RENDER_VULKAN_API EnvironmentMaps {
     const core::Device* _device;
     const memory::Allocator* _allocator;
     vk::raii::Sampler _sampler;
-    std::unique_ptr<descriptor::DescriptorSetLayout> _setLayout;  ///< One combined image sampler.
+    std::unique_ptr<descriptor::DescriptorSetLayout> _setLayout;  ///< The image read, and a cube.
     std::unique_ptr<descriptor::DescriptorAllocator> _descriptors;
     std::unique_ptr<pipeline::PipelineLayout> _passLayout;   ///< The making passes': the set, EnvironmentPassConstants.
     std::unique_ptr<pipeline::PipelineLayout> _skyLayout;    ///< The sky's: the set, SkyConstants.
@@ -117,7 +127,7 @@ class AYLO_RENDER_VULKAN_API EnvironmentMaps {
     std::vector<vk::raii::DescriptorSet> _sourceSets;        ///< Per frame: samples the game's image.
     std::optional<Maps> _maps;                               ///< Once a sky was set.
     std::optional<contract::renderer::Environment3D> _made;  ///< The sky the maps were made for.
-    vk::ImageView _madeFrom;                                 ///< The image they were made from.
+    SkyImage _madeFrom;                                      ///< The image they were made from.
     bool _shown{false};                                      ///< Whether a sky is set and made.
     std::uint64_t _version{0};                               ///< Bumped when the maps are made.
 };

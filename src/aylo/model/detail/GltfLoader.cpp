@@ -663,8 +663,8 @@ class ModelBuilder {
             material->has_emissive_strength != 0 ? material->emissive_strength.emissive_strength : 1.0F;
         part.emissive = glm::make_vec3(static_cast<const cgltf_float*>(material->emissive_factor)) * strength;
         const auto mapOf = [this, &maps](const cgltf_texture_view& view, PartMap map) {
-            if (view.texture != nullptr && view.texture->image != nullptr) {
-                maps.at(static_cast<std::size_t>(map)) = imageOf(*view.texture->image);
+            if (const cgltf_image* image = sourceOf(view)) {
+                maps.at(static_cast<std::size_t>(map)) = imageOf(*image);
             }
         };
         mapOf(material->normal_texture, PartMap::kNormal);
@@ -688,10 +688,17 @@ class ModelBuilder {
                                          transform.scale[1]};  // NOLINT(*-constant-array-index)
             part.uvRotation = transform.rotation;
         }
-        if (pbr.base_color_texture.texture == nullptr || pbr.base_color_texture.texture->image == nullptr) {
-            return std::nullopt;
+        const cgltf_image* image = sourceOf(pbr.base_color_texture);
+        return image != nullptr ? imageOf(*image) : std::nullopt;
+    }
+
+    /// @return The image @p view reads: the KTX2 one if the texture has one (KHR_texture_basisu), nullptr if none.
+    static const cgltf_image* sourceOf(const cgltf_texture_view& view) {
+        if (view.texture == nullptr) {
+            return nullptr;
         }
-        return imageOf(*pbr.base_color_texture.texture->image);
+        return view.texture->has_basisu != 0 && view.texture->basisu_image != nullptr ? view.texture->basisu_image
+                                                                                      : view.texture->image;
     }
 
     /// @brief Adds a triangle primitive: its vertices, its indices (a count not a multiple of 3 cut), and its part.

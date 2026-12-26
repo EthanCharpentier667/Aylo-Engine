@@ -8,18 +8,25 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <ios>
 #include <memory>
 #include <string>
 #include <utility>
 #include <variant>
 
 #include "FakeBackend.hpp"
+#include "Ktx2Textures.hpp"
+#include "aylo/contract/renderer/drawing/Light3D.hpp"
+#include "aylo/contract/renderer/drawing/Texture.hpp"
 #include "aylo/contract/renderer/view/View3D.hpp"
 #include "aylo/ecs/app/App.hpp"
 #include "aylo/ecs/schedule/RunMode.hpp"
 #include "aylo/ecs/time/TimePlugin.hpp"
 #include "aylo/scripting/ScriptHost.hpp"
 #include "plugins/graphics/GraphicsPlugin.hpp"
+#include "plugins/graphics/TextureAssets.hpp"
 #include "plugins/input/InputPlugin.hpp"
 #include "plugins/transform/TransformPlugin.hpp"
 
@@ -206,4 +213,37 @@ TEST(ScriptCamera3D, AScriptGivesThe3DWorldASky) {
     EXPECT_FLOAT_EQ(sky.skyIntensity, 1.5F);
     EXPECT_NEAR(sky.skyRotation, 1.5708F, 1e-4F);
     EXPECT_TRUE(sky.lightingFromSky);
+}
+
+TEST(ScriptCamera3D, AScriptGivesTheSkyAKtx2Cube) {
+    // manual/pages/lights.md, "The sky" and assets.md, "KTX2 textures".
+    const std::filesystem::path assets = std::filesystem::temp_directory_path() / "aylo-script-ktx2";
+    std::filesystem::create_directories(assets);
+    std::ofstream{assets / "sky.ktx2", std::ios::binary}  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+        .write(reinterpret_cast<const char*>(aylo::test::plugins::kKtx2Cube.data()),
+               static_cast<std::streamsize>(aylo::test::plugins::kKtx2Cube.size()));
+    ClientScripts client;
+    client.app.getWorld().getResources().getMut<aylo::plugins::graphics::TextureAssets>()->setDirectory(assets);
+    ASSERT_EQ(client.run(R"(
+        local sky = engine.assets.texture("sky.ktx2", { linear = true })
+        engine.ecs.system("game.Sky", {
+            phase = "Startup",
+            side = "client",
+            run = function(ctx)
+                ctx.commands:spawn({ ["aylo.Transform3D"] = {}, ["aylo.Camera3D"] = {} })
+                ctx.commands:spawn({ ["aylo.Environment3D"] = { skyTexture = sky } })
+            end,
+        })
+    )"),
+              "");
+    client.app.runFrame();
+    client.app.runFrame();
+    client.app.runFrame();
+    std::filesystem::remove_all(assets);
+
+    ASSERT_FALSE(client.state->createdTextures.empty());
+    EXPECT_EQ(client.state->createdTextures.back().layout, aylo::contract::renderer::TextureLayout::kCube);
+    EXPECT_EQ(client.state->createdTextures.back().filter, aylo::contract::renderer::TextureFilter::kLinear);
+    ASSERT_FALSE(client.state->environments.empty());
+    EXPECT_EQ(client.state->environments.back().sky, aylo::contract::renderer::SkyKind::kTexture);
 }

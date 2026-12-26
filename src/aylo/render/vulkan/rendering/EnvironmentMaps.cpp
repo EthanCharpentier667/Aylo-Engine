@@ -40,7 +40,7 @@ constexpr vk::Format kMapFormat = vk::Format::eR16G16B16A16Sfloat;
 
 /// @brief AyloEnvironmentPass of shaders/include/EnvironmentPass.glsl.
 struct EnvironmentPassConstants {
-    glm::vec4 top{0.0F};      ///< rgb: the gradient's top; w: 1 to read the source image.
+    glm::vec4 top{0.0F};      ///< rgb: the gradient's top; w: 1 to read the source image, 2 the cube.
     glm::vec4 horizon{0.0F};  ///< rgb: the gradient's horizon; w: the rotation.
     glm::vec4 bottom{0.0F};   ///< rgb: the gradient's bottom; w: the roughness, or the level to integrate.
     glm::vec4 source{0.0F};   ///< xy: the size of the image read; z: its levels.
@@ -162,11 +162,12 @@ EnvironmentMaps::EnvironmentMaps(const core::Device& device, const memory::Alloc
       _setLayout{std::make_unique<descriptor::DescriptorSetLayout>(
           descriptor::DescriptorSetLayout::Builder{}
               .addBinding(0, vk::DescriptorType::eCombinedImageSampler, vk::ShaderStageFlagBits::eFragment)
+              .addBinding(1, vk::DescriptorType::eCombinedImageSampler, vk::ShaderStageFlagBits::eFragment)
               .build(device))},
       _descriptors{std::make_unique<descriptor::DescriptorAllocator>(
           device, static_cast<std::uint32_t>(framesInFlight + 1),
           std::array{vk::DescriptorPoolSize{vk::DescriptorType::eCombinedImageSampler,
-                                            static_cast<std::uint32_t>(framesInFlight + 1)}},
+                                            static_cast<std::uint32_t>(2 * (framesInFlight + 1))}},
           "Environment sets")},
       _passLayout{std::make_unique<pipeline::PipelineLayout>(
           device, std::array{*_setLayout->getLayout()},
@@ -206,8 +207,9 @@ EnvironmentMaps::Maps& EnvironmentMaps::createMaps() {
                               kEnvironmentExtent,
                               kMapFormat,
                               kDrawn | vk::ImageUsageFlagBits::eTransferSrc | vk::ImageUsageFlagBits::eTransferDst,
-                              levelsOf(kEnvironmentExtent)};
-    memory::Image specular{*_device, *_allocator, kSkySpecularExtent, kMapFormat, kDrawn, kSkySpecularLevels};
+                              memory::ImageShape{.mipLevels = levelsOf(kEnvironmentExtent)}};
+    memory::Image specular{*_device,   *_allocator, kSkySpecularExtent,
+                           kMapFormat, kDrawn,      memory::ImageShape{.mipLevels = kSkySpecularLevels}};
     memory::Image diffuse{*_device, *_allocator, kSkyDiffuseExtent, kMapFormat, kDrawn};
     _device->setName(*environment.getImage(), "Sky environment");
     _device->setName(*specular.getImage(), "Sky specular");
@@ -233,10 +235,10 @@ EnvironmentMaps::Maps& EnvironmentMaps::createMaps() {
 }
 
 void EnvironmentMaps::update(const vk::raii::CommandBuffer& commandBuffer, std::size_t frameIndex,
-                             const contract::renderer::Environment3D& environment, vk::ImageView skyTexture,
+                             const contract::renderer::Environment3D& environment, const SkyImage& image,
                              vk::Sampler sampler) {
     using contract::renderer::SkyKind;
-    const bool wanted = environment.sky != SkyKind::kNone && skyTexture != vk::ImageView{};
+    const bool wanted = environment.sky != SkyKind::kNone && image.flat != vk::ImageView{};
     if (!wanted) {
         _shown = false;
         return;
@@ -250,33 +252,37 @@ void EnvironmentMaps::update(const vk::raii::CommandBuffer& commandBuffer, std::
     sky.shadowCascades = 0;
     sky.shadowResolution = 0;
     sky.shadowDistance = 0.0F;
-    if (_shown && _made == sky && _madeFrom == skyTexture) {
+    if (_shown && _made == sky && _madeFrom == image) {
         return;
     }
-    recordMaps(commandBuffer, frameIndex, createMaps(), sky, skyTexture, sampler);
+    recordMaps(commandBuffer, frameIndex, createMaps(), sky, image, sampler);
     _made = sky;
-    _madeFrom = skyTexture;
+    _madeFrom = image;
     _shown = true;
     ++_version;
 }
 
 void EnvironmentMaps::recordMaps(const vk::raii::CommandBuffer& commandBuffer, std::size_t frameIndex, const Maps& maps,
-                                 const contract::renderer::Environment3D& environment, vk::ImageView skyTexture,
+                                 const contract::renderer::Environment3D& environment, const SkyImage& image,
                                  vk::Sampler sampler) const {
     const command::CommandLabel label{*_device, commandBuffer, "Sky environment"};
     const vk::Image source = *maps.environment.getImage();
     const std::uint32_t sourceLevels = maps.environment.getMipLevels();
-    const bool fromTexture = environment.sky == contract::renderer::SkyKind::kTexture;
+    float readFrom = 0.0F;  // the gradient
+    if (environment.sky == contract::renderer::SkyKind::kTexture) {
+        readFrom = image.fromCube ? 2.0F : 1.0F;
+    }
     const vk::raii::DescriptorSet& sourceSet = _sourceSets.at(frameIndex);
     descriptor::DescriptorWriter{}
-        .writeImage(0, skyTexture, sampler, vk::ImageLayout::eShaderReadOnlyOptimal)
+        .writeImage(0, image.flat, sampler, vk::ImageLayout::eShaderReadOnlyOptimal)
+        .writeImage(1, image.cube, sampler, vk::ImageLayout::eShaderReadOnlyOptimal)
         .update(*_device, *sourceSet);
 
     // The first level, then its mips by halving it.
     transition(commandBuffer, source, 0, 1, vk::ImageLayout::eUndefined, vk::ImageLayout::eColorAttachmentOptimal);
     recordPass(
         commandBuffer, _source, *maps.environmentTop, kEnvironmentExtent, *sourceSet,
-        EnvironmentPassConstants{.top = glm::vec4{environment.skyTop, fromTexture ? 1.0F : 0.0F},
+        EnvironmentPassConstants{.top = glm::vec4{environment.skyTop, readFrom},
                                  .horizon = glm::vec4{environment.skyHorizon, environment.skyRotation},
                                  .bottom = glm::vec4{environment.skyBottom, 0.0F},
                                  .source = glm::vec4{static_cast<float>(kEnvironmentExtent.width),

@@ -16,6 +16,7 @@
 #include <string>
 #include <string_view>
 
+#include "aylo/contract/renderer/drawing/Texture.hpp"
 #include "aylo/contract/renderer/shaders/CompiledShader.hpp"
 #include "plugins/shader/detail/ShaderParser.hpp"
 
@@ -141,6 +142,19 @@ std::string instanceAccess(const contract::renderer::ShaderValue& value, std::st
     return value.type == ShaderValueType::kInt ? std::format("floatBitsToInt({})", access) : access;
 }
 
+/// @return The GLSL sampler that reads textures of @p layout.
+std::string_view samplerOf(contract::renderer::TextureLayout layout) noexcept {
+    switch (layout) {
+        case contract::renderer::TextureLayout::kFlat:
+            return "sampler2D";
+        case contract::renderer::TextureLayout::kArray:
+            return "sampler2DArray";
+        case contract::renderer::TextureLayout::kCube:
+            return "samplerCube";
+    }
+    return "sampler2D";
+}
+
 /// @return The material block, its textures and the instance values, each under its own name. The material block is
 /// anonymous, so its members are names of their own, and the instance values are plain globals main() fills: no macro,
 /// which would also replace the name after a '.' (a member, a swizzle).
@@ -155,7 +169,8 @@ std::string declareValues(const ParsedShader& shader) {
         glsl += "};\n";
     }
     for (const contract::renderer::ShaderTexture& texture : shader.textures) {
-        glsl += std::format("layout(set = 2, binding = {}) uniform sampler2D {};\n", texture.slot + 1, texture.name);
+        glsl += std::format("layout(set = 2, binding = {}) uniform {} {};\n", texture.slot + 1,
+                            samplerOf(texture.layout), texture.name);
     }
     for (const DeclaredValue& declared : shader.instanceValues) {
         glsl += std::format("{} {};\n", glslType(declared.value.type), declared.value.name);

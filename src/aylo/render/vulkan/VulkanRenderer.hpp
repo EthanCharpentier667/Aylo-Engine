@@ -97,10 +97,10 @@ namespace aylo::render::vulkan {
 /// the frames in flight and the allocator. beginFrame() acquires the next swapchain image and starts recording;
 /// endFrame() records what must come before rendering (compute), clears the image with dynamic rendering, records the
 /// draws and presents it. createTexture() uploads RGBA8 sRGB images, premultiplied by their alpha
-/// (texture::premultiplySrgb()), and data (TextureEncoding::kLinear) as it is. draw(Sprite) and draw(Text) collect the
-/// frame's sprites, and endFrame() draws them in batches (one instanced draw per run of sprites sharing a texture),
-/// through the view given to setView(). draw(Shape) collects the frame's shapes, and endFrame() draws them after the
-/// sprites, one instanced draw per run of shapes sharing a material, from their signed distance
+/// (texture::premultiplySrgb()), and data (TextureEncoding::kLinear) or compressed images as they are. draw(Sprite) and
+/// draw(Text) collect the frame's sprites, and endFrame() draws them in batches (one instanced draw per run of sprites
+/// sharing a texture), through the view given to setView(). draw(Shape) collects the frame's shapes, and endFrame()
+/// draws them after the sprites, one instanced draw per run of shapes sharing a material, from their signed distance
 /// (rendering/ShapePass.hpp). Sprites and shapes are blended with premultiplied alpha: every
 /// contract::renderer::BlendMode is drawn by the same pipeline, read per instance (the shaders ABI's
 /// fragment_common.glsl), so the mode never splits a batch. A sprite or a shape with a game material (createShader(),
@@ -192,9 +192,13 @@ class AYLO_RENDER_VULKAN_API VulkanRenderer final : public contract::renderer::I
     /// (desc.encoding), uploads @p pixels into it before returning (one round trip to the GPU; colours premultiplied
     /// by their alpha, data as it is), and its descriptor set: the image with the sampler of desc's filter and repeat
     /// mode, at rendering::kTextureSet, rendering::kTextureBinding.
+    /// @return Whether the GPU samples @p format with pixels of @p encoding; every layout. False before init().
+    [[nodiscard]] bool supportsTexture(contract::renderer::TextureFormat format,
+                                       contract::renderer::TextureLayout layout,
+                                       contract::renderer::TextureEncoding encoding) const override;
     /// @throws std::logic_error If init() was not called.
-    /// @throws std::invalid_argument If a side of desc.size is 0 or above the GPU's limit, or @p pixels is not
-    /// desc.size.x * desc.size.y * 4 bytes.
+    /// @throws std::invalid_argument If a side of desc.size is 0 or above the GPU's limit, the GPU does not sample the
+    /// format, the layers or levels are not those of the layout and size, or @p pixels is not textureBytes(desc) bytes.
     /// @throws vk::SystemError If the image or its memory cannot be created, or the upload fails.
     [[nodiscard]] contract::renderer::TextureId createTexture(const contract::renderer::TextureDesc& desc,
                                                               std::span<const std::byte> pixels) override;
@@ -512,7 +516,7 @@ class AYLO_RENDER_VULKAN_API VulkanRenderer final : public contract::renderer::I
     /// shaders to read; without any, only makes it readable.
     /// @return The image the sky is made from: the sky's texture (null until it is loaded), the fallback for a gradient
     /// (not read), null without a sky.
-    [[nodiscard]] vk::ImageView skyImage() const;
+    [[nodiscard]] rendering::SkyImage skyImage() const;
 
     /// @return The levels of the sky's reflection when it lights the world this frame (packLights()), else 0.
     [[nodiscard]] std::uint32_t skyLightLevels() const;
@@ -537,9 +541,13 @@ class AYLO_RENDER_VULKAN_API VulkanRenderer final : public contract::renderer::I
     /// @brief Records the frame's meshes into the window, in the dynamic rendering scope already begun.
     void recordMeshes(const vk::raii::CommandBuffer& commandBuffer, std::size_t frameIndex, glm::uvec2 framebufferSize);
 
-    /// @return How @p texture is sampled, or nothing if it no longer exists.
+    /// @return How a sampler of @p layout reads @p texture, or nothing if it no longer exists or is of another layout.
     [[nodiscard]] std::optional<material::GameMaterial::TextureBinding> findTextureBinding(
-        contract::renderer::TextureId texture) const;
+        contract::renderer::TextureId texture, contract::renderer::TextureLayout layout) const;
+
+    /// @brief Checks what createTexture() is given, @p bytes of pixels.
+    /// @throws std::invalid_argument As createTexture().
+    void checkTexture(const contract::renderer::TextureDesc& desc, std::size_t bytes) const;
 
     /// @return The descriptor set of @p texture, or a null handle if it no longer exists.
     [[nodiscard]] vk::DescriptorSet findTextureSet(contract::renderer::TextureId texture) const;

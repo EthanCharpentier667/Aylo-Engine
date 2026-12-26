@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "core/asset/exceptions/AssetExceptions.hpp"
+#include "plugins/graphics/Ktx2Decoding.hpp"
 
 namespace aylo::plugins::graphics {
 
@@ -77,6 +78,10 @@ std::vector<std::byte> readFile(const std::filesystem::path& path) {
 }
 
 DecodedImage decodeImage(std::string_view name, std::span<const std::byte> encoded) {
+    if (isKtx2(encoded)) {
+        throw core::asset::exceptions::AssetLoadException{
+            std::format("'{}': a KTX2 texture is for the GPU, its pixels cannot be read here: use a PNG", name)};
+    }
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): stb_image reads unsigned bytes.
     if (stbi_is_hdr_from_memory(reinterpret_cast<const stbi_uc*>(encoded.data()), static_cast<int>(encoded.size())) !=
         0) {

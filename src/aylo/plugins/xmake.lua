@@ -9,6 +9,8 @@
 add_requires("joltphysics 5.6.x", {alias = "joltphysics", configs = {object_layer_bits = "32"}})
 add_requires("nlohmann_json 3.12.x", {alias = "nlohmann_json"})
 add_requires("yoga 3.2.x", {alias = "yoga"})
+includes("graphics/ktx.lua")
+add_requires("ktx-read v4.4.2", {alias = "ktx-read"})
 -- HTTPS for the http plugin: Schannel on Windows, OpenSSL 3 elsewhere (the package picks it). Never the system's, nor
 -- its OpenSSL: xmake builds both, static, as the system's (apt's libcurl4 and libssl3, Homebrew's openssl@4) are shared
 -- libraries the release does not hold (docs/release/self-contained.md).
@@ -56,6 +58,8 @@ plugin("graphics", {"contract-renderer", "plugin-input", "plugin-transform"})
     add_headerfiles("graphics/**.hpp", "graphics/**.tpp")
     -- Decodes image files into texture pixels (graphics/ImageDecoding.cpp). Private.
     add_packages("stb")
+    -- Reads and transcodes KTX2 textures. Private: only graphics/Ktx2Decoding.cpp includes it.
+    add_packages("ktx-read")
 
 plugin("shader", {"plugin-graphics"})
     add_files("shader/**.cpp")

@@ -33,10 +33,12 @@ class AYLO_RENDER_VULKAN_API PhysicalDevice {
 
     /// @brief Features the renderer uses when the chosen device supports them, without requiring them.
     struct OptionalFeatures {
-        bool timelineSemaphore = false;    ///< Semaphores with a 64-bit counter, to sync CPU and GPU without fences.
-        bool samplerAnisotropy = false;    ///< Anisotropic filtering of textures.
-        bool bufferDeviceAddress = false;  ///< GPU addresses of buffers, usable in shaders.
-        bool descriptorIndexing = false;   ///< Bindless descriptors (non-uniform indexing, partially bound arrays...).
+        bool timelineSemaphore = false;     ///< Semaphores with a 64-bit counter, to sync CPU and GPU without fences.
+        bool samplerAnisotropy = false;     ///< Anisotropic filtering of textures.
+        bool bufferDeviceAddress = false;   ///< GPU addresses of buffers, usable in shaders.
+        bool descriptorIndexing = false;    ///< Bindless descriptors (non-uniform indexing, partially bound arrays...).
+        bool textureCompressionBc = false;  ///< Textures in every BC format.
+        bool textureCompressionAstc = false;  ///< Textures in every ASTC format.
     };
 
     /// @brief Limits of the chosen device the renderer needs.
@@ -47,6 +49,7 @@ class AYLO_RENDER_VULKAN_API PhysicalDevice {
         vk::SampleCountFlags framebufferDepthSampleCounts;   ///< The same, by depth attachments.
         float timestampPeriod = 0.0F;                        ///< Nanoseconds per timestamp query tick.
         std::uint32_t maxImageDimension2D = 0;               ///< Largest width or height of a 2D image, in texels.
+        std::uint32_t maxImageArrayLayers = 1;               ///< Most layers of an image.
         float maxSamplerAnisotropy = 1.0F;                   ///< Highest anisotropy a sampler may use.
     };
 

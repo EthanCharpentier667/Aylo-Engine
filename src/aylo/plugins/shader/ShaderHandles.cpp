@@ -11,6 +11,7 @@
 #include <array>
 #include <cstddef>
 #include <exception>
+#include <format>
 #include <iostream>
 #include <optional>
 #include <vector>
@@ -166,6 +167,17 @@ bool ShaderHandles::createMaterial(core::asset::AssetId id, const ShaderAssets& 
             const std::optional<contract::renderer::TextureId> texture = textures.getTexture(slots.at(slot));
             if (!texture) {
                 throw exceptions::ShaderException{"one of its textures failed to load or was never asked for"};
+            }
+            const auto declared = std::ranges::find(compiled->textures, slot, &contract::renderer::ShaderTexture::slot);
+            if (entry != nullptr && declared != compiled->textures.end() &&
+                declared->layout != contract::renderer::TextureLayout::kFlat &&
+                entry->desc.layout != declared->layout) {
+                throw exceptions::ShaderException{
+                    std::format("'{}' is a {}, and '{}' is not", declared->name,
+                                declared->layout == contract::renderer::TextureLayout::kCube
+                                    ? "samplerCube, which reads a cube texture"
+                                    : "sampler2DArray, which reads a texture array",
+                                entry->path)};
             }
             desc.textures.at(slot) = *texture;
         }

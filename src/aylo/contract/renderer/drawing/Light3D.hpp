@@ -54,7 +54,8 @@ struct Light3D {
 enum class SkyKind : std::uint8_t {
     kNone,      ///< Nothing: the clear colour, and no light from the sky.
     kGradient,  ///< Three colours, from the top through the horizon to the bottom: no image.
-    kTexture,   ///< An equirectangular image (twice as wide as high, the horizon across its middle), sRGB or HDR.
+    kTexture,   ///< An image, sRGB or HDR: equirectangular (twice as wide as high, the horizon across its middle) or a
+                ///< cube (TextureLayout::kCube), whose +Z face is what a camera looking along -Z sees.
 };
 
 /// @brief The light that reaches everything of the 3D world, wherever it is: what is not lit by a Light3D is not black.
@@ -67,7 +68,7 @@ struct Environment3D {
     std::uint32_t shadowResolution{1024};       ///< Texels of a side of one shadow map: 512, 1024 or 2048.
     float shadowDistance{60.0F};                ///< Directional lights: how far from the camera they cast shadows.
     SkyKind sky{SkyKind::kNone};                ///< What is drawn behind the world.
-    TextureId skyTexture;                       ///< kTexture: the equirectangular image.
+    TextureId skyTexture;                       ///< kTexture: the image.
     glm::vec3 skyTop{0.25F, 0.45F, 0.85F};      ///< kGradient: the colour straight up, linear.
     glm::vec3 skyHorizon{0.75F, 0.85F, 0.95F};  ///< kGradient: the colour at the horizon, linear.
     glm::vec3 skyBottom{0.3F, 0.28F, 0.25F};    ///< kGradient: the colour straight down, linear.

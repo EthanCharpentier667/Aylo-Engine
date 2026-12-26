@@ -47,14 +47,19 @@ class AYLO_RENDER_VULKAN_API GameMaterial {
         vk::ImageView view;   ///< Its image.
         vk::Sampler sampler;  ///< Its filter and repeat mode.
     };
-    /// @brief Finds how to sample a texture, or nothing if it no longer exists.
-    using TextureFinder = std::function<std::optional<TextureBinding>(contract::renderer::TextureId)>;
+    /// @brief Finds how a sampler of a layout reads a texture, or nothing if it no longer exists or cannot be.
+    using TextureFinder =
+        std::function<std::optional<TextureBinding>(contract::renderer::TextureId, contract::renderer::TextureLayout)>;
+    /// @brief The kind of sampler of each slot, kFlat for those the shader does not declare.
+    using TextureLayouts = std::array<contract::renderer::TextureLayout, contract::renderer::kShaderMaxTextures>;
 
     /// @param materialSize The bytes of its shader's material block: @p desc.values must be that many.
+    /// @param layouts Its shader's samplers.
     /// @throws vk::SystemError If a buffer or a set cannot be created.
     GameMaterial(const memory::Allocator& allocator, descriptor::DescriptorAllocator& descriptors,
                  const descriptor::DescriptorSetLayout& layout, std::uint32_t materialSize,
-                 const contract::renderer::MaterialDesc& desc, std::size_t framesInFlight);
+                 const TextureLayouts& layouts, const contract::renderer::MaterialDesc& desc,
+                 std::size_t framesInFlight);
     ~GameMaterial() = default;
     GameMaterial(const GameMaterial&) = delete;
     GameMaterial& operator=(const GameMaterial&) = delete;
@@ -79,13 +84,13 @@ class AYLO_RENDER_VULKAN_API GameMaterial {
     void update(const contract::renderer::MaterialDesc& desc);
 
     /// @return Frame @p frameIndex's set, brought up to date first: its values written, and its textures bound (an
-    /// unset or destroyed one as @p fallback, which must exist).
+    /// unset or destroyed one, or one its sampler cannot read, as @p fallback, which must exist and read as any).
     /// @warning Only while recording frame @p frameIndex, after its fence was waited for.
     [[nodiscard]] vk::DescriptorSet prepare(const core::Device& device, std::size_t frameIndex,
                                             const TextureFinder& findTexture, contract::renderer::TextureId fallback);
 
     /// @brief Writes into @p set (of the material set layout) frame @p frameIndex's values (prepare() first) and its
-    /// textures, those @p overrides give in their place (a screen effect's pass binding a target to a sampler).
+    /// textures, those @p overrides give in their place (a screen effect's pass binding a target to a `sampler2D`).
     void writeCopy(const core::Device& device, std::size_t frameIndex, vk::DescriptorSet set,
                    std::span<const std::optional<TextureBinding>> overrides, const TextureFinder& findTexture,
                    contract::renderer::TextureId fallback) const;
@@ -101,6 +106,7 @@ class AYLO_RENDER_VULKAN_API GameMaterial {
     };
 
     contract::renderer::ShaderId _shader;  ///< Its shader.
+    TextureLayouts _layouts;               ///< Its shader's samplers, by slot.
     std::vector<std::byte> _values;        ///< The latest material block.
     std::array<contract::renderer::TextureId, contract::renderer::kShaderMaxTextures>
         _textures{};                                              ///< The latest textures, by slot.

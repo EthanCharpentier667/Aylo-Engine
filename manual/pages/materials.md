@@ -35,7 +35,7 @@ ctx.commands:spawn({
 |---|---|---|
 | `shader` | string | The shader, a path in the assets (`shaders/flash.glsl`) or one of the engine's (`@aylo/tonemap.glsl`) |
 | `values` | object | One entry per `uniform` you set: a number, or an array of 2 to 4 numbers for a `vec2` to `vec4`. A whole number given to an `int` uniform is an `int` |
-| `textures` | object | One image path per `uniform sampler2D` |
+| `textures` | object | One image path per `uniform sampler2D`, `sampler2DArray` or `samplerCube` |
 
 What you leave out keeps the default the shader declares. The id of a material file is the id of its path, so
 `engine.assets.material("materials/hit.material")` gives the same id every time you call it. On a server, which draws
@@ -189,6 +189,25 @@ void fragment() {
     if (texture(noise, box.xy).r < dissolve) { discard; }
 }
 ```
+
+A shader can also pick between the images of a [KTX2 texture array](assets.md#arrays-and-cubes) with `sampler2DArray`
+(`texture(name, vec3(uv, number))`, the first image being `0`), or read the faces of a cube with `samplerCube`
+(`texture(name, direction)`). They count among the three textures of a material:
+
+```glsl
+// assets/shaders/ground.glsl
+#pragma mesh
+#pragma lit
+uniform sampler2DArray ground;  // 0 grass, 1 sand, 2 rock
+
+void fragment() {
+    float steep = 1.0 - clamp(NORMAL.y, 0.0, 1.0);
+    ALBEDO = mix(texture(ground, vec3(UV, 0.0)).rgb, texture(ground, vec3(UV, 2.0)).rgb, smoothstep(0.2, 0.5, steep));
+}
+```
+
+A material that gives such a sampler another kind of texture is not created, and says so: `'ground' is a sampler2DArray,
+which reads a texture array, and 'sprites/ship.png' is not`.
 
 With the camera, a shader shades by where the surface is seen from. A rim light brightens the edges a model shows
 the camera:

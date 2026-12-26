@@ -43,7 +43,7 @@ vk::raii::Sampler createSampler(const core::Device& device, contract::renderer::
                                                      .setAnisotropyEnable(anisotropic ? vk::True : vk::False)
                                                      .setMaxAnisotropy(anisotropic ? anisotropy : 1.0F)
                                                      .setMinLod(0.0F)
-                                                     .setMaxLod(0.0F)};
+                                                     .setMaxLod(vk::LodClampNone)};
 }
 
 /// @return The anisotropy linear samplers use: up to kMaxAnisotropy when the device enabled it, 1 (none) otherwise.

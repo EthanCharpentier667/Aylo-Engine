@@ -169,6 +169,12 @@ class FakeRenderer : public aylo::contract::renderer::IRenderer {
 
     void init(aylo::contract::platform::IPlatform& /*platform*/) override {}
     void resize(glm::uvec2 framebufferSize) override { _state->resizes.push_back(framebufferSize); }
+    /// @return Whether it is uncompressed: arrays and cubes too.
+    [[nodiscard]] bool supportsTexture(aylo::contract::renderer::TextureFormat format,
+                                       aylo::contract::renderer::TextureLayout /*layout*/,
+                                       aylo::contract::renderer::TextureEncoding /*encoding*/) const override {
+        return format == aylo::contract::renderer::TextureFormat::kRgba;
+    }
     [[nodiscard]] aylo::contract::renderer::TextureId createTexture(const aylo::contract::renderer::TextureDesc& desc,
                                                                     std::span<const std::byte> pixels) override {
         _state->createdTextures.push_back(desc);

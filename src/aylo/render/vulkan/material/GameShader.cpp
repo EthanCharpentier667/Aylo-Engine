@@ -51,6 +51,9 @@ GameShader::GameShader(const core::Device& device, const contract::renderer::Com
       _readsDepth{shader.readsDepth},
       _readsPreviousFrame{shader.readsPreviousFrame} {
     contract::renderer::validate(shader);
+    for (const contract::renderer::ShaderTexture& texture : shader.textures) {
+        _textureLayouts.at(texture.slot) = texture.layout;
+    }
     for (const contract::renderer::ShaderVariant& variant : shader.variants) {
         Variant& created = _variants.at(static_cast<std::size_t>(variant.target));
         created.vertex = createModule(device, variant.vertex, std::format("{} (vertex)", shader.name));

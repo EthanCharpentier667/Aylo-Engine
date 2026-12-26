@@ -7,12 +7,16 @@
 
 #include "Uploader.hpp"
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
+#include <cstdint>
 #include <exception>
 #include <format>
 #include <iostream>
 #include <span>
 #include <stdexcept>
+#include <vector>
 #include <vulkan/vulkan_format_traits.hpp>
 #include <vulkan/vulkan_raii.hpp>
 
@@ -58,6 +62,34 @@ constexpr rendering::ImageTransition kTransferDstToShaderRead{
                 vk::PipelineStageFlagBits2::eComputeShader,
     .dstAccess = vk::AccessFlagBits2::eShaderSampledRead,
 };
+
+/// @brief Where each level of an image is in the texels to upload.
+struct LevelCopies {
+    std::vector<vk::BufferImageCopy> regions;  ///< One a level, every layer.
+    vk::DeviceSize size = 0;                   ///< Bytes of all of them.
+};
+
+/// @return The copies of every level of @p image from texels tightly packed, the largest level first.
+LevelCopies copiesOf(const Image& image) {
+    const std::array<std::uint8_t, 3> block = vk::blockExtent(image.getFormat());
+    const vk::DeviceSize blockBytes = vk::blockSize(image.getFormat());
+    const vk::Extent2D extent = image.getExtent();
+    LevelCopies copies;
+    copies.regions.reserve(image.getMipLevels());
+    for (std::uint32_t level = 0; level < image.getMipLevels(); ++level) {
+        const std::uint32_t width = std::max(1U, extent.width >> level);
+        const std::uint32_t height = std::max(1U, extent.height >> level);
+        copies.regions.push_back(vk::BufferImageCopy{}
+                                     .setBufferOffset(copies.size)
+                                     .setImageSubresource(vk::ImageSubresourceLayers{vk::ImageAspectFlagBits::eColor,
+                                                                                     level, 0, image.getLayers()})
+                                     .setImageExtent(vk::Extent3D{width, height, 1}));
+        const vk::DeviceSize across = (width + block.at(0) - 1U) / block.at(0);
+        const vk::DeviceSize down = (height + block.at(1) - 1U) / block.at(1);
+        copies.size += across * down * blockBytes * image.getLayers();
+    }
+    return copies;
+}
 
 }  // namespace
 
@@ -117,14 +149,14 @@ void Uploader::upload(std::span<const std::byte> data, Buffer& destination, vk::
 
 void Uploader::upload(std::span<const std::byte> texels, Image& destination) {
     const vk::Extent2D extent = destination.getExtent();
-    const vk::DeviceSize size = vk::DeviceSize{extent.width} * extent.height * vk::blockSize(destination.getFormat());
-    if (texels.size() != size) {
+    const LevelCopies copies = copiesOf(destination);
+    if (texels.size() != copies.size) {
         throw std::invalid_argument(std::format("Uploader: {} bytes for a {}x{} {} image of {} bytes", texels.size(),
                                                 extent.width, extent.height, vk::to_string(destination.getFormat()),
-                                                size));
+                                                copies.size));
     }
 
-    Buffer& staging = _stagingBuffers.emplace_back(*_allocator, size, vk::BufferUsageFlagBits::eTransferSrc,
+    Buffer& staging = _stagingBuffers.emplace_back(*_allocator, copies.size, vk::BufferUsageFlagBits::eTransferSrc,
                                                    Allocator::MemoryAccess::kStaging);
     _device->setName(*staging.getBuffer(), "Staging buffer");
     staging.write(texels);
@@ -133,11 +165,7 @@ void Uploader::upload(std::span<const std::byte> texels, Image& destination) {
     const vk::raii::CommandBuffer& commandBuffer = _commandBuffer.getCommandBuffer();
     const vk::Image image = *destination.getImage();
     rendering::transitionImage(commandBuffer, image, kToTransferDst);
-    commandBuffer.copyBufferToImage(
-        *staging.getBuffer(), image, vk::ImageLayout::eTransferDstOptimal,
-        vk::BufferImageCopy{}
-            .setImageSubresource(vk::ImageSubresourceLayers{vk::ImageAspectFlagBits::eColor, 0, 0, 1})
-            .setImageExtent(vk::Extent3D{extent, 1}));
+    commandBuffer.copyBufferToImage(*staging.getBuffer(), image, vk::ImageLayout::eTransferDstOptimal, copies.regions);
     rendering::transitionImage(commandBuffer, image, kTransferDstToShaderRead);
 }
 
