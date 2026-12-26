@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/brand/aylo.svg" width="180" alt="The AYLO logo: an A painted in red and blue brush strokes">
+</p>
+
 # AYLO Engine
 
 [![CI](https://github.com/EthanCharpentier667/Aylo-Engine/actions/workflows/ci.yml/badge.svg)](https://github.com/EthanCharpentier667/Aylo-Engine/actions/workflows/ci.yml)
