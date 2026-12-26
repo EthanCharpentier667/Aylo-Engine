@@ -270,6 +270,18 @@ TEST(ShaderCompiler, SaysWhetherA3DShaderCastsShadowsAndCutsOut) {
     EXPECT_FALSE(glow.cutsOut);
 }
 
+TEST(ShaderCompiler, TellsAModelWhoseVerticesMove) {
+    const auto moves = [](const std::string& vertex) {
+        return compileShader(
+                   "#pragma mesh\nvarying float height;\n" + vertex + "void fragment() { COLOR.r = height; }\n",
+                   "model")
+            .movesVertices;
+    };
+    EXPECT_TRUE(moves("void vertex() { VERTEX.y += sin(TIME); height = 0.0; }\n"));
+    EXPECT_FALSE(moves("void vertex() { height = VERTEX_COLOR.r; }\n"));
+    EXPECT_FALSE(moves(""));
+}
+
 TEST(ShaderCompiler, AScreenEffectReadsTheDepthAndTheCamera) {
     // manual/pages/post-processing.md, "Depth and the 3D camera": fog, and edges from the rebuilt normals.
     const CompiledShader fog = compileShader(

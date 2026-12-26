@@ -471,6 +471,7 @@ class AYLO_RENDER_VULKAN_API VulkanRenderer final : public contract::renderer::I
         const char* depthName;                   ///< The depth buffer's debug name.
         std::size_t lineVertices;                ///< How many of the uploaded line vertices it draws.
         bool keepDepth = false;  ///< Whether its depth is kept and left readable (a screen effect reads it).
+        bool counted = false;    ///< Whether the models it draws and skips are the frame's stats.
     };
 
     /// @brief Records a picture of the frame's 3D world into its target, cleared to the clear colour, with its own
@@ -481,6 +482,9 @@ class AYLO_RENDER_VULKAN_API VulkanRenderer final : public contract::renderer::I
     /// @brief Copies the frame's world (sprites, particles, shapes, meshes, lights) into the frame's buffers, once, for
     /// recordWorld(), and plans the frame's shadow maps from the scene's 3D view, of @p viewSize in @p framebufferSize.
     void uploadWorld(std::size_t frameIndex, glm::vec2 viewSize, glm::uvec2 framebufferSize);
+
+    /// @brief Turns the frame's models into _meshDraws: one draw per part, each with its material and its box.
+    void gatherMeshDraws(std::size_t frameIndex);
 
     /// @brief Records the frame's shadow maps into the atlas (rendering::ShadowPlan), then leaves it for the lit
     /// shaders to read; without any, only makes it readable.
@@ -572,6 +576,10 @@ class AYLO_RENDER_VULKAN_API VulkanRenderer final : public contract::renderer::I
         std::uint32_t firstJoint{0};              ///< Its joint matrices in _staticMeshJoints.
         std::uint32_t jointCount{0};              ///< How many; 0 for a rigid draw.
     };
+    /// @return The box, in the world, of what @p request draws @p mesh as: in its pose, if it is skinned.
+    [[nodiscard]] contract::renderer::StaticMeshBounds boxOf(const rendering::GpuStaticMesh& mesh,
+                                                             const StaticMeshRequest& request) const;
+
     std::vector<StaticMeshRequest> _staticMeshDraws;  ///< The frame's meshes; cleared by beginFrame().
     std::vector<contract::renderer::MaterialId> _staticMeshPartMaterials;  ///< Their part materials, one after another.
     std::vector<glm::mat4>

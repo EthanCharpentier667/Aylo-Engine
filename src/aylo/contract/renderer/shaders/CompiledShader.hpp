@@ -151,7 +151,10 @@ struct AYLO_CONTRACT_RENDERER_API CompiledShader {
     std::vector<ShaderTexture> textures;      ///< `uniform sampler2D` textures, in slot order.
     RenderState renderState;                  ///< How its kMesh variant is drawn (its pragmas); ignored by 2D targets.
     bool castsShadows{true};                  ///< kMesh: whether it casts shadows (`#pragma shadow off`: not).
-    bool cutsOut{false};             ///< kMesh: whether it writes ALPHA_SCISSOR, so its shadow runs its fragment() too.
+    bool cutsOut{false};  ///< kMesh: whether it writes ALPHA_SCISSOR, so its shadow runs its fragment() too.
+    /// kMesh: whether its vertex() may move the vertices (it names VERTEX): the model can then be out of its box, so
+    /// it is drawn even when the box is out of the view.
+    bool movesVertices{false};
     bool readsDepth{false};          ///< kScreen: whether it reads the 3D depth, which is then kept for the effects.
     bool readsPreviousFrame{false};  ///< kScreen: whether it reads PREVIOUS_FRAME, which is then kept.
 

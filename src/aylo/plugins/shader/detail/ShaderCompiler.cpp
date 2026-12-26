@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <format>
@@ -130,6 +131,24 @@ bool readsDepth(std::string_view body) {
                                                      "worldPositionAt", "normalAt"};
     return std::ranges::any_of(kNames, [body](std::string_view name) { return body.contains(name); });
 }
+
+/// @return Whether a model's shader may move the vertices: it has a vertex() and names VERTEX, the whole word.
+bool movesVertices(const ParsedShader& shader) {
+    constexpr std::string_view kVertex = "VERTEX";
+    const std::string_view body{shader.body};
+    const auto isWord = [body](std::size_t at) {
+        return at < body.size() && (std::isalnum(static_cast<unsigned char>(body.at(at))) != 0 || body.at(at) == '_');
+    };
+    if (!shader.mesh || !shader.hasVertex) {
+        return false;
+    }
+    for (auto at = body.find(kVertex); at != std::string_view::npos; at = body.find(kVertex, at + 1)) {
+        if ((at == 0 || !isWord(at - 1)) && !isWord(at + kVertex.size())) {
+            return true;
+        }
+    }
+    return false;
+}
 }  // namespace
 
 namespace {
@@ -147,6 +166,7 @@ contract::renderer::CompiledShader compileExpanded(std::string_view source, std:
         .renderState = parsed.renderState,
         .castsShadows = parsed.castsShadows,
         .cutsOut = parsed.body.contains("ALPHA_SCISSOR"),
+        .movesVertices = movesVertices(parsed),
         .readsDepth = parsed.screen && readsDepth(parsed.body),
         .readsPreviousFrame = parsed.screen && parsed.body.contains("PREVIOUS_FRAME")};
     for (const DeclaredValue& declared : parsed.materialValues) {

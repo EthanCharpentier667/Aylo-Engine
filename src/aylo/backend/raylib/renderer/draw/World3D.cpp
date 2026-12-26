@@ -32,6 +32,7 @@
 #include "aylo/contract/renderer/drawing/StaticMesh.hpp"
 #include "aylo/contract/renderer/view/CameraView.hpp"
 #include "aylo/contract/renderer/view/CameraView3D.hpp"
+#include "aylo/contract/renderer/view/Frustum3D.hpp"
 #include "aylo/contract/renderer/view/View3D.hpp"
 #include "backend/raylib/renderer/Convert.hpp"
 #include "backend/raylib/renderer/TextureTable.hpp"
@@ -90,9 +91,9 @@ World3D::~World3D() {
     if (!IsWindowReady()) {
         return;
     }
-    for (const std::optional<std::vector<Part>>& parts : _meshes) {
-        if (parts) {
-            release(*parts);
+    for (const std::optional<Model>& model : _meshes) {
+        if (model) {
+            release(model->parts);
         }
     }
     if (_material) {
@@ -127,43 +128,43 @@ cr::StaticMeshId World3D::create(const cr::StaticMeshDesc& desc) {
         wanted.push_back(
             cr::StaticMeshPart{.indexOffset = 0, .indexCount = static_cast<std::uint32_t>(desc.indices.size())});
     }
-    std::vector<Part> parts;
+    Model model{.parts = {}, .bounds = cr::computeBounds(desc), .jointBounds = cr::computeJointBounds(desc)};
     for (const cr::StaticMeshPart& part : wanted) {
         if (part.indexCount < 3) {
             continue;
         }
-        parts.push_back(upload(desc, part));
+        model.parts.push_back(upload(desc, part));
     }
     std::uint32_t index = 0;
     if (!_freeSlots.empty()) {
         index = _freeSlots.back();
         _freeSlots.pop_back();
-        _meshes.at(index) = std::move(parts);
+        _meshes.at(index) = std::move(model);
     } else {
         index = static_cast<std::uint32_t>(_meshes.size());
-        _meshes.emplace_back(std::move(parts));
+        _meshes.emplace_back(std::move(model));
         _generations.push_back(0);
     }
     return {.index = index, .generation = ++_generations.at(index)};
 }
 
 void World3D::destroy(cr::StaticMeshId id) {
-    const std::vector<Part>* parts = find(id);
-    if (parts == nullptr) {
+    const Model* model = find(id);
+    if (model == nullptr) {
         return;
     }
-    release(*parts);
+    release(model->parts);
     _meshes.at(id.index).reset();
     ++_generations.at(id.index);
     _freeSlots.push_back(id.index);
 }
 
-const std::vector<World3D::Part>* World3D::find(cr::StaticMeshId id) const {
+const World3D::Model* World3D::find(cr::StaticMeshId id) const {
     if (id.generation == 0 || id.index >= _meshes.size() || _generations.at(id.index) != id.generation) {
         return nullptr;
     }
-    const std::optional<std::vector<Part>>& parts = _meshes.at(id.index);
-    return parts.has_value() ? &parts.value() : nullptr;
+    const std::optional<Model>& model = _meshes.at(id.index);
+    return model.has_value() ? &model.value() : nullptr;
 }
 
 void World3D::begin() {
@@ -187,13 +188,22 @@ void World3D::add(const cr::Lines3D& lines) {
 void World3D::add(const cr::StaticMeshDraw& draw) { _draws.push_back(draw); }
 
 void World3D::drawMeshes(const TextureTable& textures) {
+    if (!_view) {
+        return;
+    }
+    const cr::Frustum3D frustum{_view->getViewProjection()};
     if (!_material) {
         _material = LoadMaterialDefault();
     }
     ::MaterialMap& diffuse = _material->maps[MATERIAL_MAP_DIFFUSE];  // NOLINT(*-pro-bounds-pointer-arithmetic)
     for (const cr::StaticMeshDraw& draw : _draws) {
-        const std::vector<Part>* parts = find(draw.mesh);
-        if (parts == nullptr) {
+        const Model* model = find(draw.mesh);
+        if (model == nullptr) {
+            continue;
+        }
+        if (!frustum.sees(draw.joints.empty() || model->jointBounds.empty()
+                              ? cr::placeBounds(model->bounds, draw.world)
+                              : cr::placeBounds(model->jointBounds, draw.joints, draw.world))) {
             continue;
         }
         const ::Matrix transform = toMatrix(draw.world);
@@ -201,7 +211,7 @@ void World3D::drawMeshes(const TextureTable& textures) {
         if (posed && _skinShader.isAvailable()) {
             _skinShader.setJoints(draw.joints);
         }
-        for (const Part& part : *parts) {
+        for (const Part& part : model->parts) {
             const ::Texture2D* texture = textures.find(part.texture);
             diffuse.texture = texture != nullptr ? *texture : whiteTexture();
             diffuse.color = toColor(part.baseColor * draw.color);

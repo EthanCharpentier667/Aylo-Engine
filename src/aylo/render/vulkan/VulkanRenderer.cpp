@@ -58,6 +58,7 @@
 #include "aylo/contract/renderer/shaders/ScreenEffect.hpp"
 #include "aylo/contract/renderer/view/CameraView.hpp"
 #include "aylo/contract/renderer/view/CameraView3D.hpp"
+#include "aylo/contract/renderer/view/Frustum3D.hpp"
 #include "aylo/contract/renderer/view/View.hpp"
 #include "aylo/contract/renderer/view/View3D.hpp"
 #include "command/CommandLabel.hpp"
@@ -990,7 +991,8 @@ vk::DescriptorSet VulkanRenderer::recordScene(const vk::raii::CommandBuffer& com
                                         .depth = &_sceneDepth,
                                         .depthName = "Scene depth",
                                         .lineVertices = _sceneLineVertices,
-                                        .keepDepth = keepDepth});
+                                        .keepDepth = keepDepth,
+                                        .counted = true});
         }
         const vk::RenderingAttachmentInfo sceneColor =
             _view3D ? rendering::loadedColorAttachment(*sceneImage.getImageView())
@@ -1131,7 +1133,8 @@ void VulkanRenderer::recordWorld3D(const vk::raii::CommandBuffer& commandBuffer,
     const rendering::MeshViewpoint viewpoint{
         .position = glm::vec3{glm::column(cameraToWorld, 3)},
         .forward = -glm::normalize(glm::vec3{glm::column(cameraToWorld, 2)}),
-        .perspective = std::holds_alternative<contract::renderer::Perspective>(target.view->projection)};
+        .perspective = std::holds_alternative<contract::renderer::Perspective>(target.view->projection),
+        .frustum = contract::renderer::Frustum3D{view.getViewProjection()}};
     if (_environmentMaps->hasSky()) {
         // First, behind everything: the models drawn after cover it.
         commandBuffer.setViewport(0, viewport);
@@ -1140,7 +1143,7 @@ void VulkanRenderer::recordWorld3D(const vk::raii::CommandBuffer& commandBuffer,
                                     _environment3D.skyIntensity);
         target.globals->bind(commandBuffer, *_layout, frameIndex);  // the sky bound a set 0 of its own
     }
-    _staticMeshPass->record(
+    const std::uint32_t drawn = _staticMeshPass->record(
         commandBuffer, frameIndex, viewport, scissor, viewpoint,
         rendering::StaticMeshPass::PartTextureSource{
             .descriptors = _meshPartDescriptors.get(),
@@ -1148,6 +1151,10 @@ void VulkanRenderer::recordWorld3D(const vk::raii::CommandBuffer& commandBuffer,
             .findTexture = [this](contract::renderer::TextureId texture) { return findTextureBinding(texture); },
             .fallback = _fallbackTexture,
             .framesInFlight = kFramesInFlight});
+    if (target.counted) {
+        _stats.modelParts = drawn;
+        _stats.culledParts = static_cast<std::uint32_t>(_meshDraws.size()) - drawn;
+    }
     _lines3DPass->record(commandBuffer, frameIndex, viewport, scissor, target.lineVertices);
     commandBuffer.endRendering();
     if (target.keepDepth) {
@@ -1261,40 +1268,7 @@ void VulkanRenderer::uploadWorld(std::size_t frameIndex, glm::vec2 viewSize, glm
         }
     }
     _lines3DPass->upload(frameIndex, _lines3D);
-    _meshDraws.clear();
-    // One draw per part: each has its material, and a blended part is sorted on its own.
-    const std::span<const contract::renderer::MaterialId> partMaterials{_staticMeshPartMaterials};
-    for (const StaticMeshRequest& request : _staticMeshDraws) {
-        const contract::renderer::StaticMeshDraw& draw = request.draw;
-        const rendering::GpuStaticMesh* mesh = _staticMeshes.find(draw.mesh);
-        if (mesh == nullptr) {
-            continue;
-        }
-        const std::span<const contract::renderer::MaterialId> listed =
-            partMaterials.subspan(request.firstPart, request.partCount);
-        for (std::uint32_t part = 0; part < mesh->parts.size(); ++part) {
-            const contract::renderer::MaterialId own =
-                part < listed.size() ? listed.subspan(part, 1).front() : contract::renderer::MaterialId{};
-            if (draw.listedPartsOnly && own == contract::renderer::MaterialId{}) {
-                continue;
-            }
-            const contract::renderer::MaterialId material =
-                own != contract::renderer::MaterialId{} ? own : draw.material;
-            _meshDraws.push_back(rendering::StaticMeshPass::Draw{
-                .mesh = mesh,
-                .part = part,
-                .world = draw.world,
-                .color = draw.color,
-                .material = material != contract::renderer::MaterialId{}
-                                ? findMaterial(material, contract::renderer::ShaderTarget::kMesh, frameIndex)
-                                : rendering::MaterialBinding{},
-                .instanceValues = draw.instanceValues,
-                .castShadows = draw.castShadows,
-                .receiveShadows = draw.receiveShadows,
-                .firstJoint = request.firstJoint,
-                .jointCount = request.jointCount});
-        }
-    }
+    gatherMeshDraws(frameIndex);
     _staticMeshPass->upload(frameIndex, _meshDraws, _staticMeshJoints);
     const glm::vec3 camera = _view3D ? _view3D->position : glm::vec3{0.0F};
     const std::vector<contract::renderer::Light3D> selected = rendering::selectLights(_lights3D, camera);
@@ -1308,6 +1282,58 @@ void VulkanRenderer::uploadWorld(std::size_t frameIndex, glm::vec2 viewSize, glm
                           skyLightLevels());
     _staticMeshPass->uploadLights(frameIndex, _packedLights, _lightsGiven);
     _staticMeshPass->uploadShadows(frameIndex, _shadowPlan.tiles);
+}
+
+void VulkanRenderer::gatherMeshDraws(std::size_t frameIndex) {
+    _meshDraws.clear();
+    // One draw per part: each has its material, and a blended part is sorted on its own.
+    const std::span<const contract::renderer::MaterialId> partMaterials{_staticMeshPartMaterials};
+    for (const StaticMeshRequest& request : _staticMeshDraws) {
+        const contract::renderer::StaticMeshDraw& draw = request.draw;
+        const rendering::GpuStaticMesh* mesh = _staticMeshes.find(draw.mesh);
+        if (mesh == nullptr) {
+            continue;
+        }
+        const contract::renderer::StaticMeshBounds box = boxOf(*mesh, request);
+        const std::span<const contract::renderer::MaterialId> listed =
+            partMaterials.subspan(request.firstPart, request.partCount);
+        for (std::uint32_t part = 0; part < mesh->parts.size(); ++part) {
+            const contract::renderer::MaterialId own =
+                part < listed.size() ? listed.subspan(part, 1).front() : contract::renderer::MaterialId{};
+            if (draw.listedPartsOnly && own == contract::renderer::MaterialId{}) {
+                continue;
+            }
+            const contract::renderer::MaterialId material =
+                own != contract::renderer::MaterialId{} ? own : draw.material;
+            const rendering::MaterialBinding binding =
+                material != contract::renderer::MaterialId{}
+                    ? findMaterial(material, contract::renderer::ShaderTarget::kMesh, frameIndex)
+                    : rendering::MaterialBinding{};
+            _meshDraws.push_back(rendering::StaticMeshPass::Draw{
+                .mesh = mesh,
+                .part = part,
+                .world = draw.world,
+                .color = draw.color,
+                .material = binding,
+                .instanceValues = draw.instanceValues,
+                .castShadows = draw.castShadows,
+                .receiveShadows = draw.receiveShadows,
+                .firstJoint = request.firstJoint,
+                .jointCount = request.jointCount,
+                // A shader that moves the vertices can take the model anywhere: it is always drawn.
+                .box = binding.movesVertices ? std::nullopt : std::optional{box}});
+        }
+    }
+}
+
+contract::renderer::StaticMeshBounds VulkanRenderer::boxOf(const rendering::GpuStaticMesh& mesh,
+                                                           const StaticMeshRequest& request) const {
+    if (request.jointCount == 0 || mesh.jointBounds.empty()) {
+        return contract::renderer::placeBounds(mesh.bounds, request.draw.world);
+    }
+    const std::span<const glm::mat4> joints =
+        std::span{_staticMeshJoints}.subspan(request.firstJoint, request.jointCount);
+    return contract::renderer::placeBounds(mesh.jointBounds, joints, request.draw.world);
 }
 
 std::uint32_t VulkanRenderer::skyLightLevels() const {
@@ -1820,6 +1846,7 @@ rendering::MaterialBinding VulkanRenderer::findMaterial(contract::renderer::Mate
             .set = found->prepare(*_device, frameIndex, findTexture, _fallbackTexture),
             .instanceValues = shader->hasInstanceValues(),
             .state = state,
+            .movesVertices = shader->movesVertices(),
             .readsDepth = shader->readsDepth(),
             .readsPreviousFrame = shader->readsPreviousFrame(),
             .shadowPipeline =

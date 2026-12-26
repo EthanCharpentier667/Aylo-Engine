@@ -22,8 +22,9 @@ struct MaterialBinding {
     bool instanceValues = false;                           ///< Its pipeline reads the instance values binding.
     contract::renderer::RenderState state;  ///< How it is drawn (kMesh): its material's, or its shader's.
     const pipeline::GraphicsPipeline* shadowPipeline = nullptr;  ///< kMesh: what draws it into a shadow map; none.
-    bool readsDepth = false;                                     ///< kScreen: the effect reads the 3D depth (set 3).
-    bool readsPreviousFrame = false;                             ///< kScreen: the effect reads PREVIOUS_FRAME.
+    bool movesVertices = false;       ///< kMesh: its vertex() may move the model out of its box.
+    bool readsDepth = false;          ///< kScreen: the effect reads the 3D depth (set 3).
+    bool readsPreviousFrame = false;  ///< kScreen: the effect reads PREVIOUS_FRAME.
 };
 
 /// @brief Finds what a game material is drawn with this frame for a target, or a null pipeline if it cannot be drawn.

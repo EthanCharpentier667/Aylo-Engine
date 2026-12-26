@@ -30,6 +30,7 @@
 #include "aylo/contract/renderer/drawing/StaticMesh.hpp"
 #include "aylo/contract/renderer/drawing/Texture.hpp"
 #include "aylo/contract/renderer/shaders/CompiledShader.hpp"
+#include "aylo/contract/renderer/view/Frustum3D.hpp"
 #include "render/vulkan/core/Device.hpp"
 #include "render/vulkan/descriptor/DescriptorPool.hpp"
 #include "render/vulkan/descriptor/DescriptorSetLayout.hpp"
@@ -328,9 +329,11 @@ void StaticMeshPass::recordShadows(const vk::raii::CommandBuffer& commandBuffer,
     const vk::ShaderStageFlags stages = vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment;
     const pipeline::GraphicsPipeline* boundPipeline = nullptr;
     const GpuStaticMesh* boundMesh = nullptr;
+    const std::optional<contract::renderer::Frustum3D> covered{std::in_place, tile.viewProjection};
     for (std::uint32_t index = 0; index < frame.draws.size(); ++index) {
         const Draw& draw = frame.draws.at(index);
-        if (!draw.castShadows || draw.mesh == nullptr || draw.part >= draw.mesh->parts.size()) {
+        if (!draw.castShadows || draw.mesh == nullptr || draw.part >= draw.mesh->parts.size() ||
+            !isSeen(draw.box, covered)) {
             continue;
         }
         const contract::renderer::StaticMeshPart& part = draw.mesh->parts.at(draw.part);
@@ -462,6 +465,7 @@ GpuStaticMesh StaticMeshPass::upload(const memory::Allocator& allocator,
     }
     GpuStaticMesh mesh{.vertices = std::move(vertices),
                        .bounds = contract::renderer::computeBounds(desc),
+                       .jointBounds = contract::renderer::computeJointBounds(desc),
                        .indices = std::move(indices),
                        .parts = std::move(parts)};
     const auto extra = [&allocator](std::span<const std::byte> bytes, const char* name) {
@@ -502,7 +506,8 @@ void StaticMeshPass::upload(std::size_t frameIndex, std::span<const Draw> draws,
         const glm::vec3 center = glm::vec3{draw.world * glm::vec4{(bounds.min + bounds.max) * 0.5F, 1.0F}};
         const bool blendedPart = draw.mesh != nullptr && draw.part < draw.mesh->parts.size() &&
                                  draw.mesh->parts.at(draw.part).alphaMode == contract::renderer::AlphaMode::kBlend;
-        frame.keys.push_back(MeshDrawKey{.center = center,
+        frame.keys.push_back(MeshDrawKey{.box = draw.box,
+                                         .center = center,
                                          .transparent = draw.material.pipeline != nullptr
                                                             ? contract::renderer::isTransparent(draw.material.state)
                                                             : blendedPart});
@@ -542,13 +547,14 @@ void StaticMeshPass::uploadJoints(Frame& frame, std::span<const glm::mat4> joint
     frame.joints->write(bytes);
 }
 
-void StaticMeshPass::record(const vk::raii::CommandBuffer& commandBuffer, std::size_t frameIndex,
-                            const vk::Viewport& viewport, const vk::Rect2D& scissor, const MeshViewpoint& viewpoint,
-                            const PartTextureSource& textures) {
+std::uint32_t StaticMeshPass::record(const vk::raii::CommandBuffer& commandBuffer, std::size_t frameIndex,
+                                     const vk::Viewport& viewport, const vk::Rect2D& scissor,
+                                     const MeshViewpoint& viewpoint, const PartTextureSource& textures) {
     const Frame& frame = _frames.at(frameIndex);
     if (frame.draws.empty() || !frame.buffer) {
-        return;
+        return 0;
     }
+    std::uint32_t drawn = 0;
     orderMeshDraws(frame.keys, viewpoint, _order);
     commandBuffer.setViewport(0, viewport);
     commandBuffer.setScissor(0, scissor);
@@ -585,7 +591,9 @@ void StaticMeshPass::record(const vk::raii::CommandBuffer& commandBuffer, std::s
                                          partTexturesOf(draw, frameIndex, textures), {});
         commandBuffer.pushConstants<StaticMeshConstants>(layout, stages, 0, StaticMeshConstants::of(part, index));
         commandBuffer.drawIndexed(part.indexCount, 1, part.indexOffset, 0, 0);
+        ++drawn;
     }
+    return drawn;
 }
 
 }  // namespace aylo::render::vulkan::rendering

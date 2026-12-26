@@ -42,15 +42,16 @@ namespace aylo::render::vulkan::rendering {
 
 /// @brief A static mesh uploaded to the GPU: its buffers and parts.
 struct GpuStaticMesh {
-    memory::Buffer vertices;                                ///< Its StaticMeshVertex values.
-    contract::renderer::StaticMeshBounds bounds;            ///< The box its vertices fit in.
-    memory::Buffer indices;                                 ///< Its indices, 32-bit.
-    std::vector<contract::renderer::StaticMeshPart> parts;  ///< Its runs of indices and their materials.
-    std::optional<memory::Buffer> tangents;                 ///< Its tangents; none: the pass's defaults.
-    std::optional<memory::Buffer> colors;                   ///< Its vertex colours; none: the pass's defaults.
-    std::optional<memory::Buffer> uv2;                      ///< Its second texture coordinates; none: defaults.
-    std::optional<memory::Buffer> joints;                   ///< Its skin's joints per vertex; none: a rigid mesh.
-    std::optional<memory::Buffer> weights;                  ///< Their weights, with `joints`.
+    memory::Buffer vertices;                                   ///< Its StaticMeshVertex values.
+    contract::renderer::StaticMeshBounds bounds;               ///< The box its vertices fit in.
+    std::vector<contract::renderer::JointBounds> jointBounds;  ///< Their boxes by joint; empty: a rigid mesh.
+    memory::Buffer indices;                                    ///< Its indices, 32-bit.
+    std::vector<contract::renderer::StaticMeshPart> parts;     ///< Its runs of indices and their materials.
+    std::optional<memory::Buffer> tangents;                    ///< Its tangents; none: the pass's defaults.
+    std::optional<memory::Buffer> colors;                      ///< Its vertex colours; none: the pass's defaults.
+    std::optional<memory::Buffer> uv2;                         ///< Its second texture coordinates; none: defaults.
+    std::optional<memory::Buffer> joints;                      ///< Its skin's joints per vertex; none: a rigid mesh.
+    std::optional<memory::Buffer> weights;                     ///< Their weights, with `joints`.
     /// Each part's set 1 (its textures), made the first time the part is drawn.
     mutable std::vector<std::unique_ptr<MeshPartTextures>> partTextures;
 };
@@ -102,6 +103,8 @@ class AYLO_RENDER_VULKAN_API StaticMeshPass {
         bool receiveShadows{true};                                  ///< Whether shadows fall on it.
         std::uint32_t firstJoint{0};  ///< Its joint matrices in upload()'s joints; with jointCount 0, a rigid draw.
         std::uint32_t jointCount{0};  ///< How many; 0 when the mesh has no skin or the draw gave none.
+        /// Its box in the world, out of which it is not drawn; none: always drawn.
+        std::optional<contract::renderer::StaticMeshBounds> box;
     };
 
     /// @brief What the parts' textures are found and allocated with.
@@ -169,6 +172,7 @@ class AYLO_RENDER_VULKAN_API StaticMeshPass {
     /// dynamic rendering with the atlas as depth attachment, @p viewport and @p scissor its tile; the frame's set 0
     /// must hold the tile's view (FrameUniforms::viewProjection). A game material draws with its shadow pipeline (its
     /// vertex(), and its fragment() if it cuts out), none for a blended one or one that says `#pragma shadow off`;
+    /// a draw whose box is out of the tile is skipped;
     /// a model without one with the built-in one of its part (cut out for a mask part, none for a blended part).
     void recordShadows(const vk::raii::CommandBuffer& commandBuffer, std::size_t frameIndex, const ShadowTile& tile,
                        const vk::Viewport& viewport, const vk::Rect2D& scissor, const PartTextureSource& textures);
@@ -183,9 +187,11 @@ class AYLO_RENDER_VULKAN_API StaticMeshPass {
     /// @brief Records the draws of the last upload() of @p frameIndex inside dynamic rendering with a depth
     /// attachment; the frame's set 0 (the 3D view) must be bound. A draw with a game material is drawn with its
     /// pipeline and set 2, the others with the built-in one of their part. The opaque draws go first, then the blended
-    /// ones back to front from @p viewpoint (orderMeshDraws()).
-    void record(const vk::raii::CommandBuffer& commandBuffer, std::size_t frameIndex, const vk::Viewport& viewport,
-                const vk::Rect2D& scissor, const MeshViewpoint& viewpoint, const PartTextureSource& textures);
+    /// ones back to front from @p viewpoint, without those out of its frustum (orderMeshDraws()).
+    /// @return How many parts it drew.
+    std::uint32_t record(const vk::raii::CommandBuffer& commandBuffer, std::size_t frameIndex,
+                         const vk::Viewport& viewport, const vk::Rect2D& scissor, const MeshViewpoint& viewpoint,
+                         const PartTextureSource& textures);
 
   private:
     /// @brief What one frame in flight draws.

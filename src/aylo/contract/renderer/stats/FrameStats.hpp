@@ -18,6 +18,8 @@ struct FrameStats {
     std::uint32_t overlayItems{0};   ///< Drawings of the overlay (IRenderer::drawOverlay()).
     std::uint32_t meshTriangles{0};  ///< Triangles of the meshes (IRenderer::drawMesh()).
     std::uint32_t textures{0};       ///< Textures alive.
+    std::uint32_t modelParts{0};     ///< Parts of models (IRenderer::drawStaticMesh()) drawn in the scene's 3D view.
+    std::uint32_t culledParts{0};    ///< Parts of models skipped there: their box is out of the view.
 };
 
 }  // namespace aylo::contract::renderer

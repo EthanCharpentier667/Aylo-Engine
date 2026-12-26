@@ -47,6 +47,7 @@ GameShader::GameShader(const core::Device& device, const contract::renderer::Com
       _renderState{shader.renderState},
       _castsShadows{shader.castsShadows},
       _cutsOut{shader.cutsOut},
+      _movesVertices{shader.movesVertices},
       _readsDepth{shader.readsDepth},
       _readsPreviousFrame{shader.readsPreviousFrame} {
     contract::renderer::validate(shader);
