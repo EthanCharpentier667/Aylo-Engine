@@ -126,10 +126,10 @@ std::vector<glm::mat4> makePlaces(std::uint32_t count) {
 
 // Prints what the last second gave.
 void report(Field& field, const FrameStats& stats) {
-    std::cout << std::format("{:.0f} frames per second, {:.2f} ms; {} parts drawn, {} out of view\n",
+    std::cout << std::format("{:.0f} frames per second, {:.2f} ms; {} parts drawn in {} calls, {} out of view\n",
                              static_cast<float>(field.frames) / field.sincePrint,
                              1000.0F * field.sincePrint / static_cast<float>(field.frames), stats.modelParts,
-                             stats.culledParts)
+                             stats.modelCalls, stats.culledParts)
               << std::flush;
     field.sincePrint = 0.0F;
     field.frames = 0;

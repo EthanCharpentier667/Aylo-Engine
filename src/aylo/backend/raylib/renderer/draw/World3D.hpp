@@ -14,6 +14,7 @@
 #include <glm/ext/vector_float3.hpp>
 #include <glm/ext/vector_uint2.hpp>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include "aylo/contract/renderer/drawing/Color.hpp"
@@ -21,8 +22,10 @@
 #include "aylo/contract/renderer/drawing/StaticMesh.hpp"
 #include "aylo/contract/renderer/drawing/Texture.hpp"
 #include "aylo/contract/renderer/view/CameraView3D.hpp"
+#include "aylo/contract/renderer/view/Frustum3D.hpp"
 #include "aylo/contract/renderer/view/View3D.hpp"
 #include "backend/raylib/renderer/TextureTable.hpp"
+#include "backend/raylib/renderer/draw/InstanceShader.hpp"
 #include "backend/raylib/renderer/draw/SkinShader.hpp"
 
 namespace aylo::backend::raylib::renderer::draw {
@@ -34,7 +37,8 @@ namespace aylo::backend::raylib::renderer::draw {
 /// before the first 2D view of the frame (the RaylibRenderer calls it then), and once more at the end of the frame for
 /// what came later (the physics debug view's lines, drawn then over the 2D world). Meshes are unlit, as in Vulkan:
 /// each part's base colour times its texture times the draw's colour. A skinned mesh is drawn in the pose of its draw's
-/// joint matrices by the SkinShader.
+/// joint matrices by the SkinShader; the models that follow each other with one mesh and one colour are drawn by one
+/// call per part (instanceRunOf(), InstanceShader).
 class World3D {
   public:
     World3D() = default;
@@ -95,6 +99,12 @@ class World3D {
     static void release(const std::vector<Part>& parts);
     /// @brief Draws the kept meshes, those whose box the view shows.
     void drawMeshes(const TextureTable& textures);
+    /// @brief Fills _transforms with where the draws of @p run, all of @p model, are, but for those @p frustum does not
+    /// see.
+    void placeSeen(const Model& model, std::span<const contract::renderer::StaticMeshDraw> run,
+                   const contract::renderer::Frustum3D& frustum);
+    /// @brief Draws @p model at each of _transforms, with the colour and the pose of @p draw.
+    void drawPlaced(const Model& model, const contract::renderer::StaticMeshDraw& draw, const TextureTable& textures);
 
     std::vector<std::optional<Model>> _meshes;               ///< By StaticMeshId::index; empty: a free slot.
     std::vector<std::uint32_t> _generations;                 ///< By StaticMeshId::index.
@@ -103,6 +113,8 @@ class World3D {
     std::vector<Segment> _segments;                          ///< Kept since the last draw().
     std::vector<contract::renderer::StaticMeshDraw> _draws;  ///< Kept since the last draw().
     std::optional<::Material> _material;                     ///< raylib's default material, made on first use.
+    std::vector<::Matrix> _transforms;                       ///< The places of the models of a call, reused.
+    InstanceShader _instanceShader;                          ///< Draws a model many times in one call.
     SkinShader _skinShader;                                  ///< Draws the skinned parts.
 };
 

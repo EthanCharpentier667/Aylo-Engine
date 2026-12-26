@@ -80,8 +80,7 @@ TEST(StaticMeshConstants, CarryThePartsMaterialAndWhichMapsItHas) {
                               .emissive = {1.0F, 2.0F, 3.0F},
                               .alphaMode = AlphaMode::kBlend,
                               .alphaCutoff = 0.3F};
-    const auto constants = aylo::render::vulkan::rendering::StaticMeshConstants::of(part, 7);
-    EXPECT_EQ(constants.draw, 7U);
+    const auto constants = aylo::render::vulkan::rendering::StaticMeshConstants::of(part);
     EXPECT_EQ(constants.flags, 2U | (2U << 4U));  // a normal map, blended
     EXPECT_FLOAT_EQ(constants.surface.x, 0.25F);
     EXPECT_FLOAT_EQ(constants.surface.w, 0.3F);

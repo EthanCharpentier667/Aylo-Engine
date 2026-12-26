@@ -17,7 +17,7 @@ layout(location = 6) in uvec4 ayloSkinJoints;   // The joints a skinned vertex f
 layout(location = 7) in vec4 ayloSkinWeights;   // How much each moves it; (1, 0, 0, 0) for a rigid mesh.
 layout(location = 0) out vec2 ayloUvOut;
 layout(location = 1) out vec4 ayloColorOut;
-layout(location = 2) flat out uint ayloBlendOut;
+layout(location = 2) flat out uint ayloDrawOut;  // The draw's index in ayloMeshDraws.
 layout(location = 3) out vec3 ayloWorldOut;   // The vertex in the world, after vertex().
 layout(location = 4) out vec3 ayloLocalOut;   // The vertex in the model's space, after vertex().
 layout(location = 5) out vec4 ayloTangentOut;  // In the world; w: the bitangent's sign.
@@ -28,7 +28,7 @@ layout(location = 7) out vec3 ayloNormalOut;  // In the world.
 // The matrix that moves this vertex from its bind pose: its joints' matrices weighted, or the identity for a rigid
 // draw, a vertex of no weight, and a joint past the draw's.
 mat4 ayloSkinMatrix() {
-    const uvec4 ayloSkin = ayloMeshDraws[ayloPart.draw].skin;
+    const uvec4 ayloSkin = ayloMeshDraws[ayloDraw].skin;
     if (ayloSkin.y == 0u || dot(ayloSkinWeights, vec4(1.0)) <= 0.0) {
         return mat4(1.0);
     }
@@ -44,7 +44,7 @@ mat4 ayloSkinMatrix() {
 #pragma aylo_shader
 
 void main() {
-    ayloLoadMeshDraw();
+    ayloLoadMeshDraw(ayloMeshInstance[gl_InstanceIndex]);
     // Skinned first: vertex() and the rest see the vertex where its joints put it, in the model's space.
     const mat4 ayloSkinned = ayloSkinMatrix();
     const mat3 ayloSkinnedAxes = mat3(ayloSkinned);
@@ -58,7 +58,7 @@ void main() {
     TANGENT = ayloSkinnedAxes * ayloTangent.xyz;
     BINORMAL = cross(NORMAL, TANGENT) * ayloTangent.w;
     VERTEX_COLOR = ayloVertexColor;
-    COLOR = ayloMeshDraws[ayloPart.draw].color * ayloPart.baseColor * ayloVertexColor;
+    COLOR = ayloMeshDraws[ayloDraw].color * ayloPart.baseColor * ayloVertexColor;
     WORLD_POSITION = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 #pragma aylo_main
     const vec4 ayloWorld = MODEL_MATRIX * vec4(VERTEX, 1.0);
@@ -67,7 +67,7 @@ void main() {
     ayloLocalOut = VERTEX;
     ayloUvOut = UV;
     ayloColorOut = vec4(COLOR.rgb * COLOR.a, COLOR.a);
-    ayloBlendOut = 0u;
+    ayloDrawOut = ayloDraw;
     ayloNormalOut = NORMAL_MATRIX * NORMAL;
     ayloTangentOut = vec4(mat3(MODEL_MATRIX) * TANGENT, ayloTangent.w);
     ayloVertexColorOut = VERTEX_COLOR;

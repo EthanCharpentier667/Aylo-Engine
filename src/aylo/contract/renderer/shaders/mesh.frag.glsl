@@ -168,7 +168,7 @@ vec4 ayloLightSurface(vec3 position) {
 #endif
 
 void main() {
-    ayloLoadMeshDraw();
+    ayloLoadMeshDraw(ayloDrawIn);
     WORLD_POSITION = ayloWorldIn;
     LOCAL_POSITION = ayloLocalIn;
     VIEW_DIR = ayloFrame.cameraPosition.w > 0.5 ? normalize(ayloFrame.cameraPosition.xyz - ayloWorldIn)

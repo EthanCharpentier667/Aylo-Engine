@@ -397,6 +397,7 @@ void VulkanRenderer::init(contract::platform::IPlatform& platform) {
             .addBinding(rendering::kSkySpecularBinding, vk::DescriptorType::eCombinedImageSampler, materialStages)
             .addBinding(rendering::kSkyDiffuseBinding, vk::DescriptorType::eCombinedImageSampler, materialStages)
             .addBinding(rendering::kJointsBinding, vk::DescriptorType::eStorageBuffer, materialStages)
+            .addBinding(rendering::kInstancesBinding, vk::DescriptorType::eStorageBuffer, materialStages)
             .build(*_device));
     // Set 1 of a mesh holds its part's five textures (base colour, metallic-roughness, normal, occlusion, emissive): a
     // game mesh shader only reads the first, as TEXTURE.
@@ -1143,7 +1144,7 @@ void VulkanRenderer::recordWorld3D(const vk::raii::CommandBuffer& commandBuffer,
                                     _environment3D.skyIntensity);
         target.globals->bind(commandBuffer, *_layout, frameIndex);  // the sky bound a set 0 of its own
     }
-    const std::uint32_t drawn = _staticMeshPass->record(
+    const rendering::StaticMeshPass::Drawn drawn = _staticMeshPass->record(
         commandBuffer, frameIndex, viewport, scissor, viewpoint,
         rendering::StaticMeshPass::PartTextureSource{
             .descriptors = _meshPartDescriptors.get(),
@@ -1152,8 +1153,10 @@ void VulkanRenderer::recordWorld3D(const vk::raii::CommandBuffer& commandBuffer,
             .fallback = _fallbackTexture,
             .framesInFlight = kFramesInFlight});
     if (target.counted) {
-        _stats.modelParts = drawn;
-        _stats.culledParts = static_cast<std::uint32_t>(_meshDraws.size()) - drawn;
+        _stats.modelParts = drawn.parts;
+        _stats.culledParts = static_cast<std::uint32_t>(_meshDraws.size()) - drawn.parts;
+        _stats.modelCalls = drawn.calls;
+        _stats.modelTriangles = drawn.triangles;
     }
     _lines3DPass->record(commandBuffer, frameIndex, viewport, scissor, target.lineVertices);
     commandBuffer.endRendering();
@@ -1282,18 +1285,23 @@ void VulkanRenderer::uploadWorld(std::size_t frameIndex, glm::vec2 viewSize, glm
                           skyLightLevels());
     _staticMeshPass->uploadLights(frameIndex, _packedLights, _lightsGiven);
     _staticMeshPass->uploadShadows(frameIndex, _shadowPlan.tiles);
+    // The scene, the preview, and each shadow map.
+    _staticMeshPass->reservePictures(frameIndex, 2 + _shadowPlan.tiles.size());
 }
 
 void VulkanRenderer::gatherMeshDraws(std::size_t frameIndex) {
     _meshDraws.clear();
     // One draw per part: each has its material, and a blended part is sorted on its own.
     const std::span<const contract::renderer::MaterialId> partMaterials{_staticMeshPartMaterials};
+    std::uint32_t layer = 0;
     for (const StaticMeshRequest& request : _staticMeshDraws) {
         const contract::renderer::StaticMeshDraw& draw = request.draw;
         const rendering::GpuStaticMesh* mesh = _staticMeshes.find(draw.mesh);
         if (mesh == nullptr) {
             continue;
         }
+        // A model's next passes follow it, one draw each: its layers.
+        layer = draw.listedPartsOnly ? layer + 1 : 0;
         const contract::renderer::StaticMeshBounds box = boxOf(*mesh, request);
         const std::span<const contract::renderer::MaterialId> listed =
             partMaterials.subspan(request.firstPart, request.partCount);
@@ -1321,7 +1329,8 @@ void VulkanRenderer::gatherMeshDraws(std::size_t frameIndex) {
                 .firstJoint = request.firstJoint,
                 .jointCount = request.jointCount,
                 // A shader that moves the vertices can take the model anywhere: it is always drawn.
-                .box = binding.movesVertices ? std::nullopt : std::optional{box}});
+                .box = binding.movesVertices ? std::nullopt : std::optional{box},
+                .layer = layer});
         }
     }
 }

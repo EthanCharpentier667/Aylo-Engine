@@ -384,7 +384,7 @@ the null backend does, and the renderer refuses any other platform. Settings: th
 | Overlay, tool meshes | a view-pixel camera with each item's clip; meshes through `rlgl` triangles |
 | User shaders | not supported (`supportsShaders()` is false): they are SPIR-V, raylib reads GLSL |
 | 3D world | kept during the frame and drawn with `rlgl` (the view and `CameraView3D::getOpenGLProjection()`, the depth test, no face culling, the letterboxed viewport) before the first 2D drawing, so it lies under the 2D world as in Vulkan. Draws that come after the 2D world started (the physics debug view's lines) are drawn at the end of the frame, over it |
-| Static meshes | one unindexed raylib `Mesh` per part (raylib's indices are 16 bits), drawn with the default material: base colour times draw colour, and the part's texture, unlit |
+| Static meshes | one unindexed raylib `Mesh` per part (raylib's indices are 16 bits), drawn with the default material: base colour times draw colour, and the part's texture, unlit. Draws that follow each other with the same mesh and colour, in no pose, are one `DrawMeshInstanced()` per part (`InstanceRuns`, `InstanceShader`) |
 
 Colours are linear in the engine; the renderer encodes them in sRGB, as Vulkan's sRGB framebuffer does, so both look
 the same.

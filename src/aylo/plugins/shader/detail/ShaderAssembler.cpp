@@ -274,7 +274,7 @@ std::string_view instanceSource(ShaderTarget target) noexcept {
         case ShaderTarget::kParticle:
             return "ayloParticles.instance";
         case ShaderTarget::kMesh:
-            return "ayloMeshDraws[ayloPart.draw].instance";
+            return "ayloMeshDraws[ayloDraw].instance";
         case ShaderTarget::kSprite:
         case ShaderTarget::kGlyph:
         case ShaderTarget::kShape:
