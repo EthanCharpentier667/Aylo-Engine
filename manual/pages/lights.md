@@ -60,8 +60,12 @@ The units are those of glTF files and Blender, so a scene lit in Blender keeps i
 next to a 1000 W one looks as it did there. An everyday room is a few hundred watts of lights and an ambient near
 `0.03`; daylight is a sun of a few lux.
 
-A frame draws with 64 lights at most. Past that, the engine keeps the directional lights, then the lights nearest to
-the camera, so a big level can hold many lamps as long as fewer than 64 are near.
+A frame draws with 256 lights at most. Past that, the engine keeps the directional lights, then the lights nearest to
+the camera, so a big level can hold many lamps as long as fewer than 256 are near.
+
+Give a lamp a `range`. A pixel is only shaded by the lights that reach it, so a hundred lamps of a few metres cost
+little; a light without a range (`0`, the default) reaches everything, and every pixel pays for it. The light fades
+to nothing at its range, so take the distance past which you no longer notice it.
 
 ## `aylo.Environment3D`
 

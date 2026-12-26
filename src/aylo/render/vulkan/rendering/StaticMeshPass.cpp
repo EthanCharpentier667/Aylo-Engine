@@ -471,6 +471,10 @@ void StaticMeshPass::setSky(std::size_t frameIndex, vk::ImageView specular, vk::
         .update(*_device, *_frames.at(frameIndex).set);
 }
 
+void StaticMeshPass::setLightClusters(std::size_t frameIndex, const memory::Buffer& buffer) {
+    writeBuffer(_frames.at(frameIndex), kLightClustersBinding, buffer);
+}
+
 void StaticMeshPass::uploadLights(std::size_t frameIndex, std::span<const std::byte> bytes, bool lit) {
     Frame& frame = _frames.at(frameIndex);
     frame.lit = lit;

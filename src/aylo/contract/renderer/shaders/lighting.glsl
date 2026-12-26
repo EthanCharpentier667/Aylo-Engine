@@ -24,7 +24,8 @@ float AO;         // Ambient occlusion: how much of the ambient light reaches it
 vec3 ENV_DIFFUSE;   // The light around (ambient and sky) a white matte surface facing NORMAL shows; set before light().
 vec3 ENV_SPECULAR;  // The light around seen in the mirror direction, blurred by ROUGHNESS; set before light().
 
-// One light, for a shader's light(): it adds what that light gives to DIFFUSE_LIGHT and SPECULAR_LIGHT.
+// One light, for a shader's light(): it adds what that light gives to DIFFUSE_LIGHT and SPECULAR_LIGHT. Called for the
+// lights that reach the pixel only (ATTENUATION above 0).
 vec3 LIGHT_DIR;       // Unit, from the surface toward the light.
 vec3 LIGHT_COLOR;     // Its colour times its strength at the surface, before ATTENUATION: W/m^2 facing it.
 float ATTENUATION;    // How much of it reaches this point: distance, range and cone.
@@ -110,6 +111,19 @@ float ayloDistanceFalloff(float d, float range) {
         falloff *= window * window;
     }
     return falloff;
+}
+
+// Where the lights of the cluster `position` (of the world) is in start in ayloLightClusters: light_clusters.comp cuts
+// what the camera sees the same way.
+uint ayloLightClusterOf(vec3 position) {
+    const uvec3 grid = ayloFrame.clusterGrid.xyz;
+    const vec4 clip = ayloFrame.viewProjection * vec4(position, 1.0);
+    const float depth = -(ayloFrame.view * vec4(position, 1.0)).z;
+    const float start = ayloFrame.clusterDepth.y;
+    const float slices = ayloFrame.cameraPosition.w > 0.5 ? log(max(depth, 1e-6) / start) : depth - start;
+    const vec3 cell = vec3(((clip.xy / clip.w * 0.5) + 0.5) * vec2(grid.xy), slices * ayloFrame.clusterDepth.z);
+    const uvec3 at = uvec3(clamp(cell, vec3(0.0), vec3(grid) - 1.0));
+    return ayloFrame.clusterGrid.w + (((((at.z * grid.y) + at.y) * grid.x) + at.x) * AYLO_CLUSTER_WORDS);
 }
 
 // The linear depth (distance along the light's view) of a depth `ndc` of shadow map `tile`.

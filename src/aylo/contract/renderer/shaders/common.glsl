@@ -21,6 +21,8 @@ layout(set = 0, binding = 0, std140) uniform AyloFrame {
     mat4 inverseView;      // Camera to world space.
     mat4 inverseProjection;  // Clip to camera space.
     vec4 cameraPosition;   // xyz: the camera in the world; w: 1 for a perspective, 0 for an orthographic projection.
+    uvec4 clusterGrid;     // 3D: xyz: the picture's clusters across, down and in depth; w: its first in ayloLightClusters.
+    vec4 clusterDepth;     // 3D: x, w: near and far; y, z: where the second slice starts, and slices per unit (or e-fold).
 } ayloFrame;
 layout(set = 1, binding = 0) uniform sampler2D TEXTURE;
 #define TIME ayloFrame.time
@@ -54,7 +56,7 @@ layout(set = 3, binding = 6, std430) readonly buffer AyloJoints {
     mat4 ayloJoint[];
 };
 // The frame's lights (LightData.hpp in the Vulkan renderer, std430) at set 3, binding 1: the ambient light, then
-// `count.x` lights in the world's space, laid out as a clustered pass would read them.
+// `count.x` lights in the world's space.
 struct AyloLight {
     vec4 position;   // xyz: where it is; w: its range, 0 for none.
     vec4 direction;  // xyz: where it shines, unit; w: its kind (0 directional, 1 point, 2 spot, 3 area).
@@ -84,6 +86,16 @@ layout(set = 3, binding = 1, std430) readonly buffer AyloLights {
     uvec4 count;   // x: how many lights follow; y: the cascades of a directional light; z: the sky's mips, 0: no sky.
     AyloLight light[];
 } ayloLights;
+// Which of them reach each cluster of the picture (LightClusters.hpp in the Vulkan renderer) at set 3, binding 8: one
+// bit per light, AYLO_CLUSTER_WORDS words a cluster, written before the picture is drawn.
+#define AYLO_CLUSTER_WORDS 8u
+#ifdef AYLO_WRITES_LIGHT_CLUSTERS
+layout(set = 3, binding = 8, std430) writeonly buffer AyloLightClusters {
+#else
+layout(set = 3, binding = 8, std430) readonly buffer AyloLightClusters {
+#endif
+    uint ayloLightClusters[];
+};
 // The part being drawn: its material (glTF's metallic-roughness), with the draw's index.
 layout(push_constant) uniform AyloMeshPart {
     vec4 baseColor;    // The part's base colour, straight alpha.

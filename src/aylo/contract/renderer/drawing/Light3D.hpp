@@ -26,7 +26,7 @@ enum class LightKind3D : std::uint8_t {
 
 /// @brief Most lights a frame draws with (IRenderer::setLights3D()): past it, the renderer keeps the directional lights
 /// and the nearest others to the camera.
-inline constexpr std::size_t kMaxLights3D = 64;
+inline constexpr std::size_t kMaxLights3D = 256;
 
 /// @brief One light of the 3D world, in the world's space, given to IRenderer::setLights3D(). Physical units, as glTF's
 /// KHR_lights_punctual and Blender use them, so a scene exported from a 3D tool keeps its balance.

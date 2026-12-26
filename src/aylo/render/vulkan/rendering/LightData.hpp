@@ -21,8 +21,7 @@
 namespace aylo::render::vulkan::rendering {
 
 /// @brief One light as the shaders read it: the C++ side of `AyloLight` (the shaders ABI's common.glsl, AYLO_MESH), an
-/// element of the frame's storage buffer of lights (std430), 80 bytes. Change both together. Laid out as a clustered
-/// pass would read it, so one can come later without changing the shaders.
+/// element of the frame's storage buffer of lights (std430), 80 bytes. Change both together.
 struct GpuLight {
     glm::vec4 position{0.0F};   ///< xyz: where it is; w: its range, 0 for none.
     glm::vec4 direction{0.0F};  ///< xyz: where it shines, unit; w: its kind (contract::renderer::LightKind3D).

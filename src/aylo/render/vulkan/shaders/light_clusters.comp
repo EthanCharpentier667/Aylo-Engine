@@ -1,0 +1,123 @@
+/*
+** EPITECH PROJECT, 2026
+** aylo
+** File description:
+** light_clusters
+*/
+
+// Which lights reach each cluster of a picture (LightClusterGrid.hpp): one thread per cluster, a box of what the camera
+// sees (a tile of the screen between two depths), which writes one bit per light, set when the light may reach it. The
+// lit shaders then only go through the lights of their pixel's cluster (ayloLightClusterOf() in lighting.glsl). A test
+// may keep a light that does not reach the cluster, never drop one that does.
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+#define AYLO_MESH
+#define AYLO_WRITES_LIGHT_CLUSTERS
+#include "common.glsl"
+
+layout(local_size_x = 64) in;
+
+// A cluster, in the camera's space: its box and the sphere around it.
+struct Cluster {
+    vec3 lowest;
+    vec3 highest;
+    vec3 center;
+    float radius;
+};
+
+// The point seen at `ndc` of the screen, `depth` in front of the camera, in its space.
+vec3 pointAt(vec2 ndc, float depth) {
+    const vec4 unprojected = ayloFrame.inverseProjection * vec4(ndc, 0.0, 1.0);
+    const vec3 near = unprojected.xyz / unprojected.w;
+    return ayloFrame.cameraPosition.w > 0.5 ? near * (depth / -near.z) : vec3(near.xy, -depth);
+}
+
+// How far in front of the camera slice `slice` starts: the inverse of the depth of ayloLightClusterOf().
+float startOf(uint slice) {
+    const vec4 depth = ayloFrame.clusterDepth;
+    if (slice == 0u) {
+        return depth.x;
+    }
+    if (slice >= ayloFrame.clusterGrid.z) {
+        return depth.w;
+    }
+    return ayloFrame.cameraPosition.w > 0.5 ? depth.y * exp(float(slice) / depth.z)
+                                            : depth.y + (float(slice) / depth.z);
+}
+
+Cluster clusterAt(uvec3 cell) {
+    const vec2 tile = 2.0 / vec2(ayloFrame.clusterGrid.xy);
+    const vec2 corner = (vec2(cell.xy) * tile) - 1.0;
+    // A little more than the slice: a pixel at its edge may round to either side.
+    const float start = startOf(cell.z);
+    const float end = startOf(cell.z + 1u);
+    const float margin = 0.001 * max(abs(start), abs(end));
+    Cluster cluster;
+    cluster.lowest = vec3(1e30);
+    cluster.highest = vec3(-1e30);
+    for (uint index = 0u; index < 8u; ++index) {
+        const vec2 side = vec2(float(index & 1u), float((index >> 1u) & 1u));
+        const vec3 point = pointAt(corner + (side * tile), index < 4u ? start - margin : end + margin);
+        cluster.lowest = min(cluster.lowest, point);
+        cluster.highest = max(cluster.highest, point);
+    }
+    cluster.center = (cluster.lowest + cluster.highest) * 0.5;
+    cluster.radius = distance(cluster.highest, cluster.center);
+    return cluster;
+}
+
+// Whether `light` may reach `cluster`.
+bool reaches(AyloLight light, Cluster cluster) {
+    const uint kind = uint(light.direction.w + 0.5);
+    if (kind == 0u) {
+        return true;  // directional
+    }
+    const vec3 position = (ayloFrame.view * vec4(light.position.xyz, 1.0)).xyz;
+    const float range = light.position.w;
+    if (range > 0.0) {
+        const vec3 away = position - clamp(position, cluster.lowest, cluster.highest);
+        if (dot(away, away) > range * range) {
+            return false;
+        }
+    }
+    if (kind == 1u) {
+        return true;
+    }
+    const vec3 forward = mat3(ayloFrame.view) * light.direction.xyz;
+    const vec3 offset = cluster.center - position;
+    const float along = dot(offset, forward);
+    if (kind == 3u) {
+        return along > -cluster.radius;  // an area light shines on its front side only
+    }
+    // The spot's cone against the sphere around the cluster; a cone of 180 degrees and more is not tested.
+    const float cosine = light.cone.y;
+    if (cosine <= 0.0) {
+        return true;
+    }
+    const float across = sqrt(max(dot(offset, offset) - (along * along), 0.0));
+    const float sine = sqrt(max(1.0 - (cosine * cosine), 0.0));
+    return (cosine * across) - (sine * along) <= cluster.radius && along >= -cluster.radius;
+}
+
+void main() {
+    const uvec3 grid = ayloFrame.clusterGrid.xyz;
+    const uint index = gl_GlobalInvocationID.x;
+    if (index >= grid.x * grid.y * grid.z) {
+        return;
+    }
+    const Cluster cluster = clusterAt(uvec3(index % grid.x, (index / grid.x) % grid.y, index / (grid.x * grid.y)));
+    const uint first = ayloFrame.clusterGrid.w + (index * AYLO_CLUSTER_WORDS);
+    const uint count = ayloLights.count.x;
+    for (uint word = 0u; word < AYLO_CLUSTER_WORDS; ++word) {
+        const uint start = word * 32u;
+        const uint end = min(start + 32u, count);
+        uint bits = 0u;
+        for (uint light = start; light < end; ++light) {
+            if (reaches(ayloLights.light[light], cluster)) {
+                bits |= 1u << (light - start);
+            }
+        }
+        ayloLightClusters[first + word] = bits;
+    }
+}

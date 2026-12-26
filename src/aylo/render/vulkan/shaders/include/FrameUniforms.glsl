@@ -26,6 +26,8 @@ layout(set = 0, binding = 0, std140) uniform FrameUniforms {
     mat4 inverseView;      // Camera to world space. Offset 208.
     mat4 inverseProjection;  // Clip to camera space. Offset 272.
     vec4 cameraPosition;   // xyz: the camera in the world; w: 1 perspective, 0 orthographic. Offset 336.
+    uvec4 clusterGrid;     // xyz: the light clusters of a 3D picture; w: its first word of them. Offset 352.
+    vec4 clusterDepth;     // How its depth is cut in clusters (LightClusterGrid.hpp). Offset 368.
 } frame;
 
 #endif

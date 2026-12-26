@@ -77,7 +77,8 @@ Vulkan packs them (`rendering::packLights()`) into a storage buffer per frame in
 to the draws: only the mesh pipelines are lit, and they all have set 3, so set 0 (shared by every 2D pass and the
 compute shaders) stays as it is. The buffer is the header (`ambient`, `count`) then `AyloLight`s of 80 bytes: position
 and range, direction and kind, colour and intensity, the cone's cosines and the area's half size, the area's axis and
-the shadow flag, the layout a clustered pass (`Charles-Mahoudeau/rtype#64`) would read. Past `kMaxLights3D` (64), the
+the shadow flag. A pixel only goes through those that reach its part of the picture
+([RND-06](#clustered-lights-rnd-06)). Past `kMaxLights3D` (256), the
 directional lights are kept, then the nearest to the scene's camera. The editor draws each light with `Lines3D` in
 the Scene tab (`editor/scene/LightGizmos`). The lights of a glTF file (`KHR_lights_punctual`) are not read: the mesh
 plugin flattens a file into one mesh and spawns no node to carry them.
@@ -390,9 +391,44 @@ A `.ktx2` file is read by the graphics plugin (`decodeKtx2()`), through libktx, 
 
 raylib takes RGBA only, mip levels included.
 
+### Clustered lights (RND-06)
+
+A lit pixel used to go through every light of the frame. `rendering::LightClusters` sorts them first, on the GPU, once
+per picture (the scene, the preview), and the pixel only goes through the lights of its cluster.
+
+- **Clustered forward, not deferred.** The renderer stays forward: transparency, multisampling and every game shader
+  work as before, `light()` included. Deferred shading would need a layout of the surface every shader fits in, and a
+  second path for what is transparent.
+- **The clusters.** What the camera sees is cut in 16 by 9 tiles and 24 slices of depth, 3,456 clusters. The slices get
+  deeper with the distance for a perspective (the first ends no nearer than 1/2000 of the far plane, so a near plane at
+  1 mm does not take them all), and are even for an orthographic camera. `setLightClusters()` writes how the depth is
+  cut in the picture's frame uniforms: `clusterGrid` and `clusterDepth` of `AyloFrame`.
+- **One bit per light.** `light_clusters.comp` runs one thread per cluster and writes 256 bits, set for each light that
+  may reach the cluster's box: its range (a sphere) and a spot's cone, the front side of an area light; a directional
+  light, or one without a range, is in all of them. A list of indices would need a counter shared by the threads and a
+  limit per cluster, past which a light disappears; the bits need neither, and keep the lights in their order. They
+  take 110 KB per picture, and a frame has at most 256 lights (`kMaxLights3D`).
+- **Where.** Set 3, binding 8, next to the lights (binding 1). The compute pipeline has the static mesh layout, so it
+  reads the same set as the draws; one barrier separates it from the picture's fragment stage.
+- **In the shader.** `ayloLightClusterOf()` finds the cluster from the pixel's place in the world, not from
+  `gl_FragCoord`, so the viewport does not matter. `ayloAddLight()` then leaves out a light whose `ATTENUATION` is 0
+  before its shadow is read: whether `light()` runs does not depend on where the clusters are cut.
+- **Not covered.** The shadow maps stay at `kMaxShadowTiles` (64). A light without a range reaches everything and costs
+  every pixel: the manual says to give lamps one.
+
+Measured on an Apple M2 with a debug build, at 1280x720 on a display that doubles the pixels, with
+`VulkanManyModels --still --uncapped`: 267 balls and a floor in view, each light with a range of 6 m.
+
+| Lights | Every light per pixel | Clusters |
+|---|---|---|
+| 64 | 60 FPS (16.7 ms) | 60 FPS (16.7 ms) |
+| 128 | 37 FPS (27.1 ms) | 60 FPS (16.7 ms) |
+| 255 | 19 FPS (53.5 ms) | 60 FPS (16.7 ms) |
+
+60 is the most the display allowed in this run. The pictures of both are the same to the last bit, with point, spot and
+area lights, with and without a range, in perspective and orthographic.
+
 ## Not in this plan
 
-Reflection probes, global illumination, screen-space reflections, volumetrics, clustered or
-deferred shading (the light list is capped; a clustered pass can replace it later without changing what a shader sees:
-`Charles-Mahoudeau/rtype#64`), a general render
+Reflection probes, global illumination, screen-space reflections, volumetrics, deferred shading, a general render
 graph for every pass (`Charles-Mahoudeau/rtype#57`), a shader graph editor, lit materials on raylib.
