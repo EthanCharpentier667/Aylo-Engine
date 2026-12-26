@@ -1,0 +1,9 @@
+[capsule format=1]
+
+[node path="."]
+aylo.Transform3D = {}
+aylo.MeshRenderer = { mesh = "models/crate.glb", material = "materials/wood.material", materials = ["materials/wood.material", "materials/coat_ochre.material"] }
+aylo.Collider3D = { size = (0.45, 0.45, 0.45), friction = 0.6, layer = 2 }
+aylo.RigidBody = { mass = 8 }
+aylo.Velocity3D = {}
+workshop.Body = {}

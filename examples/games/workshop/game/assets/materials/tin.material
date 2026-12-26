@@ -1,0 +1,4 @@
+{
+  "shader": "shaders/handpainted.glsl",
+  "values": { "baseColor": [0.58, 0.62, 0.7], "rim": 0.8, "splashes": 0.0, "strokeScale": 22.0, "stains": 0.35, "dabs": 0.3 }
+}

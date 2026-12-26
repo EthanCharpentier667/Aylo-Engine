@@ -25,6 +25,8 @@ target("engine-tests")
     add_includedirs("../scripting")
     -- asio: LocalHttpServer.hpp, the HTTP server of the http plugin's script tests.
     add_packages("gtest", "libsodium", "asio")
+    -- ExampleGamesTests.cpp runs the games of the repository.
+    add_defines("AYLO_EXAMPLE_GAMES=\"" .. path.join(os.projectdir(), "examples", "games"):gsub("\\", "/") .. "\"")
     -- LocalHttpServer.hpp uses Asio's sockets, as the network module does.
     if is_plat("windows") then
         -- Asio includes windows.h: no min and max macros, which break std::max and the engine's headers.

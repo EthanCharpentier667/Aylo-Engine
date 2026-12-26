@@ -1,0 +1,4 @@
+{
+  "shader": "shaders/bulb.glsl",
+  "values": { "glow": [1.0, 0.78, 0.45] }
+}

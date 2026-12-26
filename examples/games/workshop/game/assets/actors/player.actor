@@ -1,0 +1,11 @@
+[capsule format=1]
+
+# A player's mannequin: a kinematic capsule the server moves (scripts/server/walk.luau). Its origin is at its feet.
+[node path="."]
+aylo.Transform3D = {}
+aylo.Collider3D = { shape = "capsule", radius = 0.26, halfHeight = 0.57, offset = (0, 0.81, 0), layer = 4 }
+aylo.RigidBody = { type = "kinematic" }
+workshop.Player = {}
+workshop.Body = {}
+aylo.MeshRenderer = { mesh = "models/mannequin_rigged.glb", material = "materials/mannequin.material" }
+aylo.Animator = { skeleton = "models/mannequin_rigged.glb", graph = "models/mannequin.animgraph", applyRootMotion = false }

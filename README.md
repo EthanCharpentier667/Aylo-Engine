@@ -66,6 +66,7 @@ The server listens on UDP port 4242. Other flags (`--port <port>`, `--host <addr
 
 Example games are in [`examples/games/`](examples/games/): `star_catcher` is the game the manual's quickstart builds,
 `aylo_duel` a complete two-player networked game, `atelier` a 3D demo (an animated character, a ragdoll, painting),
+`workshop` a 3D physics demo (a rope bridge, a lift, a gate, crates and balls of paint, in the Atelier's style),
 `template` the starter folder of the release zip.
 
 ```sh

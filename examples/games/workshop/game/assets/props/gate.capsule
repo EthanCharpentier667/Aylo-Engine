@@ -1,0 +1,12 @@
+[capsule format=1]
+
+# The gate: its hinge is held by the world, on its left edge. The motor turns it while something is in `zone`.
+[node path="."]
+aylo.Transform3D = {}
+aylo.MeshRenderer = { mesh = "models/gate.glb", material = "materials/coat_red.material", materials = ["materials/coat_red.material", "materials/wood.material"] }
+aylo.Collider3D = { size = (1.18, 2.04, 0.06), layer = 2 }
+aylo.RigidBody = { mass = 20 }
+aylo.Velocity3D = {}
+aylo.Joint3D = { type = "hinge", anchor = (-0.59, 0, 0), useLimits = true, lower = -1.75, upper = 0, motor = true, motorForce = 80 }
+workshop.Driven = { speed = -1.6 }
+workshop.Body = {}

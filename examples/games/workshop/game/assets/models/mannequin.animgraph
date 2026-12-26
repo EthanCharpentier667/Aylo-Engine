@@ -1,0 +1,54 @@
+# The mannequin's animation graph: it stands, walks, jumps and falls, and its arms throw over that. The server sets the
+# parameters (scripts/server/walk.luau, throw.luau); the clients' animators follow. The clips are the Atelier's, but for
+# the three of the jump (blender/jump.py).
+[animgraph fade=0.2 root="Root"]
+
+[parameter name="walking" type=bool]
+[parameter name="airborne" type=bool]
+[parameter name="jump" type=trigger]
+[parameter name="throw" type=trigger]
+
+[state name="idle" clip="Idle"]
+# The clip covers 1.1 metres per second, and the mannequin walks at 2 (scripts/shared/rules.luau).
+[state name="walk" clip="Walk" speed=1.82]
+[state name="jump" clip="JumpUp" loop=false]
+[state name="fall" clip="Fall"]
+[state name="land" clip="JumpLand" loop=false]
+
+[transition from="*" to="jump" fade=0.05]
+when = { parameter="jump" }
+
+# Back on the ground, from a jump or a fall. Before the top of the jump too: it may land on a crate.
+[transition from="jump" to="land" fade=0.05]
+when = { parameter="airborne", equals=false }
+[transition from="fall" to="land" fade=0.05]
+when = { parameter="airborne", equals=false }
+[transition from="jump" to="fall" exit=1 fade=0.15]
+
+# Off an edge, without a jump.
+[transition from="idle" to="fall" fade=0.15]
+when = { parameter="airborne", equals=true }
+[transition from="walk" to="fall" fade=0.15]
+when = { parameter="airborne", equals=true }
+[transition from="land" to="fall" fade=0.15]
+when = { parameter="airborne", equals=true }
+
+# It stands up again, or walks on as soon as its knees have taken the shock.
+[transition from="land" to="walk" exit=0.35 fade=0.2]
+when = { parameter="walking", equals=true }
+[transition from="land" to="idle" exit=1 fade=0.15]
+
+[transition from="idle" to="walk" fade=0.15]
+when = { parameter="walking", equals=true }
+[transition from="walk" to="idle" fade=0.25]
+when = { parameter="walking", equals=false }
+
+[layer name="arms"]
+mask = { subtree="Torso" }
+
+[state name="none"]
+[state name="throw" clip="StrikeRight" loop=false]
+
+[transition from="*" to="throw" fade=0.08]
+when = { parameter="throw" }
+[transition from="throw" to="none" exit=1 fade=0.2]

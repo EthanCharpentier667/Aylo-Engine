@@ -1,0 +1,7 @@
+mannequin_rigged.glb (made from examples/games/atelier/blender/mannequin_rigged.blend) is adapted from:
+
+  "Wooden reference mannequin" by Brendan Wood (https://sketchfab.com/brendanwood872)
+  https://sketchfab.com/3d-models/wooden-reference-mannequin-0fb2be5b7e0b44f58874a416311689b8
+  Licensed under Creative Commons Attribution 4.0 (http://creativecommons.org/licenses/by/4.0/)
+
+Changes: cut into parts, posed, repainted by hand, given a skeleton and animated.

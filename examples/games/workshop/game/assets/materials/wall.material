@@ -1,0 +1,5 @@
+{
+  "shader": "shaders/plaster.glsl",
+  "values": {"baseColor": [0.8, 0.62, 0.45], "stainColor": [0.68, 0.47, 0.33], "dabColor": [0.9, 0.76, 0.58]},
+  "textures": {"masks": "textures/plaster.png"}
+}

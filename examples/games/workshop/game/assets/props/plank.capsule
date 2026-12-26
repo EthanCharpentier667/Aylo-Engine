@@ -1,0 +1,11 @@
+[capsule format=1]
+
+# A plank of the bridge. Each names the one before it in the scene, with a hinge on the edge between the two.
+[node path="."]
+aylo.Transform3D = {}
+aylo.MeshRenderer = { mesh = "models/plank.glb", material = "materials/wood.material", materials = ["materials/wood.material", "materials/rope.material"] }
+aylo.Collider3D = { size = (0.37, 0.06, 1.3), friction = 0.8, layer = 2 }
+aylo.RigidBody = { mass = 14, linearDamping = 0.6, angularDamping = 0.6 }
+aylo.Velocity3D = {}
+aylo.Joint3D = { type = "hinge", axis = (0, 0, 1), anchor = (-0.2025, 0, 0) }
+workshop.Body = {}

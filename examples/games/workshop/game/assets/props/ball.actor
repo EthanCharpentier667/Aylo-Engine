@@ -1,0 +1,12 @@
+[capsule format=1]
+
+# A ball of paint (scripts/server/throw.luau). continuousCollision: thrown hard, it must not go through a plank.
+[node path="."]
+aylo.Transform3D = {}
+aylo.MeshRenderer = { mesh = "models/ball.glb", material = "materials/paint_blue.material" }
+aylo.Collider3D = { shape = "sphere", radius = 0.12, friction = 0.6, restitution = 0.45, layer = 2 }
+aylo.RigidBody = { mass = 2.5, angularDamping = 0.8, continuousCollision = true }
+aylo.Velocity3D = {}
+workshop.Body = {}
+workshop.Ball = {}
+workshop.BallState = {}

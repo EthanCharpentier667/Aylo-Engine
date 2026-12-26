@@ -1,0 +1,231 @@
+[capsule format=1]
+
+# The workshop, X right, Y up, Z toward the camera, in metres. A 3D body is placed by its own transform, even under a
+# parent: the groups below have none.
+[node path="."]
+
+[node path="Camera" side=client]
+aylo.Transform3D = { position = (-3, 3.2, 8), rotation = (-0.11, 0, 0, 0.9939) }
+aylo.Camera3D = { fieldOfView = 50 }
+workshop.FollowCamera = {}
+
+[node path="Level" side=both]
+# Drawn by one model, touched by a simpler one (blender/level.py writes both).
+aylo.Transform3D = {}
+aylo.MeshRenderer = { mesh = "models/level.glb", material = "materials/floor.material", materials = ["materials/floor.material", "materials/wall.material", "materials/wood.material", "materials/coat_green.material", "materials/coat_cream.material"] }
+aylo.Collider3D = { shape = "mesh", asset = "models/level_solid.glb", friction = 0.7 }
+workshop.Paintable = {}
+
+[node path="Level/Landscape" side=client]
+aylo.Transform3D = {}
+aylo.MeshRenderer = { mesh = "models/landscape.glb", material = "materials/landscape.material", castShadows = false, receiveShadows = false }
+
+[node path="Bridge"]
+
+[node path="Bridge/Plank1" instance="props/plank.capsule"]
+aylo.Transform3D = { position = (-3.803631, 1.110547, -3.5), rotation = (0, 0, -0.123042, 0.992401) }
+
+[node path="Bridge/Plank2" instance="props/plank.capsule"]
+aylo.Transform3D = { position = (-3.40878, 1.020958, -3.5), rotation = (0, 0, -0.099594, 0.995028) }
+aylo.Joint3D = { connected = "Bridge/Plank1" }
+
+[node path="Bridge/Plank3" instance="props/plank.capsule"]
+aylo.Transform3D = { position = (-3.0101, 0.950373, -3.5), rotation = (0, 0, -0.075399, 0.997153) }
+aylo.Joint3D = { connected = "Bridge/Plank2" }
+
+[node path="Bridge/Plank4" instance="props/plank.capsule"]
+aylo.Transform3D = { position = (-2.60844, 0.899452, -3.5), rotation = (0, 0, -0.050611, 0.998718) }
+aylo.Joint3D = { connected = "Bridge/Plank3" }
+
+[node path="Bridge/Plank5" instance="props/plank.capsule"]
+aylo.Transform3D = { position = (-2.204738, 0.868693, -3.5), rotation = (0, 0, -0.025411, 0.999677) }
+aylo.Joint3D = { connected = "Bridge/Plank4" }
+
+[node path="Bridge/Plank6" instance="props/plank.capsule"]
+aylo.Transform3D = { position = (-1.8, 0.858404, -3.5), rotation = (0, 0, 0, 1) }
+aylo.Joint3D = { connected = "Bridge/Plank5" }
+
+[node path="Bridge/Plank7" instance="props/plank.capsule"]
+aylo.Transform3D = { position = (-1.395262, 0.868693, -3.5), rotation = (0, 0, 0.025411, 0.999677) }
+aylo.Joint3D = { connected = "Bridge/Plank6" }
+
+[node path="Bridge/Plank8" instance="props/plank.capsule"]
+aylo.Transform3D = { position = (-0.99156, 0.899452, -3.5), rotation = (0, 0, 0.050611, 0.998718) }
+aylo.Joint3D = { connected = "Bridge/Plank7" }
+
+[node path="Bridge/Plank9" instance="props/plank.capsule"]
+aylo.Transform3D = { position = (-0.5899, 0.950373, -3.5), rotation = (0, 0, 0.075399, 0.997153) }
+aylo.Joint3D = { connected = "Bridge/Plank8" }
+
+[node path="Bridge/Plank10" instance="props/plank.capsule"]
+aylo.Transform3D = { position = (-0.19122, 1.020958, -3.5), rotation = (0, 0, 0.099594, 0.995028) }
+aylo.Joint3D = { connected = "Bridge/Plank9" }
+
+[node path="Bridge/Plank11" instance="props/plank.capsule"]
+aylo.Transform3D = { position = (0.203631, 1.110547, -3.5), rotation = (0, 0, 0.123042, 0.992401) }
+aylo.Joint3D = { connected = "Bridge/Plank10" }
+
+[node path="Bridge/End"]
+# The last hinge: on the platform, it holds the last plank. An entity has one joint, but any number can name it.
+aylo.Transform3D = { position = (0.5, 1.16, -3.5) }
+aylo.Collider3D = { size = (0.1, 0.05, 1.3) }
+aylo.Joint3D = { type = "hinge", axis = (0, 0, 1), anchor = (-0.1, 0, 0), connected = "Bridge/Plank11" }
+
+[node path="Lift" instance="props/lift.capsule"]
+aylo.Transform3D = { position = (5.1, 0.09, -3.55) }
+
+[node path="Plate" instance="props/plate.capsule"]
+aylo.Transform3D = { position = (2.2, 0, 1.7) }
+
+[node path="Gate" instance="props/gate.capsule"]
+aylo.Transform3D = { position = (6.72, 1.05, -0.98) }
+workshop.Driven = { zone = "Plate" }
+
+[node path="Lamps"]
+
+[node path="Lamps/Lamp1" instance="props/lamp.capsule"]
+aylo.Transform3D = { position = (-5, 3.36, 0.6) }
+
+[node path="Lamps/Lamp2" instance="props/lamp.capsule"]
+aylo.Transform3D = { position = (-1.7, 3.36, 0.4) }
+
+[node path="Lamps/Lamp3" instance="props/lamp.capsule"]
+aylo.Transform3D = { position = (3.2, 3.36, 0.3) }
+
+[node path="Crates"]
+
+[node path="Crates/Crate1" instance="props/crate.capsule"]
+aylo.Transform3D = { position = (-1.6, 0.226, -0.6) }
+
+[node path="Crates/Crate2" instance="props/crate.capsule"]
+aylo.Transform3D = { position = (-1.1, 0.226, -0.6) }
+
+[node path="Crates/Crate3" instance="props/crate.capsule"]
+aylo.Transform3D = { position = (-0.6, 0.226, -0.6) }
+
+[node path="Crates/Crate4" instance="props/crate.capsule"]
+aylo.Transform3D = { position = (-1.35, 0.6765, -0.6) }
+
+[node path="Crates/Crate5" instance="props/crate.capsule"]
+aylo.Transform3D = { position = (-0.85, 0.6765, -0.6) }
+
+[node path="Crates/Crate6" instance="props/crate.capsule"]
+aylo.Transform3D = { position = (-1.1, 1.127, -0.6) }
+
+[node path="Crates/ByThePlate" instance="props/crate.capsule"]
+aylo.Transform3D = { position = (1.1, 0.226, 2.5), rotation = (0, 0.104528, 0, 0.994522) }
+
+[node path="Dominoes"]
+
+[node path="Dominoes/Domino1" instance="props/domino.capsule"]
+aylo.Transform3D = { position = (-1.9, 0.351, 3.4) }
+
+[node path="Dominoes/Domino2" instance="props/domino.capsule"]
+aylo.Transform3D = { position = (-1.57, 0.351, 3.4) }
+
+[node path="Dominoes/Domino3" instance="props/domino.capsule"]
+aylo.Transform3D = { position = (-1.24, 0.351, 3.4) }
+
+[node path="Dominoes/Domino4" instance="props/domino.capsule"]
+aylo.Transform3D = { position = (-0.91, 0.351, 3.4) }
+
+[node path="Dominoes/Domino5" instance="props/domino.capsule"]
+aylo.Transform3D = { position = (-0.58, 0.351, 3.4) }
+
+[node path="Dominoes/Domino6" instance="props/domino.capsule"]
+aylo.Transform3D = { position = (-0.25, 0.351, 3.4) }
+
+[node path="Dominoes/Domino7" instance="props/domino.capsule"]
+aylo.Transform3D = { position = (0.08, 0.351, 3.4) }
+
+[node path="Dominoes/Domino8" instance="props/domino.capsule"]
+aylo.Transform3D = { position = (0.41, 0.351, 3.4) }
+
+[node path="Dominoes/Domino9" instance="props/domino.capsule"]
+aylo.Transform3D = { position = (0.74, 0.351, 3.4) }
+
+[node path="Stools"]
+
+[node path="Stools/Stool1" instance="props/stool.capsule"]
+aylo.Transform3D = { position = (-4.3, 0.231, 0.5), rotation = (0, 0.173648, 0, 0.984808) }
+
+[node path="Stools/Stool2" instance="props/stool.capsule"]
+aylo.Transform3D = { position = (4.4, 0.231, 0.9), rotation = (0, -0.130526, 0, 0.991445) }
+
+[node path="Stools/Stool3" instance="props/stool.capsule"]
+aylo.Transform3D = { position = (4.9, 0.231, 1.7), rotation = (0, 0.34202, 0, 0.939693) }
+
+[node path="Pots"]
+
+[node path="Pots/Pot1" instance="props/pot.capsule"]
+aylo.Transform3D = { position = (6.5, 2.401, -1.5), rotation = (0, 0.173648, 0, 0.984808) }
+
+[node path="Pots/Pot2" instance="props/pot.capsule"]
+aylo.Transform3D = { position = (6.85, 2.401, -1.45), rotation = (0, -0.5, 0, 0.866025) }
+aylo.MeshRenderer = { materials = ["materials/tin.material", "materials/label_ochre.material", "materials/pot_paint_ochre.material", "materials/tin.material"] }
+
+[node path="Pots/Pot3" instance="props/pot.capsule"]
+aylo.Transform3D = { position = (7.2, 2.401, -1.55), rotation = (0, 0.766044, 0, 0.642788) }
+aylo.MeshRenderer = { materials = ["materials/tin.material", "materials/label_blue.material", "materials/paint_blue.material", "materials/tin.material"] }
+
+[node path="Pots/Pot4" instance="props/pot.capsule"]
+aylo.Transform3D = { position = (6.67, 2.657, -1.48), rotation = (0, 0.573576, 0, 0.819152) }
+
+[node path="Pots/Pot5" instance="props/pot.capsule"]
+aylo.Transform3D = { position = (7.03, 2.657, -1.5), rotation = (0, 0.043619, 0, 0.999048) }
+aylo.MeshRenderer = { materials = ["materials/tin.material", "materials/label_ochre.material", "materials/pot_paint_ochre.material", "materials/tin.material"] }
+
+[node path="Pots/Pot6" instance="props/pot.capsule"]
+aylo.Transform3D = { position = (1.1, 1.201, -3) }
+aylo.MeshRenderer = { materials = ["materials/tin.material", "materials/label_blue.material", "materials/paint_blue.material", "materials/tin.material"] }
+
+[node path="Decor" side=client]
+aylo.Transform3D = {}
+
+[node path="Decor/Easel" side=client]
+aylo.Transform3D = { position = (7, 0, -3.4), rotation = (0, -0.069756, 0, 0.997564) }
+aylo.MeshRenderer = { mesh = "models/easel.glb", material = "materials/easel.material", materials = ["materials/easel.material", "materials/canvas.material", "materials/canvas_side.material"] }
+
+[node path="Decor/CornerLeft" instance="props/plant_big.capsule" side=client]
+aylo.Transform3D = { position = (-7, 0, 3.2), rotation = (0, 0.34202, 0, 0.939693), scale = (1.1, 1.1, 1.1) }
+
+[node path="Decor/Closet" instance="props/plant_big.capsule" side=client]
+aylo.Transform3D = { position = (7.4, 0, -2.2), rotation = (0, 0.866025, 0, 0.5), scale = (0.8, 0.8, 0.8) }
+
+[node path="Decor/OnPlatform" instance="props/plant_big.capsule" side=client]
+aylo.Transform3D = { position = (-7.3, 1.2, -4.3), rotation = (0, 0.087156, 0, 0.996195), scale = (0.9, 0.9, 0.9) }
+
+[node path="Decor/Right" instance="props/plant_big.capsule" side=client]
+aylo.Transform3D = { position = (7.3, 0, 2.6), rotation = (0, 0.984808, 0, -0.173648), scale = (1.15, 1.15, 1.15) }
+
+[node path="Decor/SillLeft" instance="props/plant_small.capsule" side=client]
+aylo.Transform3D = { position = (-3, 1.9, -4.88), scale = (1, 1, 1) }
+
+[node path="Decor/SillRight" instance="props/plant_small.capsule" side=client]
+aylo.Transform3D = { position = (-0.85, 1.9, -4.88), rotation = (0, 0.819152, 0, 0.573576), scale = (0.9, 0.9, 0.9) }
+
+[node path="Decor/Hanging" instance="props/plant_hanging.capsule" side=client]
+aylo.Transform3D = { position = (1.6, 3.75, -4.2), rotation = (0, 0.258819, 0, 0.965926), scale = (1.1, 1.1, 1.1) }
+
+[node path="Decor/HangingLeft" instance="props/plant_hanging.capsule" side=client]
+aylo.Transform3D = { position = (-6.4, 3.75, -3.9), scale = (1.2, 1.2, 1.2) }
+
+[node path="Lights" side=client]
+aylo.Environment3D = { ambient = (0.1, 0.08, 0.065), shadowCascades = 2, shadowResolution = 2048, shadowDistance = 24, skyGradient = true, skyTop = (0.4, 0.55, 0.9), skyHorizon = (1, 0.66, 0.36), skyBottom = (0.55, 0.5, 0.42), skyIntensity = 0.9, lightingFromSky = false }
+aylo.Transform3D = {}
+
+[node path="Lights/Sun" side=client]
+aylo.Transform3D = { rotation = (0.0438376, 0.95152, 0.25795, -0.161707) }
+aylo.Light3D = { kind = "directional", color = (1, 0.84, 0.62), intensity = 14, castShadows = true, shadowSoftness = 2 }
+
+[node path="Lights/Key" side=client]
+aylo.Transform3D = { position = (4.5, 4.6, 4.6), rotation = (-0.246468, 0.445779, 0.129138, 0.850799) }
+aylo.Light3D = { kind = "area", color = (1, 0.606, 0.376), power = 700, size = (2.4, 2.4), castShadows = true, shadowSoftness = 1.5 }
+
+[node path="Lights/Fill" side=client]
+aylo.Transform3D = { position = (-6.5, 2.6, 4), rotation = (-0.0478092, -0.591293, -0.0351489, 0.804271) }
+aylo.Light3D = { kind = "area", color = (0.55, 0.6, 1), power = 420, size = (2, 2) }
+
+[node path="Lights/Closet" side=client]
+aylo.Transform3D = { position = (6.9, 1.9, -2.6) }
+aylo.Light3D = { kind = "point", color = (1, 0.75, 0.5), power = 60 }

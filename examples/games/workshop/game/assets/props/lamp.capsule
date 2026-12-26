@@ -1,0 +1,15 @@
+[capsule format=1]
+
+# A lamp that swings: its body is the shade, held by the top of its cord to the world, where it is placed.
+[node path="."]
+aylo.Transform3D = {}
+aylo.MeshRenderer = { mesh = "models/lamp.glb", material = "materials/shade.material", materials = ["materials/shade.material", "materials/rope.material", "materials/bulb.material"] }
+aylo.Collider3D = { shape = "sphere", radius = 0.2, offset = (0, 0.04, 0), layer = 2 }
+aylo.RigidBody = { mass = 3, linearDamping = 0.15, angularDamping = 0.3 }
+aylo.Velocity3D = {}
+aylo.Joint3D = { type = "cone", axis = (0, 1, 0), anchor = (0, 1.5, 0) }
+workshop.Body = {}
+
+[node path="Light" side=client]
+aylo.Transform3D = { position = (0, -0.12, 0) }
+aylo.Light3D = { kind = "point", color = (1, 0.72, 0.42), power = 190, castShadows = true, shadowSoftness = 1.5 }

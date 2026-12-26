@@ -1,0 +1,4 @@
+{
+  "shader": "shaders/canvas.glsl",
+  "values": { "primeColor": [0.94, 0.89, 0.78], "strokeScale": 9.0, "edgeShade": 0.6, "warmth": 0.3 }
+}

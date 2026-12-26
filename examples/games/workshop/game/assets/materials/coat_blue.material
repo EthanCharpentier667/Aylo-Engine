@@ -1,0 +1,4 @@
+{
+  "shader": "shaders/woodpaint.glsl",
+  "values": { "coat": 1.0, "coatColor": [0.2, 0.48, 0.68], "wear": 0.45, "strokes": 0.3, "groundShade": 0.0 }
+}
