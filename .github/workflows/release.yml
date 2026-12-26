@@ -222,6 +222,12 @@ jobs:
         if: needs.prepare.outputs.tested-by == ''
         run: xmake test -v -y
 
+      # uvx builds the offline manual of the zip: without it the package task fails.
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: false
+
       # The package task (xmake package-release) writes build/package/aylo-engine-<version>-<os>-<arch>/, the zip and the
       # -symbols zip next to it. On macOS it runs AYLO_CODESIGN_SCRIPT on runtime/ after stripping and before it writes
       # manifest.json and the zip: a stripped arm64 binary has no valid signature and the kernel kills it.

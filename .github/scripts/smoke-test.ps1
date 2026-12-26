@@ -43,7 +43,7 @@ try {
     foreach ($file in 'manifest.json', 'README.md', 'VERSION', 'templates\game\project.luau', 'runtime\licenses\THIRD_PARTY_NOTICES.md',
                       'runtime\aylo-runtime.exe', 'tools\aylo-sign.exe',
                       'editor\aylo-editor.exe', 'editor\aylo-runtime.exe', 'editor\licenses\THIRD_PARTY_NOTICES.md',
-                      'editor\licenses\by-library\aylo-editor.exe.md') {
+                      'editor\licenses\by-library\aylo-editor.exe.md', 'manual\index.html') {
         if (Test-Path -LiteralPath (Join-Path $root $file) -PathType Leaf) { Ok "has $file" } else { Fail "missing $file" }
     }
     foreach ($folder in 'runtime\plugins', 'runtime\plugins\backends', 'editor\plugins', 'editor\plugins\backends', 'templates\game\scripts', 'templates\game\assets') {
