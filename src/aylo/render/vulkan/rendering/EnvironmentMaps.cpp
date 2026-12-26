@@ -109,15 +109,16 @@ pipeline::GraphicsPipeline makePass(const core::Device& device, pipeline::Shader
 
 /// @return The sky's pipeline: the 3D pass's attachments, its depth neither tested nor written.
 pipeline::GraphicsPipeline makeSky(const core::Device& device, pipeline::ShaderCache& shaders,
-                                   const pipeline::PipelineLayout& layout, vk::Format color, vk::Format depth,
+                                   const pipeline::PipelineLayout& layout, const World3DFormat& format,
                                    const vk::raii::PipelineCache* cache) {
     pipeline::GraphicsPipeline built =
         pipeline::GraphicsPipeline::Builder{}
             .setShaders(shaders.get("screen_fullscreen.vert", aylo_shader_screen_fullscreen_vert),
                         shaders.get("sky.frag", aylo_shader_sky_frag))
             .setBlend(pipeline::GraphicsPipeline::BlendMode::kOpaque)
-            .setColorFormat(color)
-            .setDepth(depth, false)
+            .setColorFormat(format.color)
+            .setDepth(format.depth, false)
+            .setSamples(format.samples)
             .setDepthTest(false)
             .setLayout(layout)
             .build(device, cache);
@@ -145,7 +146,7 @@ void recordPass(const vk::raii::CommandBuffer& commandBuffer, const pipeline::Gr
 }  // namespace
 
 EnvironmentMaps::EnvironmentMaps(const core::Device& device, const memory::Allocator& allocator,
-                                 pipeline::ShaderCache& shaders, vk::Format sceneFormat, vk::Format depthFormat,
+                                 pipeline::ShaderCache& shaders, const World3DFormat& format,
                                  const vk::raii::PipelineCache* cache, std::size_t framesInFlight)
     : _device{&device},
       _allocator{&allocator},
@@ -179,7 +180,7 @@ EnvironmentMaps::EnvironmentMaps(const core::Device& device, const memory::Alloc
                           aylo_shader_environment_prefilter_frag, kMapFormat, cache)},
       _irradiance{makePass(device, shaders, *_passLayout, "environment_irradiance.frag",
                            aylo_shader_environment_irradiance_frag, kMapFormat, cache)},
-      _sky{makeSky(device, shaders, *_skyLayout, sceneFormat, depthFormat, cache)} {
+      _sky{makeSky(device, shaders, *_skyLayout, format, cache)} {
     device.setName(*_sampler, "Environment sampler");
     for (std::size_t frame = 0; frame < framesInFlight; ++frame) {
         _sourceSets.push_back(_descriptors->allocate(*_setLayout));

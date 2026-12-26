@@ -33,12 +33,10 @@ class AYLO_RENDER_VULKAN_API GameShader {
   public:
     /// @brief Builds the pipeline of a target: its modules, whether they read instance values, the colour format, the
     /// layout and cache to use, and the render state (kMesh only; the 2D targets ignore it).
-    using PipelineBuilder = pipeline::GraphicsPipeline (*)(const core::Device& device,
-                                                           const vk::raii::ShaderModule& vertex,
-                                                           const vk::raii::ShaderModule& fragment, bool instanceValues,
-                                                           const pipeline::PipelineLayout& layout,
-                                                           vk::Format colorFormat, const vk::raii::PipelineCache* cache,
-                                                           const contract::renderer::RenderState& state);
+    using PipelineBuilder = std::function<pipeline::GraphicsPipeline(
+        const core::Device& device, const vk::raii::ShaderModule& vertex, const vk::raii::ShaderModule& fragment,
+        bool instanceValues, const pipeline::PipelineLayout& layout, vk::Format colorFormat,
+        const vk::raii::PipelineCache* cache, const contract::renderer::RenderState& state)>;
 
     /// @brief Creates the modules of every variant of @p shader.
     /// @throws std::invalid_argument If @p shader is invalid (contract::renderer::validate()).
@@ -89,7 +87,7 @@ class AYLO_RENDER_VULKAN_API GameShader {
     /// @throws vk::SystemError If the pipeline cannot be built.
     [[nodiscard]] const pipeline::GraphicsPipeline* getPipeline(
         contract::renderer::ShaderTarget target, const core::Device& device, const pipeline::PipelineLayout& layout,
-        vk::Format colorFormat, const vk::raii::PipelineCache* cache, PipelineBuilder build,
+        vk::Format colorFormat, const vk::raii::PipelineCache* cache, const PipelineBuilder& build,
         const contract::renderer::RenderState& state = {});
 
   private:

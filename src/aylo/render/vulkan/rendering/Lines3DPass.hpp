@@ -22,6 +22,7 @@
 #include "render/vulkan/pipeline/GraphicsPipeline.hpp"
 #include "render/vulkan/pipeline/PipelineLayout.hpp"
 #include "render/vulkan/pipeline/ShaderCache.hpp"
+#include "render/vulkan/rendering/World3DFormat.hpp"
 
 namespace aylo::render::vulkan::rendering {
 
@@ -43,12 +44,11 @@ class AYLO_RENDER_VULKAN_API Lines3DPass {
   public:
     /// @param shaders Gives the built-in line shaders.
     /// @param layout The shared layout (ShaderLayout.hpp); must outlive the pass.
-    /// @param colorFormat The format of the images drawn into: the scene's.
-    /// @param depthFormat The format of the depth attachment.
+    /// @param format What the 3D world is drawn into.
     /// @param cache Speeds up the pipeline's creation, or null.
     /// @throws vk::SystemError If the pipeline cannot be created.
     Lines3DPass(const core::Device& device, const memory::Allocator& allocator, pipeline::ShaderCache& shaders,
-                const pipeline::PipelineLayout& layout, vk::Format colorFormat, vk::Format depthFormat,
+                const pipeline::PipelineLayout& layout, const World3DFormat& format,
                 const vk::raii::PipelineCache* cache, std::size_t framesInFlight);
     ~Lines3DPass() = default;
     Lines3DPass(const Lines3DPass&) = delete;

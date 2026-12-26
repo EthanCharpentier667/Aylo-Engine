@@ -32,10 +32,12 @@ class AYLO_RENDER_VULKAN_API Image {
     /// @param format Its texel format, e.g. eR8G8B8A8Srgb.
     /// @param usage How it is used: eSampled, eColorAttachment... plus eTransferDst to receive an upload.
     /// @param mipLevels Its mip levels, each half the one before; the view sees them all.
+    /// @param samples Its samples per texel: more than 1 to be drawn into with MSAA and resolved, never sampled.
     /// @throws std::invalid_argument If a side of @p extent is 0, or @p mipLevels is 0.
     /// @throws vk::SystemError If the image, its memory or its view cannot be created.
     Image(const core::Device& device, const Allocator& allocator, vk::Extent2D extent, vk::Format format,
-          vk::ImageUsageFlags usage, std::uint32_t mipLevels = 1);
+          vk::ImageUsageFlags usage, std::uint32_t mipLevels = 1,
+          vk::SampleCountFlagBits samples = vk::SampleCountFlagBits::e1);
     ~Image() = default;
     Image(const Image&) = delete;
     Image& operator=(const Image&) = delete;

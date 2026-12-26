@@ -169,8 +169,9 @@ rendering::ShadowCamera shadowCameraOf(const contract::renderer::View3D& view, g
 constexpr std::uint32_t kTextureSetsPerPool = 64;
 /// @brief Most GPU particle systems' sets in one descriptor pool; a new pool is added when it is full.
 constexpr std::uint32_t kParticleSetsPerPool = 32;
-/// @return What builds the pipeline of a game shader's @p target.
-material::GameShader::PipelineBuilder pipelineBuilderOf(contract::renderer::ShaderTarget target) noexcept {
+/// @return What builds the pipeline of a game shader's @p target, the 3D ones to draw into @p world3D.
+material::GameShader::PipelineBuilder pipelineBuilderOf(contract::renderer::ShaderTarget target,
+                                                        const rendering::World3DFormat& world3D) {
     switch (target) {
         case contract::renderer::ShaderTarget::kShape:
             return &rendering::ShapePass::createMaterialPipeline;
@@ -179,7 +180,13 @@ material::GameShader::PipelineBuilder pipelineBuilderOf(contract::renderer::Shad
         case contract::renderer::ShaderTarget::kScreen:
             return &postprocess::ScreenPass::createMaterialPipeline;
         case contract::renderer::ShaderTarget::kMesh:
-            return &rendering::StaticMeshPass::createMaterialPipeline;
+            return [&world3D](const core::Device& device, const vk::raii::ShaderModule& vertex,
+                              const vk::raii::ShaderModule& fragment, bool /*instanceValues*/,
+                              const pipeline::PipelineLayout& layout, vk::Format /*colorFormat*/,
+                              const vk::raii::PipelineCache* cache, const contract::renderer::RenderState& state) {
+                return rendering::StaticMeshPass::createMaterialPipeline(device, vertex, fragment, layout, world3D,
+                                                                         cache, state);
+            };
         case contract::renderer::ShaderTarget::kSprite:
         case contract::renderer::ShaderTarget::kGlyph:
             break;
@@ -315,6 +322,11 @@ void VulkanRenderer::init(contract::platform::IPlatform& platform) {
     _framebufferSize = platform.getFramebufferSize();
     _physicalDevice = std::make_unique<core::PhysicalDevice>(*_instance, _surface, _config.preferredDeviceType);
     _device = std::make_unique<core::Device>(*_physicalDevice, _config.debugging);
+    const core::PhysicalDevice::Limits& limits = _physicalDevice->getLimits();
+    _world3DFormat = rendering::World3DFormat{
+        .color = kSceneFormat,
+        .samples = rendering::chooseSampleCount(
+            _config.msaa, limits.framebufferColorSampleCounts & limits.framebufferDepthSampleCounts)};
     _swapchain = std::make_unique<presentation::Swapchain>(*_physicalDevice, _surface, *_device, _framebufferSize,
                                                            _config.presentMode);
     _frames = std::make_unique<frame::FrameResources>(*_device, kFramesInFlight, _swapchain->getImages().size());
@@ -491,11 +503,10 @@ void VulkanRenderer::createPasses() {
     auto meshPass =
         std::make_unique<rendering::MeshPass>(*_device, *_allocator, *_shaders, *_layout, _swapchain->getFormat(),
                                               &_pipelineCache->getCache(), kFramesInFlight);
-    auto lines3DPass =
-        std::make_unique<rendering::Lines3DPass>(*_device, *_allocator, *_shaders, *_layout, kSceneFormat, kDepthFormat,
-                                                 &_pipelineCache->getCache(), kFramesInFlight);
+    auto lines3DPass = std::make_unique<rendering::Lines3DPass>(
+        *_device, *_allocator, *_shaders, *_layout, _world3DFormat, &_pipelineCache->getCache(), kFramesInFlight);
     auto staticMeshPass = std::make_unique<rendering::StaticMeshPass>(
-        *_device, *_allocator, *_shaders, *_meshLayout, *_meshDrawSetLayout, kSceneFormat, kDepthFormat,
+        *_device, *_allocator, *_shaders, *_meshLayout, *_meshDrawSetLayout, _world3DFormat,
         &_pipelineCache->getCache(), kFramesInFlight, *_shadowAtlas->getImageView(),
         *_textures.find(_fallbackTexture)->image.getImageView(),
         *_samplers->get(contract::renderer::TextureFilter::kNearest, false));
@@ -539,7 +550,7 @@ void VulkanRenderer::createPasses() {
     if (!_environmentMaps) {
         // Its formats are the 3D pass's, which no swapchain changes.
         _environmentMaps = std::make_unique<rendering::EnvironmentMaps>(
-            *_device, *_allocator, *_shaders, kSceneFormat, kDepthFormat, &_pipelineCache->getCache(), kFramesInFlight);
+            *_device, *_allocator, *_shaders, _world3DFormat, &_pipelineCache->getCache(), kFramesInFlight);
     }
     if (_lines3DPass) {
         _deletionQueue.defer(frameIndex, std::exchange(_lines3DPass, std::move(lines3DPass)));
@@ -873,7 +884,7 @@ void VulkanRenderer::writeScreenSet(const vk::raii::CommandBuffer& commandBuffer
     }
     const vk::Sampler linear = *_samplers->get(contract::renderer::TextureFilter::kLinear, false);
     descriptor::DescriptorWriter{}
-        .writeImage(0, keepDepth && _sceneDepth ? *_sceneDepth->getImageView() : white,
+        .writeImage(0, keepDepth && _sceneBuffers.depth ? *_sceneBuffers.depth->getImageView() : white,
                     *_samplers->get(contract::renderer::TextureFilter::kNearest, false),
                     vk::ImageLayout::eShaderReadOnlyOptimal)
         .writeImage(1, *targets.images.front().getImageView(), linear, vk::ImageLayout::eShaderReadOnlyOptimal)
@@ -989,8 +1000,8 @@ vk::DescriptorSet VulkanRenderer::recordScene(const vk::raii::CommandBuffer& com
                                         .viewSize = viewSize,
                                         .framebufferSize = framebufferSize,
                                         .globals = _globals3D.get(),
-                                        .depth = &_sceneDepth,
-                                        .depthName = "Scene depth",
+                                        .buffers = &_sceneBuffers,
+                                        .name = "Scene",
                                         .lineVertices = _sceneLineVertices,
                                         .keepDepth = keepDepth,
                                         .counted = true});
@@ -1088,21 +1099,67 @@ void VulkanRenderer::drawStaticMesh(const contract::renderer::StaticMeshDraw& dr
     }
 }
 
-const memory::Image& VulkanRenderer::acquireDepth(std::unique_ptr<memory::Image>& slot, std::size_t frameIndex,
-                                                  vk::Extent2D extent, const char* name) {
+const memory::Image& VulkanRenderer::acquireAttachment(std::unique_ptr<memory::Image>& slot, std::size_t frameIndex,
+                                                       vk::Extent2D extent, vk::Format format,
+                                                       vk::SampleCountFlagBits samples, std::string_view name) {
     if (slot) {
         const vk::Extent2D current = slot->getExtent();
         if (current.width == extent.width && current.height == extent.height) {
             return *slot;
         }
-        // The previous frames may still test against it: it goes when they are done.
+        // The previous frames may still draw into it: it goes when they are done.
         _deletionQueue.defer(frameIndex, std::move(slot));
     }
-    slot = std::make_unique<memory::Image>(
-        *_device, *_allocator, extent, kDepthFormat,
-        vk::ImageUsageFlagBits::eDepthStencilAttachment | vk::ImageUsageFlagBits::eSampled);
-    _device->setName(*slot->getImage(), name);
+    vk::ImageUsageFlags usage = format == kDepthFormat ? vk::ImageUsageFlagBits::eDepthStencilAttachment
+                                                       : vk::ImageUsageFlagBits::eColorAttachment;
+    if (samples == vk::SampleCountFlagBits::e1) {
+        usage |= vk::ImageUsageFlagBits::eSampled;
+    } else {
+        // Only the resolved image is kept: a GPU that draws by tiles need not write this one to memory.
+        usage |= vk::ImageUsageFlagBits::eTransientAttachment;
+    }
+    slot = std::make_unique<memory::Image>(*_device, *_allocator, extent, format, usage, 1, samples);
+    _device->setName(*slot->getImage(), std::string{name});
     return *slot;
+}
+
+VulkanRenderer::World3DAttachments VulkanRenderer::acquireWorld3D(const vk::raii::CommandBuffer& commandBuffer,
+                                                                  std::size_t frameIndex, const World3DTarget& target) {
+    const vk::SampleCountFlagBits samples = _world3DFormat.samples;
+    const bool multisampled = samples != vk::SampleCountFlagBits::e1;
+    World3DAttachments made{
+        .color = rendering::colorAttachment(target.color, toClearColor(_clearColor)), .depth = {}, .keptDepth = {}};
+    World3DBuffers& buffers = *target.buffers;
+    if (!multisampled || target.keepDepth) {
+        const memory::Image& depth =
+            acquireAttachment(buffers.depth, frameIndex, target.extent, kDepthFormat, vk::SampleCountFlagBits::e1,
+                              std::format("{} depth", target.name));
+        rendering::transitionImage(commandBuffer, *depth.getImage(),
+                                   multisampled ? rendering::kToResolvedDepth : rendering::kToDepthAttachment);
+        made.depth = rendering::depthAttachment(*depth.getImageView(), 1.0F);
+        if (target.keepDepth) {
+            made.keptDepth = *depth.getImage();
+            made.depth.setStoreOp(vk::AttachmentStoreOp::eStore);
+        }
+    }
+    if (multisampled) {
+        const memory::Image& color =
+            acquireAttachment(buffers.multisampledColor, frameIndex, target.extent, _world3DFormat.color, samples,
+                              std::format("{} multisampled color", target.name));
+        const memory::Image& depth =
+            acquireAttachment(buffers.multisampledDepth, frameIndex, target.extent, kDepthFormat, samples,
+                              std::format("{} multisampled depth", target.name));
+        rendering::transitionImage(commandBuffer, *color.getImage(), rendering::kToMultisampledColor);
+        rendering::transitionImage(commandBuffer, *depth.getImage(), rendering::kToDepthAttachment);
+        made.color = rendering::withResolve(
+            rendering::colorAttachment(*color.getImageView(), toClearColor(_clearColor)), target.color);
+        const vk::ImageView resolved = made.depth.imageView;
+        made.depth = rendering::depthAttachment(*depth.getImageView(), 1.0F);
+        if (target.keepDepth) {
+            made.depth = rendering::withDepthResolve(made.depth, resolved);
+        }
+    }
+    return made;
 }
 
 void VulkanRenderer::recordWorld3D(const vk::raii::CommandBuffer& commandBuffer, std::size_t frameIndex,
@@ -1115,15 +1172,8 @@ void VulkanRenderer::recordWorld3D(const vk::raii::CommandBuffer& commandBuffer,
     rendering::setCamera(uniforms, view.getViewMatrix(), view.getProjection(),
                          std::holds_alternative<contract::renderer::Perspective>(target.view->projection));
     target.globals->update(frameIndex, uniforms);
-    const memory::Image& depth = acquireDepth(*target.depth, frameIndex, target.extent, target.depthName);
-    rendering::transitionImage(commandBuffer, *depth.getImage(), rendering::kToDepthAttachment);
-    const vk::RenderingAttachmentInfo colorAttachment =
-        rendering::colorAttachment(target.color, toClearColor(_clearColor));
-    vk::RenderingAttachmentInfo depthAttachment = rendering::depthAttachment(*depth.getImageView(), 1.0F);
-    if (target.keepDepth) {
-        depthAttachment.setStoreOp(vk::AttachmentStoreOp::eStore);
-    }
-    commandBuffer.beginRendering(rendering::renderingInfo(target.extent, {&colorAttachment, 1}, &depthAttachment));
+    const World3DAttachments attachments = acquireWorld3D(commandBuffer, frameIndex, target);
+    commandBuffer.beginRendering(rendering::renderingInfo(target.extent, {&attachments.color, 1}, &attachments.depth));
     target.globals->bind(commandBuffer, *_layout, frameIndex);
     const contract::renderer::Viewport& area = view.getViewport();
     const vk::Viewport viewport{area.position.x, area.position.y, area.size.x, area.size.y, 0.0F, 1.0F};
@@ -1160,17 +1210,8 @@ void VulkanRenderer::recordWorld3D(const vk::raii::CommandBuffer& commandBuffer,
     }
     _lines3DPass->record(commandBuffer, frameIndex, viewport, scissor, target.lineVertices);
     commandBuffer.endRendering();
-    if (target.keepDepth) {
-        // For the screen effects: DEPTH_TEXTURE.
-        rendering::transitionImage(
-            commandBuffer, *depth.getImage(),
-            rendering::ImageTransition{.oldLayout = vk::ImageLayout::eDepthAttachmentOptimal,
-                                       .newLayout = vk::ImageLayout::eShaderReadOnlyOptimal,
-                                       .srcStage = vk::PipelineStageFlagBits2::eLateFragmentTests,
-                                       .srcAccess = vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
-                                       .dstStage = vk::PipelineStageFlagBits2::eFragmentShader,
-                                       .dstAccess = vk::AccessFlagBits2::eShaderSampledRead,
-                                       .aspect = vk::ImageAspectFlagBits::eDepth});
+    if (attachments.keptDepth) {
+        rendering::transitionImage(commandBuffer, attachments.keptDepth, rendering::kDepthToShaderRead);
     }
 }
 
@@ -1459,8 +1500,8 @@ void VulkanRenderer::recordPreview(const vk::raii::CommandBuffer& commandBuffer,
                                     .viewSize = glm::vec2{0.0F},
                                     .framebufferSize = size,
                                     .globals = _previewGlobals3D.get(),
-                                    .depth = &_previewDepth,
-                                    .depthName = "Preview depth",
+                                    .buffers = &_previewBuffers,
+                                    .name = "Preview",
                                     .lineVertices = _lines3D.size()});
     }
     if (_previewWorld2D || !_preview3D) {
@@ -1846,7 +1887,7 @@ rendering::MaterialBinding VulkanRenderer::findMaterial(contract::renderer::Mate
     const contract::renderer::RenderState state = found->getRenderState().value_or(shader->getRenderState());
     const pipeline::GraphicsPipeline* pipeline = shader->getPipeline(
         target, *_device, *layout, colorFormat == vk::Format::eUndefined ? kSceneFormat : colorFormat,
-        &_pipelineCache->getCache(), pipelineBuilderOf(target), state);
+        &_pipelineCache->getCache(), pipelineBuilderOf(target, _world3DFormat), state);
     if (pipeline == nullptr) {
         return {};
     }

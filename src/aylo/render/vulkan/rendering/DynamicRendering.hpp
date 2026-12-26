@@ -93,6 +93,41 @@ inline constexpr ImageTransition kToDepthAttachment{
     .dstAccess = vk::AccessFlagBits2::eDepthStencilAttachmentRead | vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
     .aspect = vk::ImageAspectFlagBits::eDepth,
 };
+
+/// @brief A multisampled colour buffer, contents discarded, to colour attachment: waits for the resolve of the previous
+/// frame that used it.
+inline constexpr ImageTransition kToMultisampledColor{
+    .oldLayout = vk::ImageLayout::eUndefined,
+    .newLayout = vk::ImageLayout::eColorAttachmentOptimal,
+    .srcStage = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+    .srcAccess = vk::AccessFlagBits2::eColorAttachmentWrite,
+    .dstStage = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+    .dstAccess = vk::AccessFlagBits2::eColorAttachmentRead | vk::AccessFlagBits2::eColorAttachmentWrite,
+};
+
+/// @brief The image a multisampled depth buffer is resolved into, contents discarded, to depth attachment. A resolve is
+/// done, for depth as for colour, by the colour attachment output stage; waits for the effects that sampled it.
+inline constexpr ImageTransition kToResolvedDepth{
+    .oldLayout = vk::ImageLayout::eUndefined,
+    .newLayout = vk::ImageLayout::eDepthAttachmentOptimal,
+    .srcStage = vk::PipelineStageFlagBits2::eColorAttachmentOutput | vk::PipelineStageFlagBits2::eFragmentShader,
+    .srcAccess = vk::AccessFlagBits2::eColorAttachmentWrite,
+    .dstStage = vk::PipelineStageFlagBits2::eColorAttachmentOutput | vk::PipelineStageFlagBits2::eLateFragmentTests,
+    .dstAccess = vk::AccessFlagBits2::eColorAttachmentWrite | vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
+    .aspect = vk::ImageAspectFlagBits::eDepth,
+};
+
+/// @brief The depth of the 3D world, drawn or resolved into, to sampled by the screen effects (DEPTH_TEXTURE).
+inline constexpr ImageTransition kDepthToShaderRead{
+    .oldLayout = vk::ImageLayout::eDepthAttachmentOptimal,
+    .newLayout = vk::ImageLayout::eShaderReadOnlyOptimal,
+    .srcStage = vk::PipelineStageFlagBits2::eLateFragmentTests | vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+    .srcAccess = vk::AccessFlagBits2::eDepthStencilAttachmentWrite | vk::AccessFlagBits2::eColorAttachmentWrite,
+    .dstStage = vk::PipelineStageFlagBits2::eFragmentShader,
+    .dstAccess = vk::AccessFlagBits2::eShaderSampledRead,
+    .aspect = vk::ImageAspectFlagBits::eDepth,
+};
+
 /// @brief Color attachment to presentable: after the attachment writes; presentation itself waits on a semaphore.
 inline constexpr ImageTransition kColorAttachmentToPresent{
     .oldLayout = vk::ImageLayout::eColorAttachmentOptimal,
@@ -121,6 +156,11 @@ inline constexpr ImageTransition kColorAttachmentToPresent{
 /// multisampled contents are then discarded (DONT_CARE): only the resolved image is kept.
 [[nodiscard]] AYLO_RENDER_VULKAN_API vk::RenderingAttachmentInfo withResolve(vk::RenderingAttachmentInfo attachment,
                                                                              vk::ImageView resolveView);
+
+/// @return @p attachment, multisampled depth, resolved into @p resolveView at the end of rendering: the first sample of
+/// each pixel, the one mode every device has (an average of depths is the depth of nothing).
+[[nodiscard]] AYLO_RENDER_VULKAN_API vk::RenderingAttachmentInfo withDepthResolve(
+    vk::RenderingAttachmentInfo attachment, vk::ImageView resolveView);
 
 /// @return What vkCmdBeginRendering needs: the whole @p extent as render area, one layer, @p colors and the optional
 /// @p depth. The result points to @p colors and @p depth: keep them alive until beginRendering().

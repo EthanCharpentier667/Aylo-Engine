@@ -65,6 +65,7 @@ PhysicalDevice::Limits queryLimits(const vk::raii::PhysicalDevice& physicalDevic
         .minUniformBufferOffsetAlignment = limits.minUniformBufferOffsetAlignment,
         .maxPushConstantsSize = limits.maxPushConstantsSize,
         .framebufferColorSampleCounts = limits.framebufferColorSampleCounts,
+        .framebufferDepthSampleCounts = limits.framebufferDepthSampleCounts,
         .timestampPeriod = limits.timestampPeriod,
         .maxImageDimension2D = limits.maxImageDimension2D,
         .maxSamplerAnisotropy = limits.maxSamplerAnisotropy,

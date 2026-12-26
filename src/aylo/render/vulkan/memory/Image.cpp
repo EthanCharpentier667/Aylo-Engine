@@ -22,7 +22,7 @@ namespace {
 /// @return A 2D image of @p extent, after checking it.
 /// @throws std::invalid_argument If a side of @p extent is 0, which Vulkan does not allow.
 vma::raii::Image createImage(const Allocator& allocator, vk::Extent2D extent, vk::Format format,
-                             vk::ImageUsageFlags usage, std::uint32_t mipLevels) {
+                             vk::ImageUsageFlags usage, std::uint32_t mipLevels, vk::SampleCountFlagBits samples) {
     if (extent.width == 0 || extent.height == 0) {
         throw std::invalid_argument("Image extent must not be 0");
     }
@@ -35,7 +35,7 @@ vma::raii::Image createImage(const Allocator& allocator, vk::Extent2D extent, vk
                                      .setExtent(vk::Extent3D{extent, 1})
                                      .setMipLevels(mipLevels)
                                      .setArrayLayers(1)
-                                     .setSamples(vk::SampleCountFlagBits::e1)
+                                     .setSamples(samples)
                                      .setTiling(vk::ImageTiling::eOptimal)
                                      .setUsage(usage)
                                      .setSharingMode(vk::SharingMode::eExclusive)
@@ -68,8 +68,8 @@ vk::raii::ImageView createView(const core::Device& device, vk::Image image, vk::
 }  // namespace
 
 Image::Image(const core::Device& device, const Allocator& allocator, vk::Extent2D extent, vk::Format format,
-             vk::ImageUsageFlags usage, std::uint32_t mipLevels)
-    : _image{createImage(allocator, extent, format, usage, mipLevels)},
+             vk::ImageUsageFlags usage, std::uint32_t mipLevels, vk::SampleCountFlagBits samples)
+    : _image{createImage(allocator, extent, format, usage, mipLevels, samples)},
       _view{createView(device, *_image, format, mipLevels)},
       _extent{extent},
       _format{format},

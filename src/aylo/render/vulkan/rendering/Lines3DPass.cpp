@@ -36,8 +36,8 @@ static_assert(sizeof(LineVertex3D) == 28 && offsetof(LineVertex3D, color) == 12,
 
 /// @return The lines pipeline.
 pipeline::GraphicsPipeline createPipeline(const core::Device& device, pipeline::ShaderCache& shaders,
-                                          const pipeline::PipelineLayout& layout, vk::Format colorFormat,
-                                          vk::Format depthFormat, const vk::raii::PipelineCache* cache) {
+                                          const pipeline::PipelineLayout& layout, const World3DFormat& format,
+                                          const vk::raii::PipelineCache* cache) {
     const std::array bindings{vk::VertexInputBindingDescription{0, sizeof(LineVertex3D), vk::VertexInputRate::eVertex}};
     const std::array attributes{
         vk::VertexInputAttributeDescription{0, 0, vk::Format::eR32G32B32Sfloat, offsetof(LineVertex3D, position)},
@@ -49,8 +49,9 @@ pipeline::GraphicsPipeline createPipeline(const core::Device& device, pipeline::
         .setVertexInput(bindings, attributes)
         .setTopology(vk::PrimitiveTopology::eLineList)
         .setBlend(pipeline::GraphicsPipeline::BlendMode::kPremultipliedAlpha)
-        .setColorFormat(colorFormat)
-        .setDepth(depthFormat, true)
+        .setColorFormat(format.color)
+        .setDepth(format.depth, true)
+        .setSamples(format.samples)
         .setLayout(layout)
         .build(device, cache);
 }
@@ -58,10 +59,10 @@ pipeline::GraphicsPipeline createPipeline(const core::Device& device, pipeline::
 }  // namespace
 
 Lines3DPass::Lines3DPass(const core::Device& device, const memory::Allocator& allocator, pipeline::ShaderCache& shaders,
-                         const pipeline::PipelineLayout& layout, vk::Format colorFormat, vk::Format depthFormat,
+                         const pipeline::PipelineLayout& layout, const World3DFormat& format,
                          const vk::raii::PipelineCache* cache, std::size_t framesInFlight)
     : _allocator{&allocator},
-      _pipeline{createPipeline(device, shaders, layout, colorFormat, depthFormat, cache)},
+      _pipeline{createPipeline(device, shaders, layout, format, cache)},
       _vertices(framesInFlight),
       _counts(framesInFlight, 0) {
     device.setName(*_pipeline.getPipeline(), "Lines 3D pipeline");
