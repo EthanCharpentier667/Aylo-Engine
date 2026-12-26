@@ -187,5 +187,6 @@ doing it by hand from memory skips rules (labels, project fields, template, comm
 | add, bump or use a third-party package (`add_requires`, `add_packages` in an `xmake.lua`) | `check-libraries` |
 | write or change a game in Luau | `luau-gameplay` |
 | file issues, an epic, sub-issues, dependencies | `plan-issues` |
+| hear "grill me" or "challenge this plan", or meet a design fork that the issue, the docs and the code do not settle | `grill-me` |
 
 The skills chain: a feature PR goes `add-*` -> `write-manual` -> `verify` -> `commit-split` -> `open-pr`.
