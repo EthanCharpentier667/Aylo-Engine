@@ -326,8 +326,9 @@ task("package-release")
         if option.get("no-manual") then
             cprint("${yellow}warning: --no-manual: the zip has no offline manual")
         else
-            os.vrunv(uvx.program, {"zensical", "build", "-f", path.join(rootdir, "manual", "mkdocs.yml")})
-            os.cp(path.join(rootdir, "manual", "site"), path.join(stage, "manual"))
+            -- With the version of this zip, and links that open without a server (manual/build.py).
+            os.vrunv(uvx.program, {"--from", "zensical", "python", path.join(rootdir, "manual", "build.py"), "offline",
+                                   "--version", version, "--out", path.join(stage, "manual")})
         end
 
         -- Strips what is not yet, keeping the debug information of what has some in the symbols zip.

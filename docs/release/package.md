@@ -22,7 +22,7 @@ aylo-engine-<version>-<os>-<arch>/
 ├── templates/game/          a game that runs, from examples/games/template/game/
 ├── templates/star_catcher/  the manual's Quickstart game, from examples/games/star_catcher/game/
 ├── templates/atelier/       the 3D demo, from examples/games/atelier/game/
-├── manual/                  the manual, built for offline reading
+├── manual/                  the manual, built for offline reading, with the version of the zip
 ├── README.md  LICENSE  VERSION
 └── manifest.json
 ```

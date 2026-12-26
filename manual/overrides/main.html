@@ -1,0 +1,9 @@
+{#- The base page, with a notice on every page of a manual that is not the last release's (manual/build.py). -#}
+{% extends "base.html" %}
+
+{% block announce -%}
+  {%- if config.extra.aylo_notice -%}
+    {{ config.extra.aylo_notice }}
+    <a href="{{ config.extra.aylo_notice_link }}"><strong>{{ config.extra.aylo_notice_text }}</strong></a>
+  {%- endif -%}
+{%- endblock %}

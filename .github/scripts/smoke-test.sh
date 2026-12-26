@@ -54,6 +54,7 @@ for file in manifest.json README.md VERSION templates/game/project.luau runtime/
             editor/licenses/THIRD_PARTY_NOTICES.md manual/index.html; do
     if [ -f "$root/$file" ]; then ok "has $file"; else fail "missing $file"; fi
 done
+if grep -q "$(cat "$root/VERSION")" "$root/manual/index.html" 2>/dev/null; then ok "the manual names its version"; else fail "manual/index.html does not name the version of VERSION"; fi
 for file in runtime/aylo-runtime tools/aylo-sign editor/aylo-editor editor/aylo-runtime; do
     if [ -x "$root/$file" ]; then ok "$file is executable"; else fail "$file is missing or not executable"; fi
 done
