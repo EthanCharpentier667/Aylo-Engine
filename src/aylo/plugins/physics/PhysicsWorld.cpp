@@ -281,6 +281,7 @@ std::vector<ecs::Entity> PhysicsWorld::endBodyPass() {
         destroyed.push_back(detail::entityFromBits(entry->first));
         entry = _impl->bodies.erase(entry);
     }
+    std::erase_if(_impl->refused, [this](const auto& refusal) { return refusal.second.seenPass != _impl->pass; });
     _impl->contacts.forgetGroups([this](std::uint64_t entity) { return !_impl->bodies.contains(entity); });
     return destroyed;
 }

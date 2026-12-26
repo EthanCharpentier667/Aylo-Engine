@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <glm/ext/vector_float2.hpp>
 #include <glm/ext/vector_float3.hpp>
 #include <vector>
@@ -16,6 +17,7 @@
 #include "aylo/contract/renderer/drawing/Shape.hpp"
 #include "plugins/physics/Collider.hpp"
 #include "plugins/physics/Collider3D.hpp"
+#include "plugins/physics/ColliderAssets.hpp"
 #include "plugins/physics/Joint.hpp"
 #include "plugins/physics/Joint3D.hpp"
 #include "plugins/physics/debug/Export.hpp"
@@ -34,11 +36,17 @@ namespace aylo::plugins::physics::debug {
 [[nodiscard]] AYLO_PLUGIN_PHYSICS_DEBUG_API std::vector<contract::renderer::Shape> debugVelocityArrow(
     glm::vec2 from, glm::vec2 velocity, float scale, contract::renderer::Color color, float thickness);
 
+/// @brief The most triangles of a mesh or a height field collider the debug view draws one by one.
+inline constexpr std::size_t kMaxDebugTriangles = 20'000;
+
 /// @return The wireframe of a 3D collider where its entity is, in metres: a box's 12 edges, a sphere's three great
 /// circles, a capsule's two end circles, four sides and the arcs of its caps, turned with the entity (not scaled) and
-/// moved by the collider's offset. A sensor is drawn at half the colour's opacity.
+/// moved by the collider's offset; a mesh's or a height field's triangles, or their bounding box when they are more
+/// than kMaxDebugTriangles or not read yet. A sensor is drawn at half the colour's opacity.
+/// @param geometry The entry of a mesh's or a height field's Collider3D::asset; null when there is none.
 [[nodiscard]] AYLO_PLUGIN_PHYSICS_DEBUG_API contract::renderer::Lines3D debugCollider3DLines(
-    const Collider3D& collider, const transform::GlobalTransform3D& transform, contract::renderer::Color color);
+    const Collider3D& collider, const transform::GlobalTransform3D& transform, contract::renderer::Color color,
+    const ColliderAssets::Entry* geometry = nullptr);
 
 /// @return An arrow from @p from along @p velocity, as long as the distance covered in @p scale seconds, in the 3D
 /// world: its shaft and two strokes of its head. No points for a speed too small to draw.

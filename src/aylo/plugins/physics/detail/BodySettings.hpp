@@ -41,16 +41,21 @@ namespace aylo::plugins::physics::detail {
     std::uint64_t userData);
 
 /// @brief Builds a 3D collider's Jolt shape: a box, a sphere or a capsule along Y, moved by its offset. In metres.
-/// @throws exceptions::PhysicsException When the shape's size, radius or half height is not positive.
-[[nodiscard]] AYLO_PLUGIN_PHYSICS_API JPH::RefConst<JPH::Shape> makeShape3D(const Collider3D& collider);
+/// @param geometry The shape of a mesh or a height field (GeometryShapes); null for the others.
+/// @throws exceptions::PhysicsException When the shape's size, radius or half height is not positive, or it is a mesh
+/// or a height field without its geometry, as in a scene query.
+[[nodiscard]] AYLO_PLUGIN_PHYSICS_API JPH::RefConst<JPH::Shape> makeShape3D(
+    const Collider3D& collider, const JPH::RefConst<JPH::Shape>& geometry = nullptr);
 
 /// @brief Builds the creation settings of a 3D entity's body, free to move and turn along every axis.
 /// @param collider The entity's shape and material.
 /// @param body How it moves, or nullptr for a static body.
 /// @param transform Where it is, in metres, Y up.
 /// @param userData Stored on the body to find the entity back (Entity::getBits()).
-/// @throws exceptions::PhysicsException As makeBodySettings().
+/// @param geometry The shape of a mesh or a height field (GeometryShapes); null for the others.
+/// @throws exceptions::PhysicsException As makeBodySettings(), or when a mesh or a height field is dynamic.
 [[nodiscard]] AYLO_PLUGIN_PHYSICS_API JPH::BodyCreationSettings makeBodySettings3D(
-    const Collider3D& collider, const RigidBody* body, const transform::Transform3D& transform, std::uint64_t userData);
+    const Collider3D& collider, const RigidBody* body, const transform::Transform3D& transform, std::uint64_t userData,
+    const JPH::RefConst<JPH::Shape>& geometry = nullptr);
 
 }  // namespace aylo::plugins::physics::detail

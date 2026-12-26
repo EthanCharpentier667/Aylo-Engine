@@ -123,12 +123,14 @@ plugin("audio", {"contract-audiodevice", "plugin-transform"})
     add_headerfiles("audio/**.hpp", "audio/**.tpp")
     add_packages("nlohmann_json")  -- the import files of the sounds
 
-plugin("physics", {"plugin-transform"})
+plugin("physics", {"plugin-transform", "model"})
     add_files("physics/**.cpp|debug/**.cpp")
     add_files("physics/PhysicsForms.luau")
     add_headerfiles("physics/**.hpp|debug/**.hpp", "physics/**.tpp")
     -- The physics engine. Private: only physics .cpp files and physics/detail/ include Jolt.
     add_packages("joltphysics")
+    -- Reads the images of the height fields. Private: only physics/ColliderAssets.cpp includes it.
+    add_packages("stb")
 
 plugin("physics-debug", {"plugin-physics", "plugin-graphics", "plugin-input", "plugin-shape", "plugin-transform"})
     add_files("physics/debug/**.cpp")

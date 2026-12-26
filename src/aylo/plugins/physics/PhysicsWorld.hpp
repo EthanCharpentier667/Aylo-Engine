@@ -14,12 +14,14 @@
 #include <glm/ext/vector_float4.hpp>
 #include <memory>
 #include <optional>
+#include <string_view>
 #include <vector>
 
 #include "aylo/ecs/entity/Entity.hpp"
 #include "aylo/ecs/resource/ResourceTraits.hpp"
 #include "plugins/physics/Collider.hpp"
 #include "plugins/physics/Collider3D.hpp"
+#include "plugins/physics/ColliderAssets.hpp"
 #include "plugins/physics/Export.hpp"
 #include "plugins/physics/Joint.hpp"
 #include "plugins/physics/Joint3D.hpp"
@@ -306,9 +308,15 @@ class AYLO_PLUGIN_PHYSICS_API PhysicsWorld {
     /// @{
 
     /// @brief Creates the entity's 3D body from its components, replacing the body it had (of either family).
-    /// @throws exceptions::PhysicsException When the components are invalid or the world holds maxBodies bodies.
+    /// @param geometry For a mesh or a height field, the entry of its Collider3D::asset, read (ColliderAssets::read());
+    /// null when there is none. Read during the call only; its triangles are shared by the bodies that use it.
+    /// @throws exceptions::PhysicsException When the components are invalid (a dynamic mesh, a geometry that is missing
+    /// or could not be read) or the world holds maxBodies bodies.
     PhysicsHandle createBody3D(ecs::Entity entity, const Collider3D& collider, const RigidBody* body,
-                               const transform::Transform3D& at);
+                               const transform::Transform3D& at, const ColliderAssets::Entry* geometry = nullptr);
+    /// @brief Leaves an entity without a body in the current body pass, because its components cannot make one.
+    /// @return Whether the reason is new for this entity, to report it once.
+    bool refuseBody3D(ecs::Entity entity, std::string_view reason);
     /// @brief Marks the entity's 3D body as seen by the current body pass, as touchBody().
     /// @return False when its body must be created: it has none, its body is a 2D one, or it gained or lost its
     /// RigidBody since.

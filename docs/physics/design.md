@@ -47,13 +47,15 @@ src/aylo/plugins/physics/          namespace aylo::plugins::physics
 ├── Collider.hpp, RigidBody.hpp     what gameplay writes
 ├── Velocity.hpp                    opt-in speed, read and written back
 ├── PhysicsHandle.hpp               internal: entity → body
+├── ColliderAssets.hpp/.cpp         the triangles and heights of the mesh and height field colliders (section 15)
 ├── Joint.hpp, Joint3D.hpp          what links two bodies (section 16)
 ├── CollisionEvents.hpp             CollisionStarted/Ended, TriggerEntered/Exited
 ├── QueryFilter.hpp                 what a scene query sees
 ├── MoveAndSlide.hpp/.cpp           kinematic move for predicted systems
 ├── ComponentOptions.hpp            how Collider and RigidBody are registered (replicated)
 ├── exceptions/PhysicsExceptions.hpp
-├── detail/                         Jolt only: runtime, math, layers, body settings, contacts, joints, query filters
+├── detail/                         Jolt only: runtime, math, layers, body settings, contacts, joints, query filters,
+│                                   geometry shapes
 └── debug/                          namespace physics::debug: PhysicsDebug, PhysicsDebugSettings, PhysicsDebugPlugin
 ```
 
@@ -91,7 +93,7 @@ All are plain data, reflected with `AYLO_ECS_COMPONENT`, so they can be replicat
 | `RigidBody` | gameplay | every change | `kStatic` / `kKinematic` / `kDynamic`, mass, damping, gravity scale, `fixedRotation`, `continuousCollision` |
 | `Velocity` | gameplay and the plugin | no | linear (units/s) and angular (rad/s) speed; opt-in |
 | `PhysicsHandle` | the plugin | no | the Jolt body id, meaningful in its own world only |
-| `Collider3D` | gameplay | every change | the 3D family's collider: `kBox` size (vec3), `kSphere` radius, `kCapsule` radius + halfHeight, offset (vec3), and the same material and layer fields |
+| `Collider3D` | gameplay | every change | the 3D family's collider: `kBox` size (vec3), `kSphere` radius, `kCapsule` radius + halfHeight, `kMesh` and `kHeightfield` asset + size, offset (vec3), and the same material and layer fields |
 | `Velocity3D` | gameplay and the plugin | no | linear (m/s) and angular (rad/s around each world axis) vec3; opt-in, as `Velocity` |
 | `Joint`, `Joint3D` | gameplay | no | links the entity's body to another one or to the world: [section 16](#16-joints) |
 
@@ -419,6 +421,20 @@ both gets a 3D body (the 2D queries of the systems skip an entity with a `Collid
 - **Queries.** `raycast3D` and `raycastAll3D`, `shapeCast3D` (a `Collider3D` shape swept with a rotation, as a quaternion
   x, y, z, w: `RShapeCast::sFromWorldTransform`) and `overlap3D` (`CollideShape`, placed by the shape's centre of mass),
   in `PhysicsWorld3D.cpp`.
+- **Meshes and height fields.** `Collider3D::asset` names an entry of the `ColliderAssets` resource: a model's triangles
+  (read by the `model` module, so a server reads the files a client draws) or heights (an image read by `stb_image`, 16
+  bits kept, or a list the game gives). Both sides have the resource. An entry is read when the first body needs it, not
+  when it is asked for: a capsule that names a model to draw asks for its collider too (`AssetLoaders`), and must not
+  pay for it.
+    - `createBody3D` takes the entry; `detail/GeometryShapes` builds its Jolt shape once per asset and world. A mesh is
+      wrapped in a `ScaledShape` for a `size` other than 1; a height field is built for its size, since Jolt's grid is
+      in metres. Jolt wants square grids of whole blocks: the samples past the field's own are holes
+      (`cNoCollisionValue`).
+    - They are never dynamic: Jolt has no volume to weigh and does not collide two meshes. `makeBodySettings3D` throws,
+      and the plugin turns any failure of these two shapes into one message per entity and reason
+      (`PhysicsWorld::refuseBody3D`), without a body: a missing file must not stop a game. The other shapes still throw.
+    - Their bodies set `mEnhancedInternalEdgeRemoval`, or a ball rolling over the edge between two triangles bumps.
+    - A query cannot use them as its shape (`shapeCast3D`, `overlap3D`, `moveAndSlide3D`).
 - **Character controller.** `moveAndSlide3D()` (`MoveAndSlide.cpp`) moves a `Collider3D` upright by a delta without
   stepping the world, like `moveAndSlide`, and returns a `Slide3DResult` (`position`, `grounded`, `groundNormal`,
   `ground`). It is built on `shapeCast3D` alone, not Jolt's `CharacterVirtual`, so it keeps no state and gives the same
@@ -435,10 +451,11 @@ both gets a 3D body (the 2D queries of the systems skip an entity with a `Collid
   A cast down of twice the skin then tells whether it is grounded, on what, and the ground's normal. The game adds the
   gravity to the delta: the function keeps no velocity.
 - **Debug view.** `aylo.PhysicsDebug.Draw` draws 3D colliders (box edges, three great circles for a sphere, the outline
-  of a capsule) and velocity arrows as `Lines3D`, when the renderer draws 3D. The renderer keeps the 3D lines until
+  of a capsule, the edges of a mesh or a height field up to 20,000 triangles, then its box) and velocity arrows as `Lines3D`, when the renderer draws 3D. The renderer keeps the 3D lines until
   the frame ends, so the system needs no place among the 3D draws.
 - **From scripts.** `aylo.physics.raycast3D`, `shapeCast3D`, `overlap3D`, `moveAndSlide3D`, `applyForce3D`,
-  `applyImpulse3D`, `applyTorque3D` and `setGravity3D`.
+  `applyImpulse3D`, `applyTorque3D` and `setGravity3D`; `loadCollider` and `addHeights`, behind the forms
+  `engine.assets.collider` and `engine.assets.heightfield`.
 
 The world's Jolt objects are in `detail/WorldImpl.hpp`, shared by `PhysicsWorld.cpp` (2D), `PhysicsWorld3D.cpp` and
 `PhysicsWorldJoints.cpp`.

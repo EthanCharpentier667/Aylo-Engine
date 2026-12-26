@@ -9,10 +9,16 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <glm/common.hpp>
 #include <glm/ext/scalar_constants.hpp>
 #include <glm/ext/vector_float2.hpp>
 #include <glm/ext/vector_float3.hpp>
 #include <glm/geometric.hpp>
+#include <limits>
+#include <set>
+#include <utility>
 #include <vector>
 
 #include "aylo/contract/renderer/drawing/Color.hpp"
@@ -20,6 +26,7 @@
 #include "aylo/contract/renderer/drawing/Shape.hpp"
 #include "plugins/physics/Collider.hpp"
 #include "plugins/physics/Collider3D.hpp"
+#include "plugins/physics/ColliderAssets.hpp"
 #include "plugins/physics/Joint.hpp"
 #include "plugins/physics/Joint3D.hpp"
 #include "plugins/transform/Transform.hpp"
@@ -61,6 +68,59 @@ void addBox(std::vector<glm::vec3>& points, const glm::vec3& center, const glm::
             if ((index & axis) == 0) {
                 points.push_back(corner(index));
                 points.push_back(corner(index | axis));
+            }
+        }
+    }
+}
+
+/// @brief Appends the edges of a model's triangles scaled by @p scale around @p center, each once when its triangles
+/// share their vertices; its bounding box when there are too many.
+void addMesh(std::vector<glm::vec3>& points, const ColliderMesh& mesh, const glm::vec3& center,
+             const glm::vec3& scale) {
+    if (mesh.indices.size() / 3 > kMaxDebugTriangles) {
+        glm::vec3 low{std::numeric_limits<float>::max()};
+        glm::vec3 high{std::numeric_limits<float>::lowest()};
+        for (const glm::vec3& vertex : mesh.vertices) {
+            low = glm::min(low, vertex);
+            high = glm::max(high, vertex);
+        }
+        addBox(points, center + ((low + high) * 0.5F * scale), (high - low) * 0.5F * scale);
+        return;
+    }
+    std::set<std::pair<std::uint32_t, std::uint32_t>> drawn;
+    for (std::size_t first = 0; first + 2 < mesh.indices.size(); first += 3) {
+        for (std::size_t corner = 0; corner < 3; ++corner) {
+            const std::uint32_t from = mesh.indices.at(first + corner);
+            const std::uint32_t to = mesh.indices.at(first + ((corner + 1) % 3));
+            if (drawn.emplace(std::min(from, to), std::max(from, to)).second) {
+                points.push_back(center + (mesh.vertices.at(from) * scale));
+                points.push_back(center + (mesh.vertices.at(to) * scale));
+            }
+        }
+    }
+}
+
+/// @brief Appends the grid of a height field that spans @p size around @p center: its rows and columns, or its box when
+/// it has too many triangles.
+void addHeights(std::vector<glm::vec3>& points, const ColliderHeights& field, const glm::vec3& center,
+                const glm::vec3& size) {
+    if (2 * static_cast<std::size_t>(field.columns - 1) * (field.rows - 1) > kMaxDebugTriangles) {
+        addBox(points, center, size * 0.5F);
+        return;
+    }
+    const auto at = [&](std::uint32_t column, std::uint32_t row) {
+        const glm::vec3 share{static_cast<float>(column) / static_cast<float>(field.columns - 1),
+                              field.heights.at((static_cast<std::size_t>(row) * field.columns) + column),
+                              static_cast<float>(row) / static_cast<float>(field.rows - 1)};
+        return center + ((share - 0.5F) * size);
+    };
+    for (std::uint32_t row = 0; row < field.rows; ++row) {
+        for (std::uint32_t column = 0; column < field.columns; ++column) {
+            if (column + 1 < field.columns) {
+                points.insert(points.end(), {at(column, row), at(column + 1, row)});
+            }
+            if (row + 1 < field.rows) {
+                points.insert(points.end(), {at(column, row), at(column, row + 1)});
             }
         }
     }
@@ -138,7 +198,8 @@ std::vector<contract::renderer::Shape> debugVelocityArrow(glm::vec2 from, glm::v
 
 contract::renderer::Lines3D debugCollider3DLines(const Collider3D& collider,
                                                  const transform::GlobalTransform3D& transform,
-                                                 contract::renderer::Color color) {
+                                                 contract::renderer::Color color,
+                                                 const ColliderAssets::Entry* geometry) {
     if (collider.sensor) {
         color.w *= kSensorOpacity;
     }
@@ -177,6 +238,18 @@ contract::renderer::Lines3D debugCollider3DLines(const Collider3D& collider,
             addArc(lines.points, bottom, kZ, kY, collider.radius, kHalfTurn, kTurn);
             break;
         }
+        case Shape3DType::kMesh:
+            if (geometry != nullptr && geometry->mesh != nullptr) {
+                addMesh(lines.points, *geometry->mesh, center, collider.size);
+            }
+            break;
+        case Shape3DType::kHeightfield:
+            if (geometry != nullptr && geometry->heights != nullptr) {
+                addHeights(lines.points, *geometry->heights, center, collider.size);
+            } else {
+                addBox(lines.points, center, collider.size * 0.5F);
+            }
+            break;
     }
     return lines;
 }
