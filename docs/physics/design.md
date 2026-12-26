@@ -552,12 +552,16 @@ both gets a 3D body (the 2D queries of the systems skip an entity with a `Collid
      slides along its level normal instead, so a wall or a steep slope is never climbed.
   2. **Step**, only when a wall stopped the move and `stepHeight` is above 0: up by the step height (a ceiling stops it),
      across again, then down onto ground no steeper than `maxSlope`. It is kept only if it lands on ground and goes
-     further across than the plain move.
+     further across than the plain move. A walk goes a few centimetres a tick: the round bottom of a capsule then comes
+     down on the edge of the stair, whose normal is steep. It is taken past the edge, just as far as it needs to stand on
+     the top (a third of its radius at most, for 45 degrees), and lands there if that is ground. So a step does not
+     depend on the speed.
   3. **Vertical** (the delta's Y): walkable ground stops it (a fall lands and does not drift down a gentle slope);
      a steeper surface slides it down.
 
-  A cast down of twice the skin then tells whether it is grounded, on what, and the ground's normal. The game adds the
-  gravity to the delta: the function keeps no velocity.
+  A cast down of twice the skin then tells whether it is grounded, on what, and the ground's normal. Nearer than a skin (it
+  rolled over an edge, or the ground rose under it), it goes back up to a skin: a lift would stop against a shape it
+  touches. The game adds the gravity to the delta: the function keeps no velocity.
 - **Debug view.** `aylo.PhysicsDebug.Draw` draws 3D colliders (box edges, three great circles for a sphere, the outline
   of a capsule, the edges of a mesh or a height field up to 20,000 triangles, then its box) and velocity arrows as `Lines3D`, when the renderer draws 3D. The renderer keeps the 3D lines until
   the frame ends, so the system needs no place among the 3D draws.

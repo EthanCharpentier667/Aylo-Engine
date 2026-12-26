@@ -134,19 +134,39 @@ struct Mover3D {
         return pass;
     }
 
+    /// @return Where a round shape at @p position, over an edge it touches with the steep normal @p edge, has the top
+    /// of that edge under it: a slow walk only brings it a few centimetres past the edge, on the side of its round
+    /// bottom.
+    [[nodiscard]] glm::vec3 passEdge(const glm::vec3& position, const glm::vec3& edge) const {
+        const glm::vec3 level{-edge.x, 0.0F, -edge.z};
+        const float steepness = glm::length(level);
+        if (shape->shape == Shape3DType::kBox || steepness <= kMinMove) {
+            return position;
+        }
+        const float standable = std::sqrt(1.0F - (minGroundY * minGroundY));  // how far the normal of ground leans
+        const float distance = (shape->radius * std::max(steepness - standable, 0.0F)) + settings->skin;
+        return slide(position, level / steepness * distance, false).position;
+    }
+
     /// @brief Tries to step over what stopped @p blocked: up by the step height, across by @p across, down onto
     /// ground. @return Where the step lands, or nothing if it goes no further or lands on no ground.
     [[nodiscard]] std::optional<glm::vec3> step(const glm::vec3& from, const glm::vec3& across,
                                                 const glm::vec3& blocked) const {
         const Pass3D up = slide(from, kUp * settings->stepHeight, false);
-        const Pass3D side = slide(up.position, across, false);
+        glm::vec3 over = slide(up.position, across, false).position;
         const float raised = up.position.y - from.y;
-        const std::optional<PhysicsWorld::RayHit3D> below =
-            world->shapeCast3D(*shape, side.position, kUpright, -kUp, raised + settings->skin, *filter);
+        const auto landing = [&] {
+            return world->shapeCast3D(*shape, over, kUpright, -kUp, raised + settings->skin, *filter);
+        };
+        std::optional<PhysicsWorld::RayHit3D> below = landing();
+        if (below && !isGround(below->normal)) {
+            over = passEdge(over, below->normal);
+            below = landing();
+        }
         if (!below || !isGround(below->normal)) {
             return std::nullopt;  // the step is a ledge over nothing, or a slope too steep
         }
-        const glm::vec3 landed = side.position - (kUp * std::max(below->distance - settings->skin, 0.0F));
+        const glm::vec3 landed = over - (kUp * std::max(below->distance - settings->skin, 0.0F));
         const auto level = [&from](const glm::vec3& at) {
             return glm::length(glm::vec2{at.x - from.x, at.z - from.z});
         };
@@ -190,6 +210,11 @@ Slide3DResult moveAndSlide3D(const PhysicsWorld& world, const Collider3D& shape,
             world.shapeCast3D(shape, position, kUpright, -kUp, probe, filter);
         below && mover.isGround(below->normal)) {
         result.grounded = true;
+        // Rolling over an edge uses up the skin, and so does ground that rises: a lift that touches the shape would
+        // stop against it. The shape goes back a skin above its ground.
+        if (below->distance < settings.skin) {
+            result.position = mover.slide(position, kUp * (settings.skin - below->distance), false).position;
+        }
         result.groundNormal = below->normal;
         result.ground = below->entity;
         result.groundBody = below->body;
