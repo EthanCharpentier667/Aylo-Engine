@@ -15,6 +15,7 @@
 #include <Jolt/Math/Real.h>
 #include <Jolt/Math/Vec3.h>
 #include <Jolt/Physics/Body/Body.h>
+#include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Body/BodyID.h>
 #include <Jolt/Physics/Body/BodyInterface.h>
 #include <Jolt/Physics/Body/BodyLock.h>
@@ -22,6 +23,11 @@
 #include <Jolt/Physics/Body/BodyType.h>
 #include <Jolt/Physics/Body/MotionProperties.h>
 #include <Jolt/Physics/Body/MotionType.h>
+#include <Jolt/Physics/Collision/BackFaceMode.h>
+#include <Jolt/Physics/Collision/NarrowPhaseQuery.h>
+#include <Jolt/Physics/Collision/RayCast.h>
+#include <Jolt/Physics/Collision/Shape/Shape.h>
+#include <Jolt/Physics/Collision/Shape/SubShapeID.h>
 #include <Jolt/Physics/PhysicsSettings.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 
@@ -35,16 +41,19 @@
 #include <vector>
 
 #include "aylo/ecs/entity/Entity.hpp"
+#include "plugins/physics/ColliderPart.hpp"
 #include "plugins/physics/PhysicsSettings.hpp"
 #include "plugins/physics/PhysicsWorld.hpp"
 #include "plugins/physics/QueryFilter.hpp"
 #include "plugins/physics/Velocity.hpp"
 #include "plugins/physics/Velocity3D.hpp"
+#include "plugins/physics/detail/CompoundBodies.hpp"
 #include "plugins/physics/detail/ContactCollector.hpp"
 #include "plugins/physics/detail/GeometryShapes.hpp"
 #include "plugins/physics/detail/JointStore.hpp"
 #include "plugins/physics/detail/JoltMath.hpp"
 #include "plugins/physics/detail/Layers.hpp"
+#include "plugins/physics/detail/QueryFilters.hpp"
 
 /// @file
 /// @brief The Jolt objects behind a PhysicsWorld. Internal: only the PhysicsWorld sources include it.
@@ -80,6 +89,8 @@ struct PhysicsWorld::Impl {
         float lastLocalRotation = 0.0F;              ///< A child's last relative rotation.
         std::optional<Velocity>
             lastVelocity;                     ///< The last velocity given to the body or read from it; none if unknown.
+        std::vector<ColliderPart> parts;      ///< The children's colliders merged into a 2D body, as given.
+        std::vector<ColliderPart3D> parts3D;  ///< The children's colliders merged into a 3D body, as given.
         std::uint64_t kinematicMoveStep = 0;  ///< The step (as getStepCount() counts it after it) of the last
                                               ///< moveKinematic(): its pose is the Transform2D's, not written back.
 
@@ -132,6 +143,7 @@ struct PhysicsWorld::Impl {
         system.Init(settings.maxBodies, 0, settings.maxBodyPairs, settings.maxContactConstraints, broadPhaseLayers,
                     objectVsBroadPhaseFilter, objectLayerPairFilter);
         system.SetContactListener(&contacts);
+        system.SetSimShapeFilter(&partPairFilter);
         system.SetGravity(detail::toJolt2D(settings.gravity / unitsPerMeter));
     }
     ~Impl() = default;
@@ -150,8 +162,10 @@ struct PhysicsWorld::Impl {
     detail::BroadPhaseLayers broadPhaseLayers;                  ///< Object layer to broad phase layer.
     detail::ObjectVsBroadPhaseFilter objectVsBroadPhaseFilter;  ///< Object layer vs broad phase layer.
     detail::ObjectLayerPairFilter objectLayerPairFilter;        ///< Object layer vs object layer.
-    detail::ContactCollector contacts;                          ///< Records the contacts during the steps.
-    JPH::PhysicsSystem system;                                  ///< Points to the four above: declared after them.
+    detail::CompoundBodies compounds;                           ///< The parts of the bodies with several colliders.
+    detail::PartPairFilter partPairFilter{compounds};           ///< Collider vs collider, for those bodies.
+    detail::ContactCollector contacts{compounds};               ///< Records the contacts during the steps.
+    JPH::PhysicsSystem system;                                  ///< Points to the ones above: declared after them.
     detail::JointStore joints;                                  ///< Holds the system's constraints: declared after it.
     std::unordered_map<std::uint64_t, BodyEntry> bodies;        ///< The bodies by Entity::getBits().
     std::unordered_map<std::uint64_t, Refusal> refused;         ///< The entities refused a body, by getBits().
@@ -194,7 +208,7 @@ struct PhysicsWorld::Impl {
     void applyPushes() {
         JPH::BodyInterface& bodyInterface = system.GetBodyInterface();
         for (const Push& push : pushes) {
-            const auto found = bodies.find(push.entity);
+            const auto found = bodies.find(bodyEntityOf(push.entity));
             if (found == bodies.end() || found->second.spatial != push.spatial ||
                 bodyInterface.GetMotionType(found->second.body) != JPH::EMotionType::Dynamic) {
                 continue;
@@ -214,27 +228,69 @@ struct PhysicsWorld::Impl {
         pushes.clear();
     }
 
+    /// @return The bits of the entity whose body @p entity is in: itself, unless it is a child merged into another
+    /// one's.
+    [[nodiscard]] std::uint64_t bodyEntityOf(std::uint64_t entity) const {
+        const std::uint64_t owner = compounds.bodyEntityOf(entity);
+        return owner != 0 ? owner : entity;
+    }
+
+    /// @return The filter of a query among the colliders of a body with several ones.
+    [[nodiscard]] detail::QueryPartFilter partFilter(const QueryFilter& filter) const {
+        return detail::QueryPartFilter{compounds, system.GetBodyLockInterfaceNoLock(), filter.mask,
+                                       filter.includeSensors};
+    }
+
+    /// @brief What a query touched: a collider's entity, its body's, and the normal of its surface.
+    struct Touched {
+        ecs::Entity entity;                     ///< The collider's entity.
+        ecs::Entity body;                       ///< The entity of its body.
+        JPH::Vec3 normal = JPH::Vec3::sZero();  ///< The surface normal at the point asked, if any.
+    };
+    /// @return What the sub-shape @p id of @p body is; nothing if the body went away.
+    /// @param point Where to read the surface normal; null for none.
+    [[nodiscard]] std::optional<Touched> touchedBy(JPH::BodyID body, const JPH::SubShapeID& id,
+                                                   const JPH::RVec3* point = nullptr) const {
+        const JPH::BodyLockRead lock{system.GetBodyLockInterface(), body};
+        if (!lock.Succeeded()) {
+            return std::nullopt;
+        }
+        const detail::ContactSide side = compounds.sideOf(lock.GetBody(), id);
+        return Touched{
+            .entity = detail::entityFromBits(side.entity),
+            .body = detail::entityFromBits(side.body),
+            .normal = point != nullptr ? lock.GetBody().GetWorldSpaceSurfaceNormal(id, *point) : JPH::Vec3::sZero()};
+    }
+
+    /// @brief Casts a ray among the bodies of a family.
+    /// @param collector Gets the hits: the closest, or all of them.
+    void castRay(const JPH::RRayCast& ray, const QueryFilter& filter, bool spatial,
+                 JPH::CastRayCollector& collector) const {
+        const detail::MaskLayerFilter layerFilter{filter.mask, spatial};
+        const detail::QueryBodyFilter bodyFilter{ignoredBody(filter), filter.includeSensors};
+        JPH::RayCastSettings settings;
+        settings.SetBackFaceMode(JPH::EBackFaceMode::CollideWithBackFaces);
+        system.GetNarrowPhaseQuery().CastRay(ray, settings, collector, {}, layerFilter, bodyFilter, partFilter(filter));
+    }
+
+    /// @brief Puts a new body in the world for an entity, in place of the one it had, whose velocity it keeps when it
+    /// was of the same family.
+    /// @param parts Its colliders, its own first.
+    /// @return Its id.
+    /// @throws exceptions::PhysicsException When the world holds maxBodies bodies.
+    JPH::BodyID replaceBody(const JPH::BodyCreationSettings& settings, std::vector<detail::CompoundPart> parts,
+                            bool spatial);
+
+    /// @brief Gives a body the shape its parts make once some of them moved, waking it up.
+    void refreshCompound(JPH::BodyID body);
+
     /// @return The body of the entity a query ignores; an invalid id when none is ignored or it has no body.
     [[nodiscard]] JPH::BodyID ignoredBody(const QueryFilter& filter) const {
         if (!filter.ignore) {
             return JPH::BodyID{};
         }
-        const auto found = bodies.find(filter.ignore->getBits());
+        const auto found = bodies.find(bodyEntityOf(filter.ignore->getBits()));
         return found == bodies.end() ? JPH::BodyID{} : found->second.body;
-    }
-
-    /// @return What a query hit, in world units: the entity reads the body's user data, the normal (in meters, unit)
-    /// only flips Y; nothing if the body went away.
-    [[nodiscard]] std::optional<RayHit> makeHit(JPH::BodyID body, JPH::RVec3Arg point, JPH::Vec3Arg normal,
-                                                float distance) const {
-        const JPH::BodyLockRead lock{system.GetBodyLockInterface(), body};
-        if (!lock.Succeeded()) {
-            return std::nullopt;
-        }
-        return RayHit{.entity = detail::entityFromBits(lock.GetBody().GetUserData()),
-                      .point = detail::fromJolt2D(point) * unitsPerMeter,
-                      .normal = detail::fromJolt2D(normal),
-                      .distance = distance};
     }
 
     /// @brief Pushes the active dynamic 3D bodies with the 3D gravity (times their gravityScale) for the next step.
@@ -267,6 +323,7 @@ struct PhysicsWorld::Impl {
     void destroy(JPH::BodyID id) {
         joints.release(system, contacts, id);
         contacts.forget(id);
+        compounds.remove(id);
         JPH::BodyInterface& bodyInterface = system.GetBodyInterface();
         bodyInterface.RemoveBody(id);
         bodyInterface.DestroyBody(id);

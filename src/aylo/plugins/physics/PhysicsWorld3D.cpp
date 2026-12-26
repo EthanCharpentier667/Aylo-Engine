@@ -30,27 +30,31 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <glm/ext/vector_float3.hpp>
 #include <glm/ext/vector_float4.hpp>
 #include <glm/geometric.hpp>
 #include <optional>
+#include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "aylo/ecs/entity/Entity.hpp"
 #include "plugins/physics/Collider3D.hpp"
 #include "plugins/physics/ColliderAssets.hpp"
+#include "plugins/physics/ColliderPart.hpp"
 #include "plugins/physics/PhysicsHandle.hpp"
 #include "plugins/physics/PhysicsWorld.hpp"
 #include "plugins/physics/QueryFilter.hpp"
 #include "plugins/physics/RigidBody.hpp"
 #include "plugins/physics/Velocity3D.hpp"
 #include "plugins/physics/detail/BodySettings.hpp"
+#include "plugins/physics/detail/CompoundBodies.hpp"
 #include "plugins/physics/detail/GeometryShapes.hpp"
 #include "plugins/physics/detail/JoltMath.hpp"
 #include "plugins/physics/detail/QueryFilters.hpp"
 #include "plugins/physics/detail/WorldImpl.hpp"
-#include "plugins/physics/exceptions/PhysicsExceptions.hpp"
 #include "plugins/transform/Transform.hpp"
 
 namespace aylo::plugins::physics {
@@ -91,45 +95,66 @@ glm::vec3 PhysicsWorld::getGravity3D() const noexcept { return _impl->gravity3D;
 void PhysicsWorld::setGravity3D(const glm::vec3& gravity) noexcept { _impl->gravity3D = gravity; }
 
 PhysicsHandle PhysicsWorld::createBody3D(ecs::Entity entity, const Collider3D& collider, const RigidBody* body,
-                                         const transform::Transform3D& at, const ColliderAssets::Entry* geometry) {
-    const JPH::RefConst<JPH::Shape> triangles =
-        detail::isGeometry(collider.shape) ? _impl->geometry.shapeOf(collider, geometry) : nullptr;
+                                         const transform::Transform3D& at, const ColliderAssets::Entry* geometry,
+                                         std::span<const ColliderPart3D> parts) {
+    const bool isStatic = body == nullptr || body->type == BodyType::kStatic;
+    const auto partOf = [this, isStatic](ecs::Entity owner, const Collider3D& shape, const transform::Transform3D& pose,
+                                         const ColliderAssets::Entry* asset) {
+        const JPH::RefConst<JPH::Shape> triangles =
+            detail::isGeometry(shape.shape) ? _impl->geometry.shapeOf(shape, asset) : nullptr;
+        return detail::makePart3D(shape, isStatic, owner.getBits(), pose, triangles);
+    };
+    std::vector<detail::CompoundPart> colliders;
+    colliders.reserve(parts.size() + 1);
+    colliders.push_back(partOf(entity, collider, transform::Transform3D{}, geometry));
+    for (const ColliderPart3D& part : parts) {
+        colliders.push_back(partOf(part.entity, part.collider, part.pose, part.geometry));
+    }
     const JPH::BodyCreationSettings settings =
-        detail::makeBodySettings3D(collider, body, at, entity.getBits(), triangles);
-    JPH::BodyInterface& bodyInterface = _impl->system.GetBodyInterface();
-
-    JPH::Vec3 linearVelocity = JPH::Vec3::sZero();
-    JPH::Vec3 angularVelocity = JPH::Vec3::sZero();
-    if (const auto old = _impl->bodies.find(entity.getBits()); old != _impl->bodies.end()) {
-        if (old->second.spatial && bodyInterface.GetMotionType(old->second.body) != JPH::EMotionType::Static) {
-            linearVelocity = bodyInterface.GetLinearVelocity(old->second.body);
-            angularVelocity = bodyInterface.GetAngularVelocity(old->second.body);
-        }
-        _impl->destroy(old->second.body);
-        _impl->bodies.erase(old);
-    }
-
-    const JPH::Body* const created = bodyInterface.CreateBody(settings);
-    if (created == nullptr) {
-        throw exceptions::PhysicsException{"The physics world is full: raise PhysicsSettings::maxBodies"};
-    }
-    const JPH::BodyID id = created->GetID();
-    const bool moving = settings.mMotionType != JPH::EMotionType::Static;
-    _impl->broadPhaseDirty = true;
-    bodyInterface.AddBody(id, moving ? JPH::EActivation::Activate : JPH::EActivation::DontActivate);
-    if (moving) {
-        bodyInterface.SetLinearAndAngularVelocity(id, linearVelocity, angularVelocity);
-    }
+        detail::makeBodySettings(colliders, body, detail::toJolt(at.position), detail::toJoltRotation3D(at.rotation));
+    const JPH::BodyID id = _impl->replaceBody(settings, std::move(colliders), /*spatial=*/true);
     Impl::BodyEntry entry{
         .body = id,
         .hasRigidBody = body != nullptr,
         .spatial = true,
         .gravityScale = body != nullptr ? body->gravityScale : 1.0F,
         .seenPass = _impl->pass,
+        .parts3D = {parts.begin(), parts.end()},
     };
     entry.remember3D(at.position, at.rotation);
-    _impl->bodies.insert_or_assign(entity.getBits(), entry);
+    _impl->bodies.insert_or_assign(entity.getBits(), std::move(entry));
     return PhysicsHandle{.body = id.GetIndexAndSequenceNumber()};
+}
+
+bool PhysicsWorld::syncParts3D(ecs::Entity entity, std::span<const ColliderPart3D> parts) {
+    const auto found = _impl->find(entity, /*spatial=*/true);
+    if (found == _impl->bodies.end()) {
+        return false;
+    }
+    std::vector<ColliderPart3D>& known = found->second.parts3D;
+    if (!std::ranges::equal(known, parts, [](const ColliderPart3D& left, const ColliderPart3D& right) {
+            return left.entity == right.entity && left.collider == right.collider;
+        })) {
+        return false;
+    }
+    bool moved = false;
+    std::size_t index = 0;
+    for (const ColliderPart3D& wanted : parts) {
+        transform::Transform3D& pose = known.at(index++).pose;
+        if (pose.position == wanted.pose.position && pose.rotation == wanted.pose.rotation) {
+            continue;
+        }
+        moved = true;
+        pose = wanted.pose;
+        // The body's own collider is the first of its parts.
+        detail::CompoundPart& part = _impl->compounds.find(found->second.body)->at(index);
+        part.position = detail::toJolt(pose.position);
+        part.rotation = detail::toJoltRotation3D(pose.rotation);
+    }
+    if (moved) {
+        _impl->refreshCompound(found->second.body);
+    }
+    return true;
 }
 
 bool PhysicsWorld::refuseBody3D(ecs::Entity entity, std::string_view reason) {
@@ -292,20 +317,20 @@ std::vector<PhysicsWorld::BodyVelocity3D> PhysicsWorld::collectChangedVelocities
 }
 
 namespace {
-/// @return The surface normal of @p body at @p point, or zero if the body went away.
-JPH::Vec3 normalAt(const JPH::BodyLockInterface& locks, const JPH::RayCastResult& result, JPH::RVec3Arg point) {
-    const JPH::BodyLockRead lock{locks, result.mBodyID};
-    return lock.Succeeded() ? lock.GetBody().GetWorldSpaceSurfaceNormal(result.mSubShapeID2, point)
-                            : JPH::Vec3::sZero();
-}
-
-/// @return The entity of a hit body; nothing if it went away.
-std::optional<ecs::Entity> entityOf(const JPH::BodyLockInterface& locks, JPH::BodyID body) {
-    const JPH::BodyLockRead lock{locks, body};
-    if (!lock.Succeeded()) {
+/// @return What @p ray hit; nothing if the body went away.
+template <typename Impl>
+std::optional<PhysicsWorld::RayHit3D> hitOf(const Impl& world, const JPH::RRayCast& ray,
+                                            const JPH::RayCastResult& result, float maxDistance) {
+    const JPH::RVec3 point = ray.GetPointOnRay(result.mFraction);
+    const auto touched = world.touchedBy(result.mBodyID, result.mSubShapeID2, &point);
+    if (!touched) {
         return std::nullopt;
     }
-    return detail::entityFromBits(lock.GetBody().GetUserData());
+    return PhysicsWorld::RayHit3D{.entity = touched->entity,
+                                  .point = detail::fromJolt(point),
+                                  .normal = detail::fromJolt(touched->normal),
+                                  .distance = result.mFraction * maxDistance,
+                                  .body = touched->body};
 }
 }  // namespace
 
@@ -315,23 +340,9 @@ std::optional<PhysicsWorld::RayHit3D> PhysicsWorld::raycast3D(const glm::vec3& o
     if (!ray) {
         return std::nullopt;
     }
-    const detail::MaskLayerFilter layerFilter{filter.mask, /*spatial=*/true};
-    const detail::QueryBodyFilter bodyFilter{_impl->ignoredBody(filter), filter.includeSensors};
-    JPH::RayCastResult result;
-    if (!_impl->system.GetNarrowPhaseQuery().CastRay(*ray, result, {}, layerFilter, bodyFilter)) {
-        return std::nullopt;
-    }
-    const JPH::BodyLockInterface& locks = _impl->system.GetBodyLockInterface();
-    const JPH::RVec3 point = ray->GetPointOnRay(result.mFraction);
-    const JPH::Vec3 normal = normalAt(locks, result, point);
-    const std::optional<ecs::Entity> entity = entityOf(locks, result.mBodyID);
-    if (!entity) {
-        return std::nullopt;
-    }
-    return RayHit3D{.entity = *entity,
-                    .point = detail::fromJolt(point),
-                    .normal = detail::fromJolt(normal),
-                    .distance = result.mFraction * maxDistance};
+    JPH::ClosestHitCollisionCollector<JPH::CastRayCollector> collector;
+    _impl->castRay(*ray, filter, /*spatial=*/true, collector);
+    return collector.HadHit() ? hitOf(*_impl, *ray, collector.mHit, maxDistance) : std::nullopt;
 }
 
 std::vector<PhysicsWorld::RayHit3D> PhysicsWorld::raycastAll3D(const glm::vec3& origin, const glm::vec3& direction,
@@ -340,26 +351,14 @@ std::vector<PhysicsWorld::RayHit3D> PhysicsWorld::raycastAll3D(const glm::vec3& 
     if (!ray) {
         return {};
     }
-    const detail::MaskLayerFilter layerFilter{filter.mask, /*spatial=*/true};
-    const detail::QueryBodyFilter bodyFilter{_impl->ignoredBody(filter), filter.includeSensors};
     JPH::AllHitCollisionCollector<JPH::CastRayCollector> collector;
-    _impl->system.GetNarrowPhaseQuery().CastRay(*ray, JPH::RayCastSettings{}, collector, {}, layerFilter, bodyFilter);
+    _impl->castRay(*ray, filter, /*spatial=*/true, collector);
     collector.Sort();
     std::vector<RayHit3D> hits;
-    std::vector<JPH::BodyID> seen;
-    const JPH::BodyLockInterface& locks = _impl->system.GetBodyLockInterface();
     for (const JPH::RayCastResult& result : collector.mHits) {
-        if (std::ranges::find(seen, result.mBodyID) != seen.end()) {
-            continue;
-        }
-        seen.push_back(result.mBodyID);
-        const JPH::RVec3 point = ray->GetPointOnRay(result.mFraction);
-        const JPH::Vec3 normal = normalAt(locks, result, point);
-        if (const std::optional<ecs::Entity> entity = entityOf(locks, result.mBodyID)) {
-            hits.push_back(RayHit3D{.entity = *entity,
-                                    .point = detail::fromJolt(point),
-                                    .normal = detail::fromJolt(normal),
-                                    .distance = result.mFraction * maxDistance});
+        const std::optional<RayHit3D> hit = hitOf(*_impl, *ray, result, maxDistance);
+        if (hit && std::ranges::find(hits, hit->entity, &RayHit3D::entity) == hits.end()) {
+            hits.push_back(*hit);
         }
     }
     return hits;
@@ -380,21 +379,22 @@ std::optional<PhysicsWorld::RayHit3D> PhysicsWorld::shapeCast3D(const Collider3D
     const detail::QueryBodyFilter bodyFilter{_impl->ignoredBody(filter), filter.includeSensors};
     JPH::ClosestHitCollisionCollector<JPH::CastShapeCollector> collector;
     _impl->system.GetNarrowPhaseQuery().CastShape(cast, JPH::ShapeCastSettings{}, JPH::RVec3::sZero(), collector, {},
-                                                  layerFilter, bodyFilter);
+                                                  layerFilter, bodyFilter, _impl->partFilter(filter));
     if (!collector.HadHit()) {
         return std::nullopt;
     }
     const JPH::ShapeCastResult& result = collector.mHit;
-    const std::optional<ecs::Entity> entity = entityOf(_impl->system.GetBodyLockInterface(), result.mBodyID2);
-    if (!entity) {
+    const std::optional<Impl::Touched> touched = _impl->touchedBy(result.mBodyID2, result.mSubShapeID2);
+    if (!touched) {
         return std::nullopt;
     }
     const JPH::Vec3 normal =
         result.mPenetrationAxis.IsNearZero() ? JPH::Vec3::sZero() : -result.mPenetrationAxis.Normalized();
-    return RayHit3D{.entity = *entity,
+    return RayHit3D{.entity = touched->entity,
                     .point = detail::fromJolt(JPH::Vec3{result.mContactPointOn2}),
                     .normal = detail::fromJolt(normal),
-                    .distance = result.mFraction * maxDistance};
+                    .distance = result.mFraction * maxDistance,
+                    .body = touched->body};
 }
 
 std::vector<ecs::Entity> PhysicsWorld::overlap3D(const Collider3D& shape, const glm::vec3& at,
@@ -407,13 +407,12 @@ std::vector<ecs::Entity> PhysicsWorld::overlap3D(const Collider3D& shape, const 
     JPH::AllHitCollisionCollector<JPH::CollideShapeCollector> collector;
     _impl->system.GetNarrowPhaseQuery().CollideShape(joltShape.GetPtr(), JPH::Vec3::sOne(), transform,
                                                      JPH::CollideShapeSettings{}, JPH::RVec3::sZero(), collector, {},
-                                                     layerFilter, bodyFilter);
+                                                     layerFilter, bodyFilter, _impl->partFilter(filter));
     std::vector<ecs::Entity> entities;
-    const JPH::BodyLockInterface& locks = _impl->system.GetBodyLockInterface();
     for (const JPH::CollideShapeResult& result : collector.mHits) {
-        const std::optional<ecs::Entity> entity = entityOf(locks, result.mBodyID2);
-        if (entity && std::ranges::find(entities, *entity) == entities.end()) {
-            entities.push_back(*entity);
+        const std::optional<Impl::Touched> touched = _impl->touchedBy(result.mBodyID2, result.mSubShapeID2);
+        if (touched && std::ranges::find(entities, touched->entity) == entities.end()) {
+            entities.push_back(touched->entity);
         }
     }
     return entities;

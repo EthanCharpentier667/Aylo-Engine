@@ -192,6 +192,7 @@ Slide3DResult moveAndSlide3D(const PhysicsWorld& world, const Collider3D& shape,
         result.grounded = true;
         result.groundNormal = below->normal;
         result.ground = below->entity;
+        result.groundBody = below->body;
     }
     return result;
 }

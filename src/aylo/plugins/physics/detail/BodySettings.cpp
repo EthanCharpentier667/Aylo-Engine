@@ -10,7 +10,9 @@
 #include <Jolt/Jolt.h>  // IWYU pragma: keep
 #include <Jolt/Core/Reference.h>
 #include <Jolt/Math/Mat44.h>
+#include <Jolt/Math/MathTypes.h>
 #include <Jolt/Math/Quat.h>
+#include <Jolt/Math/Real.h>
 #include <Jolt/Math/Vec3.h>
 #include <Jolt/Physics/Body/AllowedDOFs.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
@@ -29,10 +31,12 @@
 #include <format>
 #include <glm/ext/vector_float2.hpp>
 #include <glm/ext/vector_float3.hpp>
+#include <span>
 
 #include "plugins/physics/Collider.hpp"
 #include "plugins/physics/Collider3D.hpp"
 #include "plugins/physics/RigidBody.hpp"
+#include "plugins/physics/detail/CompoundBodies.hpp"
 #include "plugins/physics/detail/JoltMath.hpp"
 #include "plugins/physics/detail/Layers.hpp"
 #include "plugins/physics/exceptions/PhysicsExceptions.hpp"
@@ -147,43 +151,60 @@ JPH::ObjectLayer layerOf(std::uint32_t categories, std::uint32_t mask, bool isSt
     return layers::encode(categories, mask, isStatic, spatial);
 }
 
-/// @brief Gives a moving body the motion its RigidBody asks for; @p allowedDOFs are the axes it moves along.
+/// @brief Gives a moving body the motion its RigidBody asks for.
 /// @throws exceptions::PhysicsException When a dynamic body's mass is not positive.
-void applyMotion(JPH::BodyCreationSettings& settings, const RigidBody& body, JPH::EAllowedDOFs allowedDOFs) {
-    settings.mAllowedDOFs = allowedDOFs;
+void applyMotion(JPH::BodyCreationSettings& settings, const RigidBody& body, bool spatial,
+                 std::span<const CompoundPart> parts) {
+    const JPH::EAllowedDOFs straight = JPH::EAllowedDOFs::TranslationX | JPH::EAllowedDOFs::TranslationY;
+    if (spatial) {
+        settings.mAllowedDOFs =
+            body.fixedRotation ? straight | JPH::EAllowedDOFs::TranslationZ : JPH::EAllowedDOFs::All;
+    } else {
+        settings.mAllowedDOFs = body.fixedRotation ? straight : JPH::EAllowedDOFs::Plane2D;
+    }
     settings.mLinearDamping = body.linearDamping;
     settings.mAngularDamping = body.angularDamping;
-    settings.mGravityFactor = body.gravityScale;
+    // The world applies the 3D gravity itself (PhysicsWorld::step): Jolt's own is the 2D one.
+    settings.mGravityFactor = spatial ? 0.0F : body.gravityScale;
     settings.mMotionQuality =
         body.continuousCollision ? JPH::EMotionQuality::LinearCast : JPH::EMotionQuality::Discrete;
     if (settings.mMotionType == JPH::EMotionType::Dynamic) {
         if (!(body.mass > 0.0F)) {
             throw exceptions::PhysicsException{std::format("RigidBody::mass must be positive, got {}", body.mass)};
         }
-        settings.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
-        settings.mMassPropertiesOverride.mMass = body.mass;
+        if (parts.size() > 1) {
+            settings.mOverrideMassProperties = JPH::EOverrideMassProperties::MassAndInertiaProvided;
+            settings.mMassPropertiesOverride = massOf(parts, body.mass);
+        } else {
+            settings.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
+            settings.mMassPropertiesOverride.mMass = body.mass;
+        }
     }
 }
 }  // namespace
 
-JPH::BodyCreationSettings makeBodySettings(const Collider& collider, const RigidBody* body,
-                                           const transform::Transform2D& transform, float unitsPerMeter,
-                                           std::uint64_t userData) {
-    const JPH::EMotionType motion = body != nullptr ? toMotionType(body->type) : JPH::EMotionType::Static;
-    const JPH::ObjectLayer layer =
-        layerOf(collider.layer, collider.mask, motion == JPH::EMotionType::Static, /*spatial=*/false);
-    JPH::BodyCreationSettings settings{makeShape(collider, unitsPerMeter), toJolt2D(transform.position / unitsPerMeter),
-                                       toJoltRotation2D(transform.rotation), motion, layer};
-    settings.mUserData = userData;
-    settings.mIsSensor = collider.sensor;
-    settings.mFriction = collider.friction;
-    settings.mRestitution = collider.restitution;
-    if (motion != JPH::EMotionType::Static) {
-        applyMotion(settings, *body,
-                    body->fixedRotation ? JPH::EAllowedDOFs::TranslationX | JPH::EAllowedDOFs::TranslationY
-                                        : JPH::EAllowedDOFs::Plane2D);
-    }
-    return settings;
+CompoundPart makePart(const Collider& collider, float unitsPerMeter, bool isStatic, std::uint64_t entity,
+                      const transform::Transform2D& pose) {
+    return CompoundPart{.entity = entity,
+                        .shape = makeShape(collider, unitsPerMeter),
+                        .position = toJolt2D(pose.position / unitsPerMeter),
+                        .rotation = toJoltRotation2D(pose.rotation),
+                        .layer = layerOf(collider.layer, collider.mask, isStatic, /*spatial=*/false),
+                        .sensor = collider.sensor,
+                        .friction = collider.friction,
+                        .restitution = collider.restitution};
+}
+
+CompoundPart makePart3D(const Collider3D& collider, bool isStatic, std::uint64_t entity,
+                        const transform::Transform3D& pose, const JPH::RefConst<JPH::Shape>& geometry) {
+    return CompoundPart{.entity = entity,
+                        .shape = makeShape3D(collider, geometry),
+                        .position = toJolt(pose.position),
+                        .rotation = toJoltRotation3D(pose.rotation),
+                        .layer = layerOf(collider.layer, collider.mask, isStatic, /*spatial=*/true),
+                        .sensor = collider.sensor,
+                        .friction = collider.friction,
+                        .restitution = collider.restitution};
 }
 
 JPH::RefConst<JPH::Shape> makeShape3D(const Collider3D& collider, const JPH::RefConst<JPH::Shape>& geometry) {
@@ -194,32 +215,34 @@ JPH::RefConst<JPH::Shape> makeShape3D(const Collider3D& collider, const JPH::Ref
     return unwrap(JPH::RotatedTranslatedShapeSettings{toJolt(collider.offset), JPH::Quat::sIdentity(), shape}.Create());
 }
 
-JPH::BodyCreationSettings makeBodySettings3D(const Collider3D& collider, const RigidBody* body,
-                                             const transform::Transform3D& transform, std::uint64_t userData,
-                                             const JPH::RefConst<JPH::Shape>& geometry) {
+JPH::BodyCreationSettings makeBodySettings(std::span<const CompoundPart> parts, const RigidBody* body,
+                                           JPH::RVec3Arg position, JPH::QuatArg rotation) {
+    const CompoundPart& own = parts.front();
+    const bool compound = parts.size() > 1;
     const JPH::EMotionType motion = body != nullptr ? toMotionType(body->type) : JPH::EMotionType::Static;
-    if (geometry != nullptr && motion == JPH::EMotionType::Dynamic) {
+    const JPH::RefConst<JPH::Shape> shape = compound ? makeCompound(parts) : own.shape;
+    const bool triangles = shape->MustBeStatic();
+    if (triangles && motion == JPH::EMotionType::Dynamic) {
         throw exceptions::PhysicsException{
             "A mesh or a height field cannot be a dynamic body: triangles have no inside, so no weight. Make it static "
             "or kinematic, or give the body a box, a sphere or a capsule"};
     }
-    const JPH::ObjectLayer layer =
-        layerOf(collider.layer, collider.mask, motion == JPH::EMotionType::Static, /*spatial=*/true);
-    JPH::BodyCreationSettings settings{makeShape3D(collider, geometry), toJolt(transform.position),
-                                       toJoltRotation3D(transform.rotation), motion, layer};
-    settings.mUserData = userData;
-    settings.mIsSensor = collider.sensor;
-    settings.mFriction = collider.friction;
-    settings.mRestitution = collider.restitution;
+    JPH::BodyCreationSettings settings{shape, position, rotation, motion, compound ? layerOf(parts) : own.layer};
+    settings.mUserData = own.entity;
+    settings.mIsSensor = std::ranges::all_of(parts, [](const CompoundPart& part) { return part.sensor; });
+    settings.mFriction = own.friction;
+    settings.mRestitution = own.restitution;
     if (motion != JPH::EMotionType::Static) {
-        // The world applies the 3D gravity itself (PhysicsWorld::step): Jolt's own is the 2D one.
-        applyMotion(settings, *body,
-                    body->fixedRotation ? JPH::EAllowedDOFs::TranslationX | JPH::EAllowedDOFs::TranslationY |
-                                              JPH::EAllowedDOFs::TranslationZ
-                                        : JPH::EAllowedDOFs::All);
-        settings.mGravityFactor = 0.0F;
+        applyMotion(settings, *body, layers::isSpatial(own.layer), parts);
     }
-    if (geometry != nullptr) {
+    if (compound) {
+        // Jolt merges the contacts of coplanar sub-shapes into one, which would name one part for them all.
+        settings.mUseManifoldReduction = false;
+        // A sensor among solid parts sees what a sensor body would: Jolt only lets those meet non-dynamic bodies.
+        settings.mCollideKinematicVsNonDynamic =
+            !settings.mIsSensor && std::ranges::any_of(parts, [](const CompoundPart& part) { return part.sensor; });
+    }
+    if (triangles) {
         // Without it, a body that slides or rolls over the triangles bumps on the edges between them.
         settings.mEnhancedInternalEdgeRemoval = true;
         // Jolt asks every body that may move for a mass, which triangles do not give; a kinematic body never uses it.

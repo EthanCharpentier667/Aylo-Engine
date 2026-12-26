@@ -71,6 +71,7 @@ struct Slide3DResult {
     bool grounded = false;         ///< Whether it stands on ground no steeper than maxSlope, within twice the skin.
     glm::vec3 groundNormal{0.0F};  ///< That ground's normal, unit, pointing up out of it; zero when not grounded.
     ecs::Entity ground;            ///< The entity it stands on; null when not grounded.
+    ecs::Entity groundBody;        ///< The entity of its body: itself, or the parent it is part of.
 };
 
 /// @brief Moves a 3D shape by a delta without stepping the world: a kinematic character controller.

@@ -72,6 +72,9 @@ struct Collider3D {
     std::uint32_t layer = 1U << 0;       ///< The collision categories it belongs to, usually one bit.
     std::uint32_t mask = kAllLayers;     ///< The collision categories it collides with.
     core::asset::AssetId asset;          ///< kMesh and kHeightfield: the geometry, from ColliderAssets.
+
+    /// @return Whether two colliders have the same shape, material and categories.
+    friend bool operator==(const Collider3D& first, const Collider3D& second) = default;
 };
 AYLO_ECS_COMPONENT(Collider3D, "aylo.Collider3D", shape, size, radius, halfHeight, offset, sensor, friction,
                    restitution, layer, mask, asset);

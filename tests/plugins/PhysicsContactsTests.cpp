@@ -200,6 +200,17 @@ TEST(PhysicsContacts, ASensorSendsEnteredThenExitedWithItselfAsTheTrigger) {
     EXPECT_GT(fixture.components().get<Transform2D>(ball)->position.x, 150.0F);
 }
 
+TEST(PhysicsContacts, LeavingASleepingBodyIsAnEnd) {
+    PhysicsApp fixture;
+    const Entity zone = fixture.spawnBall({0.0F, 0.0F}, glm::vec2{0.0F, 0.0F}, Collider{.sensor = true});
+    fixture.spawnBall({-300.0F, 0.0F}, glm::vec2{300.0F, 0.0F});
+    fixture.tick(2 * kOneSecond);  // The zone, a body at rest, sleeps when the ball comes and goes.
+
+    ASSERT_EQ(fixture.received().entered.size(), 1U);
+    ASSERT_EQ(fixture.received().exited.size(), 1U);
+    EXPECT_EQ(fixture.received().exited.front().trigger, zone);
+}
+
 TEST(PhysicsContacts, DespawningDuringAContactSendsNoEnd) {
     PhysicsApp fixture{{0.0F, 980.0F}};
     fixture.spawnFloor();

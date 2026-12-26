@@ -55,6 +55,8 @@ inline constexpr std::uint32_t kAllLayers = (1U << 15) - 1U;
 /// Collision filtering: two colliders collide (or a sensor detects the other) only when each one's layer is in the
 /// other's mask, so both must want it; two static bodies never collide. layer must name at least one category, and
 /// neither may use a bit beyond kAllLayers.
+/// A collider on a child without a RigidBody is part of the body of the entity above it that has one: a ship made of
+/// several hitboxes. The events and the queries name the child that was touched.
 /// @code
 /// commands.spawn()
 ///     .add(aylo::plugins::transform::Transform2D{.position = {400.0F, 300.0F}})
@@ -74,6 +76,9 @@ struct Collider {
     float restitution = 0.0F;           ///< How bouncy the surface is: 0 absorbs, 1 bounces back fully.
     std::uint32_t layer = 1U << 0;      ///< The collision categories it belongs to, usually one bit.
     std::uint32_t mask = kAllLayers;    ///< The collision categories it collides with.
+
+    /// @return Whether two colliders have the same shape, material and categories.
+    friend bool operator==(const Collider& first, const Collider& second) = default;
 };
 AYLO_ECS_COMPONENT(Collider, "aylo.Collider", shape, size, radius, halfHeight, offset, sensor, friction, restitution,
                    layer, mask);
