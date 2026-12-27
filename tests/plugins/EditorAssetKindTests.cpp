@@ -7,9 +7,13 @@
 
 #include <gtest/gtest.h>
 
+#include <filesystem>
+#include <fstream>
 #include <string>
+#include <system_error>
 #include <vector>
 
+#include "editor/panels/AssetChoices.hpp"
 #include "editor/panels/AssetKind.hpp"
 
 using aylo::editor::panels::AssetKind;
@@ -38,7 +42,7 @@ TEST(EditorAssetKind, ShadersMaterialsAndModelsHaveIconsOfTheirOwn) {
     EXPECT_NE(iconOf(AssetKind::kShader), iconOf(AssetKind::kScript));
     EXPECT_NE(iconOf(AssetKind::kMaterial), iconOf(AssetKind::kImage));
     EXPECT_NE(iconOf(AssetKind::kModel), iconOf(AssetKind::kScene));
-    EXPECT_EQ(aylo::editor::panels::toUtf8(iconOf(AssetKind::kModel)).size(), 4U);  // beyond the BMP: four bytes
+    EXPECT_NE(iconOf(AssetKind::kModel), iconOf(AssetKind::kCapsule));
 }
 
 TEST(EditorAssetKind, IgnoresCaseAndFallsBackToOther) {
@@ -84,4 +88,35 @@ TEST(EditorAssetKind, TellsTheScriptsApartByWhatTheyAreToTheGame) {
     EXPECT_NE(iconOf(AssetKind::kBehaviour), iconOf(AssetKind::kScript));
     EXPECT_NE(iconOf(AssetKind::kEntry), iconOf(AssetKind::kScript));
     EXPECT_NE(iconOf(AssetKind::kTypes), iconOf(AssetKind::kScript));
+}
+
+TEST(EditorAssetChoices, ListsTheFilesAFieldCanHold) {
+    using aylo::editor::panels::findAssetChoices;
+    const std::filesystem::path assets = std::filesystem::path{::testing::TempDir()} / "aylo-asset-choices";
+    std::filesystem::create_directories(assets / "models");
+    const auto write = [&](const char* name, const char* text) { std::ofstream{assets / name} << text; };
+    write("models/tree.glb", "");
+    write("models/bark.material", "");
+    write("title.json", R"({"metrics": {}, "glyphs": []})");
+    write("title.png", "");
+    write("waves.json", "{}");
+
+    const std::vector<std::string> meshes = findAssetChoices(assets, "mesh");
+    ASSERT_EQ(meshes.size(), 6U) << "the five meshes of the engine, then the model of the game";
+    EXPECT_EQ(meshes.front(), "@aylo/cube.mesh");
+    EXPECT_EQ(meshes.back(), "models/tree.glb");
+    EXPECT_EQ(findAssetChoices(assets, "materials"), std::vector<std::string>{"models/bark.material"});
+    EXPECT_EQ(findAssetChoices(assets, "font"), std::vector<std::string>{"title.json"});
+    EXPECT_TRUE(findAssetChoices(assets, "clip").empty()) << "the id of a name, not of a file";
+    EXPECT_FALSE(aylo::editor::panels::isFileField("clip"));
+    EXPECT_TRUE(findAssetChoices(assets / "missing", "texture").empty());
+
+    std::error_code ignored;
+    std::filesystem::remove_all(assets, ignored);
+}
+
+TEST(EditorAssetKind, HasIconsTheEditorCanDraw) {
+    for (int kind = 0; kind <= static_cast<int>(AssetKind::kOther); ++kind) {
+        EXPECT_LE(aylo::editor::panels::iconOf(static_cast<AssetKind>(kind)), U'\uffff') << kind;
+    }
 }

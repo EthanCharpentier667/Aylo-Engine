@@ -13,6 +13,7 @@
 #include <glm/ext/vector_float2.hpp>
 #include <glm/ext/vector_float3.hpp>
 #include <iterator>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <system_error>
@@ -25,6 +26,8 @@
 #include "aylo/ecs/entity/Name.hpp"
 #include "aylo/ecs/hierarchy/Children.hpp"
 #include "aylo/ecs/resource/Resources.hpp"
+#include "aylo/ecs/system/Side.hpp"
+#include "editor/scene/NodeCopy.hpp"
 #include "editor/scene/SceneEdit.hpp"
 #include "plugins/AssetDirectory.hpp"
 #include "plugins/capsule/Capsule.hpp"
@@ -149,17 +152,115 @@ TEST_F(SceneEditTest, RemovesANodeWithItsSubtree) {
 }
 
 TEST_F(SceneEditTest, MovesANodeLastUnderItsNewParent) {
-    const capsule::Capsule copy =
-        scene::copyCapsule(boss(), app.getWorld().getComponents(), {.moved = std::pair{3U, 1U}});
+    const capsule::Capsule copy = scene::copyCapsule(boss(), app.getWorld().getComponents(),
+                                                     {.moved = scene::NodeMove{.nodes = {3U}, .parent = 1U}});
     EXPECT_EQ(pathsOf(copy), (std::vector<std::string>{".", "Left", "Left/Gun", "Left/Right"}));
     EXPECT_EQ(healthOf(copy, 3), 3);
+}
+
+TEST_F(SceneEditTest, PlacesMovedNodesBeforeASibling) {
+    const auto& components = app.getWorld().getComponents();
+    // Right first, then Gun out of Left between them: each keeps its values, and the order asked.
+    const capsule::Capsule first =
+        scene::copyCapsule(boss(), components, {.moved = scene::NodeMove{.nodes = {3U}, .before = 1U}});
+    EXPECT_EQ(pathsOf(first), (std::vector<std::string>{".", "Right", "Left", "Left/Gun"}));
+    EXPECT_EQ(healthOf(first, 1), 3);
+    const scene::TreeCopy both =
+        scene::editTree(boss(), components, {.moved = scene::NodeMove{.nodes = {3U, 2U}, .before = 1U}});
+    EXPECT_EQ(pathsOf(both.capsule), (std::vector<std::string>{".", "Right", "Gun", "Left"}));
+    EXPECT_EQ(both.numbered, (std::vector<std::optional<std::uint32_t>>{0U, 3U, 2U, 1U}));
+}
+
+TEST_F(SceneEditTest, MovingANodeBeforeItselfOrANodeMovedWithItKeepsTheOrder) {
+    const auto& components = app.getWorld().getComponents();
+    const capsule::Capsule same =
+        scene::copyCapsule(boss(), components, {.moved = scene::NodeMove{.nodes = {1U}, .before = 1U}});
+    EXPECT_EQ(pathsOf(same), pathsOf(boss()));
+    const capsule::Capsule both =
+        scene::copyCapsule(boss(), components, {.moved = scene::NodeMove{.nodes = {1U, 3U}, .before = 3U}});
+    EXPECT_EQ(pathsOf(both), pathsOf(boss()));
+}
+
+TEST_F(SceneEditTest, CopiedNodesArePastedInAnotherCapsuleWithTheirReferences) {
+    auto& components = app.getWorld().getComponents();
+    const capsule::CapsuleId id = boss().getId();
+    capsule::Capsule aimed = scene::cloneCapsule(boss(), components);
+    aimed.editNode(1).values.set(components, Aim{.target = capsule::makeNodeReference(id, 2)});  // Left at its Gun
+    aimed.editNode(2).values.set(components, Aim{.target = capsule::makeNodeReference(id, 3)});  // Gun at Right
+    const capsule::Capsule copied = scene::copyNodes(aimed, components, std::vector<std::uint32_t>{2, 1});
+    EXPECT_EQ(pathsOf(copied), (std::vector<std::string>{".", "Left", "Left/Gun"}));
+
+    capsule::Capsule other{"actors/other.actor"};
+    static_cast<void>(other.addNode("Left", 0));
+    const std::vector<std::uint32_t> added = scene::pasteNodes(other, components, copied, 0);
+    EXPECT_EQ(added, (std::vector<std::uint32_t>{2}));
+    ASSERT_EQ(pathsOf(other), (std::vector<std::string>{".", "Left", "Left2", "Left2/Gun"}));
+    EXPECT_EQ(healthOf(other, 3), 2);
+    EXPECT_EQ(capsule::referencedNode(other.getNodes()[2].values.get<Aim>(components)->target, other.getId()), 3U);
+    EXPECT_TRUE(other.getNodes()[3].values.get<Aim>(components)->target.isNull());  // Right was not copied
+}
+
+TEST_F(SceneEditTest, RefusesToPasteACapsuleInItself) {
+    const auto& components = app.getWorld().getComponents();
+    capsule::Capsule level{"scenes/level.scene"};
+    static_cast<void>(
+        scene::addChild(level, 0, "Boss", capsule::CapsuleRef{.id = boss().getId(), .path = "actors/boss.actor"}));
+    const capsule::Capsule copied = scene::copyNodes(level, components, std::vector<std::uint32_t>{1});
+    capsule::Capsule target = scene::cloneCapsule(boss(), components);
+    EXPECT_THROW(static_cast<void>(scene::pasteNodes(target, components, copied, 0)),
+                 capsule::exceptions::CapsuleException);
+}
+
+TEST_F(SceneEditTest, ExtractsANodeAsACapsuleItThenInstances) {
+    using aylo::plugins::transform::Transform3D;
+    auto& components = app.getWorld().getComponents();
+    const capsule::CapsuleId id = boss().getId();
+    capsule::Capsule source = scene::cloneCapsule(boss(), components);
+    source.editNode(1).side = aylo::ecs::Side::kClient;
+    source.editNode(1).values.set(components, Transform3D{.position = {1.0F, 2.0F, 3.0F}, .scale = {2.0F, 2.0F, 2.0F}});
+    source.editNode(2).values.set(components, Aim{.target = capsule::makeNodeReference(id, 1)});  // Gun at Left: kept
+    source.editNode(3).values.set(components, Aim{.target = capsule::makeNodeReference(id, 2)});  // Right at Gun: lost
+
+    const scene::ExtractedNode extracted = scene::extractNode(source, components, 1, "props/left.capsule");
+
+    EXPECT_EQ(extracted.file.getPath(), "props/left.capsule");
+    ASSERT_EQ(pathsOf(extracted.file), (std::vector<std::string>{".", "Gun"}));
+    EXPECT_EQ(healthOf(extracted.file, 0), 1);
+    const auto* root = extracted.file.getNodes()[0].values.get<Transform3D>(components);
+    EXPECT_EQ(root->position, glm::vec3{0.0F});
+    EXPECT_EQ(root->scale, glm::vec3{2.0F});
+    EXPECT_EQ(capsule::referencedNode(extracted.file.getNodes()[1].values.get<Aim>(components)->target,
+                                      extracted.file.getId()),
+              0U);
+
+    ASSERT_EQ(pathsOf(extracted.scene), (std::vector<std::string>{".", "Left", "Right"}));
+    const capsule::CapsuleNode& instance = extracted.scene.getNodes()[extracted.node];
+    ASSERT_TRUE(instance.instance);
+    EXPECT_EQ(instance.instance->path, "props/left.capsule");
+    EXPECT_EQ(instance.side, aylo::ecs::Side::kClient);
+    EXPECT_EQ(instance.values.getCount(), 1U);  // its place only: the rest is the capsule's
+    EXPECT_EQ(instance.values.get<Transform3D>(components)->position, (glm::vec3{1.0F, 2.0F, 3.0F}));
+    EXPECT_EQ(extracted.lostReferences, 1U);
+}
+
+TEST_F(SceneEditTest, ExtractsNeitherTheRootNorAnInstanceNorANodeHoldingTheFile) {
+    auto& components = app.getWorld().getComponents();
+    capsule::Capsule source = scene::cloneCapsule(boss(), components);
+    EXPECT_THROW(static_cast<void>(scene::extractNode(source, components, 0, "a.capsule")),
+                 capsule::exceptions::CapsuleException);
+    source.editNode(2).instance =
+        capsule::CapsuleRef{.id = capsule::CapsuleId::fromPath("a.capsule"), .path = "a.capsule"};
+    EXPECT_THROW(static_cast<void>(scene::extractNode(source, components, 2, "b.capsule")),
+                 capsule::exceptions::CapsuleException);
+    EXPECT_THROW(static_cast<void>(scene::extractNode(source, components, 1, "a.capsule")),
+                 capsule::exceptions::CapsuleException);
 }
 
 TEST_F(SceneEditTest, RenamesAMovedNodeWhoseNameItsNewSiblingsHave) {
     capsule::Capsule twins = scene::copyCapsule(boss(), app.getWorld().getComponents());
     static_cast<void>(scene::addChild(twins, 0, "Gun"));
-    const capsule::Capsule copy =
-        scene::copyCapsule(twins, app.getWorld().getComponents(), {.moved = std::pair{4U, 1U}});
+    const capsule::Capsule copy = scene::copyCapsule(twins, app.getWorld().getComponents(),
+                                                     {.moved = scene::NodeMove{.nodes = {4U}, .parent = 1U}});
     EXPECT_EQ(pathsOf(copy), (std::vector<std::string>{".", "Left", "Left/Gun", "Left/Gun2", "Right"}));
 }
 
@@ -172,7 +273,8 @@ TEST_F(SceneEditTest, AnEntityFieldFollowsItsNodeWhenTheTreeChanges) {
     aimed.editNode(0).values.set(components, Aim{.target = capsule::makeNodeReference(id, 1)});
     aimed.editNode(3).values.set(components, Aim{.target = capsule::makeNodeReference(id, 2)});
 
-    const capsule::Capsule moved = scene::copyCapsule(aimed, components, {.moved = std::pair{1U, 3U}});
+    const capsule::Capsule moved =
+        scene::copyCapsule(aimed, components, {.moved = scene::NodeMove{.nodes = {1U}, .parent = 3U}});
     ASSERT_EQ(pathsOf(moved), (std::vector<std::string>{".", "Right", "Right/Left", "Right/Left/Gun"}));
     EXPECT_EQ(capsule::referencedNode(moved.getNodes()[0].values.get<Aim>(components)->target, id), 2U);
     EXPECT_EQ(capsule::referencedNode(moved.getNodes()[1].values.get<Aim>(components)->target, id), 3U);
@@ -230,9 +332,11 @@ TEST_F(SceneEditTest, RefusesToRemoveOrMoveTheRootOrToMoveANodeUnderItself) {
     const auto& components = app.getWorld().getComponents();
     EXPECT_THROW(static_cast<void>(scene::copyCapsule(boss(), components, {.removed = {0}})),
                  capsule::exceptions::CapsuleException);
-    EXPECT_THROW(static_cast<void>(scene::copyCapsule(boss(), components, {.moved = std::pair{0U, 1U}})),
+    EXPECT_THROW(static_cast<void>(
+                     scene::copyCapsule(boss(), components, {.moved = scene::NodeMove{.nodes = {0U}, .parent = 1U}})),
                  capsule::exceptions::CapsuleException);
-    EXPECT_THROW(static_cast<void>(scene::copyCapsule(boss(), components, {.moved = std::pair{1U, 2U}})),
+    EXPECT_THROW(static_cast<void>(
+                     scene::copyCapsule(boss(), components, {.moved = scene::NodeMove{.nodes = {1U}, .parent = 2U}})),
                  capsule::exceptions::CapsuleException);
 }
 
@@ -296,6 +400,36 @@ TEST_F(SceneEditTest, RefusesToCreateAFileThatIsNotACapsuleOrThatExists) {
     EXPECT_NE(scene::createCapsuleFile(app.getWorld(), _assets, "notes.txt"), std::nullopt);
     ASSERT_EQ(scene::createCapsuleFile(app.getWorld(), _assets, "a.scene"), std::nullopt);
     EXPECT_NE(scene::createCapsuleFile(app.getWorld(), _assets, "a.scene"), std::nullopt);
+}
+
+TEST_F(SceneEditTest, ANodeMovedUnderAnotherParentStaysWhereItIs) {
+    using aylo::plugins::transform::Transform2D;
+    using aylo::plugins::transform::Transform3D;
+    aylo::ecs::Components& components = app.getWorld().getComponents();
+    capsule::Capsule level{"scenes/level.scene"};
+    const std::uint32_t table = level.addNode("Table", 0);
+    level.editNode(table).values.set(components, Transform3D{.position = {2.0F, 1.0F, 0.0F}, .scale = glm::vec3{2.0F}});
+    const std::uint32_t cup = level.addNode("Cup", 0);
+    level.editNode(cup).values.set(components, Transform3D{.position = {4.0F, 5.0F, 6.0F}});
+    level.editNode(cup).values.set(components, Transform2D{.position = {7.0F, 8.0F}});
+
+    scene::TreeCopy under =
+        scene::editTree(level, components, {.moved = scene::NodeMove{.nodes = {cup}, .parent = table}});
+    const std::uint32_t moved = under.numbered.at(cup).value();
+    scene::keepPose(under.capsule, moved, level, cup, components);
+    const auto* local = under.capsule.getNodes()[moved].values.get<Transform3D>(components);
+    ASSERT_NE(local, nullptr);
+    EXPECT_EQ(local->position, glm::vec3(1.0F, 2.0F, 3.0F));
+    EXPECT_EQ(local->scale, glm::vec3(0.5F));
+    // The table has no 2D transform: it does not place its children in 2D.
+    EXPECT_EQ(under.capsule.getNodes()[moved].values.get<Transform2D>(components)->position, glm::vec2(7.0F, 8.0F));
+
+    scene::TreeCopy back =
+        scene::editTree(under.capsule, components, {.moved = scene::NodeMove{.nodes = {moved}, .parent = 0U}});
+    const std::uint32_t returned = back.numbered.at(moved).value();
+    scene::keepPose(back.capsule, returned, under.capsule, moved, components);
+    EXPECT_EQ(back.capsule.getNodes()[returned].values.get<Transform3D>(components)->position,
+              glm::vec3(4.0F, 5.0F, 6.0F));
 }
 
 TEST_F(SceneEditTest, PlacesACapsuleAtAPointKeepingTheRestOfItsTransform) {
