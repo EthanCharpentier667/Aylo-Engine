@@ -337,7 +337,9 @@ void drawPathBar(EditorState& state) {
         enter(state, state.assetRoot, *target);
     }
     constexpr float kSliderWidth = 90.0F;
-    ImGui::SameLine(ImGui::GetContentRegionMax().x - kSliderWidth);
+    ImGui::SameLine();
+    // From where the path ends, to the right edge of the column.
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(ImGui::GetContentRegionAvail().x - kSliderWidth, 0.0F));
     ImGui::SetNextItemWidth(kSliderWidth);
     ImGui::SliderFloat("##iconSize", &state.assetIconSize, kMinIcon, kMaxIcon, "");
 }
