@@ -263,6 +263,8 @@ architecture rules, and this file keeps the detail, which changes with every fea
 - `src/aylo/tools/sign/` — `aylo-sign`: the keys and signatures of the game plugins (`docs/Plugins.md`).
 - `src/aylo/tools/export/` — `aylo-export`: packs a game folder into an export with the libraries it needs
   (`engine/exporting/`, `docs/release/export.md`); the editor's File > Export does the same.
+- `src/aylo/tools/init/` — `aylo-init`: makes a new game from a template, with its name in its `project.luau`
+  (`engine/project/`, `docs/release/package.md`).
 - `src/aylo/interop/` — header-only targets, one per graphics API (`interop-vulkan`,
   `aylo::interop::vulkan`): the interfaces a platform implements to serve the renderers of that API
   (`IVulkanSurfaceSource`). See `docs/Backend.md`.
