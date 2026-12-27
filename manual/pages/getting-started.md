@@ -26,7 +26,7 @@ aylo-engine/editor/aylo-editor "Space Miner"
 | `--templates <folder>` | the zip's `templates/` | where to look for templates, a game folder each: yours, for example |
 
 The name can hold quotes and accents: the folder is named without the characters a system refuses (`Bob's "best" game`
-makes `Bob's best game`). To change it later, edit `engine.settings.window.title` in `project.luau`. When it cannot
+makes `Bob's best game`). Put `--` before a name that starts with two dashes. To change it later, edit `engine.settings.window.title` in `project.luau`. When it cannot
 make the game, `aylo-init` says why, leaves nothing behind and returns the exit code `84`.
 
 The [launcher](https://github.com/EthanCharpentier667/aylo-launcher) does the same with its **New project** button.
