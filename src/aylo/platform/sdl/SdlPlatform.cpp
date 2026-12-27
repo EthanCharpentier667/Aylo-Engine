@@ -24,8 +24,10 @@
 
 #include <cstdint>
 #include <glm/ext/vector_float2.hpp>
+#include <glm/ext/vector_int2.hpp>
 #include <glm/ext/vector_uint2.hpp>
 #include <memory>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -34,6 +36,7 @@
 #include <vector>
 
 #include "aylo/contract/platform/WindowConfig.hpp"
+#include "aylo/contract/platform/WindowPlacement.hpp"
 #include "aylo/contract/platform/event/Event.hpp"
 #include "aylo/contract/platform/input/Key.hpp"
 
@@ -216,6 +219,22 @@ glm::uvec2 SdlPlatform::getWindowSize() const {
     return {static_cast<unsigned int>(width), static_cast<unsigned int>(height)};
 }
 
+std::optional<cp::WindowPlacement> SdlPlatform::getPlacement() const {
+    if (_window == nullptr) {
+        return std::nullopt;
+    }
+    cp::WindowPlacement placement{.size = getWindowSize(),
+                                  .position = std::nullopt,
+                                  .maximized = (SDL_GetWindowFlags(_window) & SDL_WINDOW_MAXIMIZED) != 0};
+    const char* driver = SDL_GetCurrentVideoDriver();
+    glm::ivec2 position{0};
+    if (driver != nullptr && std::string_view{driver} != "wayland" &&
+        SDL_GetWindowPosition(_window, &position.x, &position.y)) {
+        placement.position = position;
+    }
+    return placement;
+}
+
 const std::string& SdlPlatform::getTitle() const { return _title; }
 
 void SdlPlatform::setTitle(const std::string& title) {
@@ -226,6 +245,14 @@ void SdlPlatform::setTitle(const std::string& title) {
 void SdlPlatform::setSize(glm::uvec2 size) {
     SDL_SetWindowSize(_window, static_cast<int>(size.x), static_cast<int>(size.y));
 }
+
+namespace {
+/// @return Whether some display shows @p point: SDL_GetDisplayForPoint() gives the closest one for a point on none.
+bool isOnDisplay(const SDL_Point& point) {
+    SDL_Rect bounds;
+    return SDL_GetDisplayUsableBounds(SDL_GetDisplayForPoint(&point), &bounds) && SDL_PointInRect(&point, &bounds);
+}
+}  // namespace
 
 void SdlPlatform::init(const cp::WindowConfig& config) {
     if (_sdlInitialized) {
@@ -243,15 +270,25 @@ void SdlPlatform::init(const cp::WindowConfig& config) {
     }
 
     SDL_WindowFlags flags = SDL_WINDOW_VULKAN | SDL_WINDOW_HIGH_PIXEL_DENSITY;
-    if (config.resizable) {
+    if (config.resizable || config.placement) {
         flags |= SDL_WINDOW_RESIZABLE;
     }
-    if (config.fullscreen) {
+    if (config.fullscreen && !config.placement) {
         flags |= SDL_WINDOW_FULLSCREEN;
     }
-    _window = SDL_CreateWindow(_title.c_str(), static_cast<int>(config.size.x), static_cast<int>(config.size.y), flags);
+    if (config.placement && config.placement->maximized) {
+        flags |= SDL_WINDOW_MAXIMIZED;
+    }
+    const glm::uvec2 size = config.placement ? config.placement->size : config.size;
+    _window = SDL_CreateWindow(_title.c_str(), static_cast<int>(size.x), static_cast<int>(size.y), flags);
     if (_window == nullptr) {
         throw std::runtime_error(std::string("SDL_CreateWindow failed: ") + SDL_GetError());
+    }
+    if (config.placement && config.placement->position) {
+        const SDL_Point corner{.x = config.placement->position->x, .y = config.placement->position->y};
+        if (isOnDisplay(corner)) {
+            SDL_SetWindowPosition(_window, corner.x, corner.y);
+        }
     }
     SDL_StartTextInput(_window);
     _isOpen = true;

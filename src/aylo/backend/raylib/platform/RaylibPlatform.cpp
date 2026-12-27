@@ -11,7 +11,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <glm/ext/vector_int2.hpp>
 #include <glm/ext/vector_uint2.hpp>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -19,6 +21,7 @@
 
 #include "InputMapping.hpp"
 #include "aylo/contract/platform/WindowConfig.hpp"
+#include "aylo/contract/platform/WindowPlacement.hpp"
 #include "aylo/contract/platform/event/Event.hpp"
 #include "aylo/contract/platform/input/Key.hpp"
 
@@ -54,6 +57,35 @@ void RaylibPlatform::setSize(glm::uvec2 size) {
     }
 }
 
+std::optional<cp::WindowPlacement> RaylibPlatform::getPlacement() const {
+    if (!_initialized) {
+        return std::nullopt;
+    }
+    const Vector2 position = GetWindowPosition();
+    return cp::WindowPlacement{
+        .size = {static_cast<unsigned>(GetScreenWidth()), static_cast<unsigned>(GetScreenHeight())},
+        .position = glm::ivec2{static_cast<int>(position.x), static_cast<int>(position.y)},
+        .maximized = IsWindowMaximized()};
+}
+
+namespace {
+/// @return Whether some screen shows @p position.
+bool isOnAScreen(glm::ivec2 position) {
+    for (int monitor = 0; monitor < GetMonitorCount(); ++monitor) {
+        const Vector2 corner = GetMonitorPosition(monitor);
+        const Rectangle bounds{.x = corner.x,
+                               .y = corner.y,
+                               .width = static_cast<float>(GetMonitorWidth(monitor)),
+                               .height = static_cast<float>(GetMonitorHeight(monitor))};
+        const Vector2 point{.x = static_cast<float>(position.x), .y = static_cast<float>(position.y)};
+        if (CheckCollisionPointRec(point, bounds)) {
+            return true;
+        }
+    }
+    return false;
+}
+}  // namespace
+
 void RaylibPlatform::init(const cp::WindowConfig& config) {
     if (_initialized) {
         throw std::runtime_error("RaylibPlatform::init() called twice");
@@ -61,16 +93,25 @@ void RaylibPlatform::init(const cp::WindowConfig& config) {
     _title = config.title;
     SetTraceLogLevel(LOG_WARNING);
     unsigned int flags = FLAG_VSYNC_HINT | FLAG_MSAA_4X_HINT;
-    if (config.resizable) {
+    if (config.resizable || config.placement) {
         flags |= FLAG_WINDOW_RESIZABLE;
     }
-    if (config.fullscreen) {
+    if (config.fullscreen && !config.placement) {
         flags |= FLAG_FULLSCREEN_MODE;
     }
     SetConfigFlags(flags);
-    InitWindow(static_cast<int>(config.size.x), static_cast<int>(config.size.y), _title.c_str());
+    const glm::uvec2 size = config.placement ? config.placement->size : config.size;
+    InitWindow(static_cast<int>(size.x), static_cast<int>(size.y), _title.c_str());
     if (!IsWindowReady()) {
         throw std::runtime_error("raylib could not open its window");
+    }
+    if (config.placement) {
+        if (config.placement->position && isOnAScreen(*config.placement->position)) {
+            SetWindowPosition(config.placement->position->x, config.placement->position->y);
+        }
+        if (config.placement->maximized) {
+            MaximizeWindow();
+        }
     }
     // The game decides what Escape does.
     SetExitKey(KEY_NULL);

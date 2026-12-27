@@ -8,12 +8,14 @@
 #pragma once
 
 #include <glm/ext/vector_uint2.hpp>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "aylo/contract/platform/IPlatform.hpp"
 #include "aylo/contract/platform/WindowConfig.hpp"
+#include "aylo/contract/platform/WindowPlacement.hpp"
 #include "aylo/contract/platform/event/Event.hpp"
 #include "aylo/platform/sdl/Export.hpp"
 #include "interop/vulkan/IVulkanSurfaceSource.hpp"
@@ -49,6 +51,8 @@ class AYLO_PLATFORM_SDL_API SdlPlatform final : public contract::platform::IPlat
     [[nodiscard]] const std::string& getTitle() const override;
     void setTitle(const std::string& title) override;
     void setSize(glm::uvec2 size) override;
+    /// @return Where the window is (no position under Wayland, which does not tell it); nothing before init().
+    [[nodiscard]] std::optional<contract::platform::WindowPlacement> getPlacement() const override;
 
     /// @throws std::runtime_error If SDL, the Vulkan loader or the window cannot be initialized.
     void init(const contract::platform::WindowConfig& config) override;
