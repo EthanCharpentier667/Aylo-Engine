@@ -126,7 +126,7 @@ char32_t iconOf(AssetKind kind, bool open) {
         case AssetKind::kAnimGraph:
             return U'\uf0e8';  // a sitemap: states and their transitions
         case AssetKind::kModel:
-            return U'\U000F01A7';  // an outlined cube (Material Design): the scene has the plain one
+            return U'\uf487';  // a box: the scene has the cube; ImGui draws no code point above U+FFFF
         case AssetKind::kData:
             return U'\uf1c0';
         case AssetKind::kText:
