@@ -27,11 +27,14 @@
 #include "FieldEditor.hpp"
 #include "Panels.hpp"
 #include "SceneActions.hpp"
+#include "aylo/contract/renderer/drawing/Texture.hpp"
 #include "aylo/ecs/resource/Resources.hpp"
 #include "aylo/ecs/world/World.hpp"
 #include "editor/EditorState.hpp"
 #include "editor/behaviour/BehaviourFiles.hpp"
+#include "editor/gui/GuiMesh.hpp"
 #include "editor/gui/Text.hpp"
+#include "editor/preview/Thumbnails.hpp"
 #include "editor/scene/Isolation.hpp"
 #include "editor/scene/SceneEdit.hpp"
 #include "editor/shell/TextEditor.hpp"
@@ -362,8 +365,39 @@ void openItem(EditorState& state, AssetRoot root, const std::filesystem::directo
     }
 }
 
-/// @brief Draws one entry of the folder shown as an icon with its name: a click selects it, a double-click enters a
-/// folder, opens a capsule or a script, a drag carries an asset's path, a right-click opens its menu.
+/// @brief Draws the icon of @p kind in the middle of the square of @p side pixels at @p min, @p scale of its size.
+void drawIcon(AssetKind kind, const ImVec2& min, float side, float scale) {
+    ImFont* font = ImGui::GetFont();
+    const std::string icon = toUtf8(iconOf(kind));
+    const ImVec2 extent = font->CalcTextSizeA(side * scale, FLT_MAX, 0.0F, icon.c_str());
+    ImGui::GetWindowDrawList()->AddText(font, side * scale,
+                                        {min.x + ((side - extent.x) * 0.5F), min.y + ((side - extent.y) * 0.5F)},
+                                        toImColor(colorOf(kind)), icon.c_str());
+}
+
+/// @brief Draws @p thumbnail in the square of @p side pixels at @p min, its proportions kept, and in the corner the
+/// icon of @p kind, which still says what the file is.
+void drawThumbnail(const preview::Thumbnails::Thumbnail& thumbnail, AssetKind kind, const ImVec2& min, float side) {
+    constexpr ImU32 kBehind = IM_COL32(255, 255, 255, 10);  // so the edges of a transparent image are seen
+    constexpr ImU32 kBadge = IM_COL32(20, 21, 24, 200);
+    constexpr float kRounding = 4.0F;
+    const float longest = static_cast<float>(std::max({thumbnail.size.x, thumbnail.size.y, 1U}));
+    const ImVec2 half{static_cast<float>(thumbnail.size.x) / longest * side * 0.5F,
+                      static_cast<float>(thumbnail.size.y) / longest * side * 0.5F};
+    const ImVec2 middle{min.x + (side * 0.5F), min.y + (side * 0.5F)};
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    draw->AddRectFilled(min, {min.x + side, min.y + side}, kBehind, kRounding);
+    draw->AddImage(ImTextureRef{gui::toImGuiTexture(thumbnail.texture)}, {middle.x - half.x, middle.y - half.y},
+                   {middle.x + half.x, middle.y + half.y});
+    const float badge = std::max(side * 0.26F, 14.0F);
+    const ImVec2 corner{min.x + side - badge, min.y + side - badge};
+    draw->AddRectFilled(corner, {min.x + side, min.y + side}, kBadge, kRounding);
+    drawIcon(kind, corner, badge, kIconScale);
+}
+
+/// @brief Draws one entry of the folder shown as its picture, or its icon, with its name: a click selects it, a
+/// double-click enters a folder, opens a capsule or a script, a drag carries an asset's path, a right-click opens its
+/// menu.
 void drawItem(EditorState& state, const std::filesystem::directory_entry& entry, const ImVec2& cell) {
     const AssetRoot root = state.assetRoot;
     const bool inAssets = root == AssetRoot::kAssets;
@@ -376,6 +410,11 @@ void drawItem(EditorState& state, const std::filesystem::directory_entry& entry,
     ImGui::PushID(relative.c_str());
     ImGui::Selectable("##item", relative == state.assetSelected || isOpen, ImGuiSelectableFlags_AllowDoubleClick, cell);
     const ImVec2 min = ImGui::GetItemRectMin();
+    const preview::Thumbnails::Thumbnail* thumbnail = nullptr;
+    if (inAssets && !isFolder && preview::Thumbnails::hasPicture(kind) && ImGui::IsItemVisible()) {
+        std::error_code error;
+        thumbnail = &state.thumbnails.find(relative, kind, entry.last_write_time(error));
+    }
     if (ImGui::IsItemClicked()) {
         state.assetSelected = relative;
         if (inAssets && kind == AssetKind::kMaterial && state.inspectedMaterial != relative) {
@@ -388,7 +427,9 @@ void drawItem(EditorState& state, const std::filesystem::directory_entry& entry,
         openItem(state, root, entry, kind);
     }
     if (ImGui::IsItemHovered() && !isFolder) {
-        gui::tooltip(std::format("{}: {}/{}", labelOf(kind), rootName(root), relative));
+        const std::string problem =
+            thumbnail != nullptr && !thumbnail->error.empty() ? "\n" + thumbnail->error : std::string{};
+        gui::tooltip(std::format("{}: {}/{}{}", labelOf(kind), rootName(root), relative, problem));
     }
     if (isFolder) {
         acceptNodeDrop(state, root, relative);
@@ -412,14 +453,13 @@ void drawItem(EditorState& state, const std::filesystem::directory_entry& entry,
         ImGui::EndPopup();
     }
 
+    const ImVec2 iconMin{min.x + ((cell.x - state.assetIconSize) * 0.5F), min.y + 4.0F};
+    if (thumbnail != nullptr && thumbnail->texture != contract::renderer::TextureId{}) {
+        drawThumbnail(*thumbnail, kind, iconMin, state.assetIconSize);
+    } else {
+        drawIcon(kind, iconMin, state.assetIconSize, kIconScale);
+    }
     ImDrawList* draw = ImGui::GetWindowDrawList();
-    ImFont* font = ImGui::GetFont();
-    const float iconSize = state.assetIconSize * kIconScale;
-    const std::string icon = toUtf8(iconOf(kind));
-    const ImVec2 iconExtent = font->CalcTextSizeA(iconSize, FLT_MAX, 0.0F, icon.c_str());
-    const ImVec2 iconPos{min.x + ((cell.x - iconExtent.x) * 0.5F),
-                         min.y + ((state.assetIconSize - iconExtent.y) * 0.5F) + 4.0F};
-    draw->AddText(font, iconSize, iconPos, toImColor(colorOf(kind)), icon.c_str());
     const float labelY = min.y + state.assetIconSize + 6.0F;
     const ImVec2 labelExtent = ImGui::CalcTextSize(name.c_str());
     const float labelX = labelExtent.x < cell.x - 4.0F ? min.x + ((cell.x - labelExtent.x) * 0.5F) : min.x + 2.0F;
