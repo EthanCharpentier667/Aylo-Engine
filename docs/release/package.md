@@ -19,7 +19,7 @@ aylo-engine-<version>-<os>-<arch>/
 │   └── licenses/            THIRD_PARTY_NOTICES.md, and by-library/<file>.md: the notices of each binary
 ├── editor/                  aylo-editor(.exe) next to a copy of runtime/ (its own lib/, plugins/, licenses/)
 ├── tools/aylo-sign(.exe)   aylo-export(.exe): signs the game plugins, exports a game ([`export.md`](export.md))
-├── templates/game/          a game that runs, from examples/games/template/game/
+├── templates/game/          an empty game that runs, from examples/games/template/game/
 ├── templates/star_catcher/  the manual's Quickstart game, from examples/games/star_catcher/game/
 ├── templates/atelier/       the 3D demo, from examples/games/atelier/game/
 ├── manual/                  the manual, built for offline reading

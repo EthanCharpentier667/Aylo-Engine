@@ -111,14 +111,16 @@ runtime's folder and returns the libraries the game needs, each with the reasons
 - from the plugins named, the backends named and the plugins every game has, follow `getDependencies()` until nothing
   is added; a name no library registers is an error naming it and the names that exist;
 - add the plugin libraries a kept library links: the system loads them with it, even when its plugins do not require
-  theirs. The build writes them next to each library, `<library>.links` ([`../Plugins.md`](../Plugins.md#what-a-library-links)).
+  theirs. The build writes them next to each library, `<library>.links` ([`../Plugins.md`](../Plugins.md#what-a-library-links));
+- keep the null backend with those the client names: a game names it under a flag of its own, for a client without a
+  window (`--headless` in the template), and `project.luau` is read with no flag.
 
 To read `getDependencies()`, the plugin is created from its factory with the side's settings and never built. The
 engine's plugins do no work in their constructor (the tests create the graphics, shader and physics plugins this way).
 
 Tests (`tests/engine/LibrarySelectionTests.cpp`): an empty game keeps the transform plugin alone; a game naming one
 plugin keeps it and what it requires and nothing else; the server and client sides are joined; a backend not named is
-left out; a game plugin and what it links are kept; an unknown plugin or backend is an error naming it.
+left out, but the null one; a game plugin and what it links are kept; an unknown plugin or backend is an error naming it.
 
 ### EXP-02: licenses per library
 
