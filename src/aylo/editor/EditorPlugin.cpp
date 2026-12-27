@@ -67,6 +67,9 @@ std::filesystem::path layoutFilePath() {
                          : cache / core::layout::kUserFolder / "editor" / std::format("layout-{}.ini", kLayoutVersion);
 }
 
+/// How many frames the panels of a default layout are put in front in: it has its tabs from the second one.
+constexpr int kFramesToFront = 6;
+
 /// @return Whether a dock node holds nothing yet: no layout was read from the file.
 bool isEmpty(const ImGuiDockNode* node) { return node == nullptr || (node->IsLeafNode() && node->Windows.Size == 0); }
 
@@ -103,7 +106,9 @@ void drawDockspace(EditorState& state) {
     if (state.resetLayout || (firstFrame && isEmpty(ImGui::DockBuilderGetNode(dockspace)))) {
         state.resetLayout = false;
         buildDefaultLayout(dockspace);
+        state.framesToFront = kFramesToFront;
     }
+    state.keepTabs = firstFrame;
 }
 
 /// @brief Tells ImGui the size of the window, the density of its pixels and how long the last frame took, and scales
@@ -230,6 +235,20 @@ void runFrame(EditorState& state, contract::platform::IPlatform& platform, contr
     panels::drawBehavioursPanel(state);
     panels::drawExportPanel(state);
     panels::drawDialogs(state);
+    if (std::exchange(state.keepTabs, false)) {
+        // Every panel took the focus as it appeared: the last one would be put in front, whatever the kept layout says.
+        ImGui::SetWindowFocus(nullptr);
+    }
+    if (state.framesToFront > 0) {
+        // Else the last panel drawn is, whichever it is: a game starts with its files and its scene. One after the
+        // other: a tab is put in front by the panel that has the focus when the next frame starts.
+        --state.framesToFront;
+        if (state.framesToFront == kFramesToFront / 2) {
+            ImGui::SetWindowFocus("Assets");
+        } else if (state.framesToFront == 0) {
+            ImGui::SetWindowFocus("Scene");
+        }
+    }
     panels::endEditStep(state);
     panels::keepEditor(state);
     state.session->online.update(*state.supervisor);
