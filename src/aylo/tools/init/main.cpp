@@ -35,7 +35,8 @@ constexpr std::string_view kUsage =
     "  <name>       the game's name, the title of its window (in quotes if it has spaces)\n"
     "  --template   the game it starts as (default: game, an empty one)\n"
     "  --output     the folder to make (default: one named after the game, here); it must not exist\n"
-    "  --templates  where the templates are (default: the zip's templates/, next to tools/)\n";
+    "  --templates  where the templates are (default: the zip's templates/, next to tools/)\n"
+    "  --           what follows is the name, even if it starts with --\n";
 
 /// @return @p text, in UTF-8, as a path.
 std::filesystem::path toPath(const std::string& text) { return std::u8string{text.begin(), text.end()}; }
@@ -48,9 +49,14 @@ std::optional<project::NewGameRequest> parse(const std::vector<std::string>& arg
         .templates = aylo::core::system::getExecutableDirectory().parent_path() / aylo::core::layout::kTemplatesFolder,
         .output = {}};
     bool named = false;
+    bool options = true;
     for (std::size_t index = 0; index < args.size(); ++index) {
         const std::string& arg = args.at(index);
-        if (!arg.starts_with("--")) {
+        if (options && arg == "--") {
+            options = false;
+            continue;
+        }
+        if (!options || !arg.starts_with("--")) {
             if (named) {
                 std::cerr << std::format("a game has one name: put it in quotes if it has spaces\n{}", kUsage);
                 return std::nullopt;
