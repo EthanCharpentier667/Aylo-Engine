@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <string>
@@ -25,6 +26,7 @@
 #include "AssetKind.hpp"
 #include "FieldEditor.hpp"
 #include "Panels.hpp"
+#include "SceneActions.hpp"
 #include "aylo/ecs/resource/Resources.hpp"
 #include "aylo/ecs/world/World.hpp"
 #include "editor/EditorState.hpp"
@@ -122,6 +124,32 @@ bool ensureLoaded(EditorState& state, const std::string& path) {
         return false;
     }
     return true;
+}
+
+/// @brief A node of the Hierarchy dropped on the last item: saved as a capsule in @p folder of the assets, at once
+/// under the node's name, or asking for another name when a file has it.
+void acceptNodeDrop(EditorState& state, AssetRoot root, const std::string& folder) {
+    if (root != AssetRoot::kAssets || !ImGui::BeginDragDropTarget()) {
+        return;
+    }
+    std::uint32_t node = 0;
+    if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(kNodePayload)) {
+        std::memcpy(&node, payload->Data, sizeof(node));  // before the end of the target, which empties the payload
+    }
+    ImGui::EndDragDropTarget();
+    const capsule::Capsule* edited = editedCapsule(state);
+    if (edited == nullptr) {
+        return;
+    }
+    if (node == 0 || node >= edited->getNodes().size()) {
+        return;
+    }
+    const std::string path = join(folder, std::next(edited->getNodes().begin(), node)->name + ".capsule");
+    if (freeCapsulePath(state, folder, std::next(edited->getNodes().begin(), node)->name) == path) {
+        static_cast<void>(saveAsCapsule(state, node, path));
+    } else {
+        askSaveCapsule(state, node, folder);
+    }
 }
 
 /// @brief The menu of a folder of @p root: what can be made in it.
@@ -265,6 +293,7 @@ void drawTree(EditorState& state, AssetRoot root, const std::filesystem::path& f
         if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) {
             enter(state, root, relative);
         }
+        acceptNodeDrop(state, root, relative);
         if (ImGui::BeginPopupContextItem()) {
             folderItemMenu(state, root, relative, name);
             ImGui::EndPopup();
@@ -358,6 +387,9 @@ void drawItem(EditorState& state, const std::filesystem::directory_entry& entry,
     }
     if (ImGui::IsItemHovered() && !isFolder) {
         gui::tooltip(std::format("{}: {}/{}", labelOf(kind), rootName(root), relative));
+    }
+    if (isFolder) {
+        acceptNodeDrop(state, root, relative);
     }
     if (inAssets && !isFolder && ImGui::BeginDragDropSource()) {
         ImGui::SetDragDropPayload(kAssetPayload, relative.data(), relative.size());
@@ -459,6 +491,7 @@ void drawExplorer(EditorState& state) {
                 if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) {
                     enter(state, root, "");
                 }
+                acceptNodeDrop(state, root, "");
                 if (ImGui::BeginPopupContextItem()) {
                     folderMenu(state, root, "");
                     ImGui::EndPopup();
@@ -479,6 +512,7 @@ void drawExplorer(EditorState& state) {
         drawGrid(state);
     }
     ImGui::EndChild();
+    acceptNodeDrop(state, state.assetRoot, state.assetFolder);  // anywhere in the content but on a folder of it
     ImGui::EndTable();
 }
 
