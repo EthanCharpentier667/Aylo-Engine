@@ -237,6 +237,11 @@ A tool built on the renderer (the editor, [`Editor.md`](Editor.md)) uses two opt
   (`recordWorld3D()` with a `World3DTarget` of its own: `_previewGlobals3D`, `_previewDepth`), then the 2D world over
   it unless `world2D` is false. The preview's own `lines` are appended to the frame's 3D lines before the upload: the
   scene draws the first `_sceneLineVertices`, the preview all of them.
+- `drawPicture(picture, texture)` keeps the `Picture` until `endFrame()`, which records it after the preview
+  (`recordPictures()`) into a half-float texture of the table, then forgets it. Nothing of the frame is shared: a
+  `PictureSlot` holds the buffers of one picture (`StaticMeshPass`, `SpritePass`, `ShapePass`, two `FrameGlobals`, a
+  depth image) and is reused by the next frames, so a frame costs as many slots as it draws pictures. A picture has no
+  shadow and no sky. What it names and is gone by then (a material, a texture) is left out.
 
 `getFrameStats()` gives the sprites, shapes, overlay items, mesh triangles and textures of the last frame.
 
