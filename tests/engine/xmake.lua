@@ -19,6 +19,8 @@ target("engine-tests")
     -- The skinned test models of the plugins' tests (SkinnedModels.hpp), embedded as byte arrays.
     add_rules("utils.bin2c", {extensions = {".glb", ".fbx"}})
     add_files("../plugins/data/*.glb", "../plugins/data/*.fbx")
+    -- TemplateGameTests.cpp: the games the release ships as templates.
+    add_defines("AYLO_TEST_GAMES=\"" .. (os.projectdir():gsub("\\", "/")) .. "/examples/games\"")
     -- FakeBackend.hpp (header-only): the fake platform and renderer, for a client App that runs frames.
     add_includedirs("../plugins")
     -- ScriptProbe.hpp (header-only): the `probe` global that tests read what a script recorded through.
