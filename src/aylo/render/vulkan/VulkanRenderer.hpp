@@ -426,6 +426,9 @@ class AYLO_RENDER_VULKAN_API VulkanRenderer final : public contract::renderer::I
     /// @throws std::invalid_argument If its texture was destroyed or never created.
     void addTo(rendering::SpriteBatch& batch, const contract::renderer::Sprite& sprite);
 
+    /// @brief Adds the segments of @p lines to the frame's.
+    void addLines(const contract::renderer::Lines3D& lines);
+
     /// @brief Adds the glyphs of @p text to @p batch.
     /// @throws std::invalid_argument If its texture was destroyed or never created.
     void addTo(rendering::SpriteBatch& batch, const contract::renderer::Text& text);
