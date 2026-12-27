@@ -217,6 +217,17 @@ TEST_F(EditorObjectTest, AnEmptyNodeHasTheTransformOfTheWorldShownAndTheSideOfIt
     EXPECT_EQ(node("Circle/Node").side, aylo::ecs::Side::kClient);
 }
 
+TEST_F(EditorObjectTest, AnObjectMadeInAnActorShownAloneGoesWhereItsTabLooks) {
+    ASSERT_EQ(scene::createCapsuleFile(app->getWorld(), assets(), "lamp.actor"), std::nullopt);
+    panels::openPrefab(*editor, "lamp.actor");
+    ASSERT_TRUE(editor->prefab) << editor->status;
+    app->runFrame();  // its places
+    editor->actorViews[editor->prefab->capsule].camera.pivot = scene::kIsolatedOrigin3D + glm::vec3{0.0F, 2.0F, 1.0F};
+    panels::createObject(*editor, object("3D object", "Cube"), 0);
+    EXPECT_EQ(level().getPath(), "lamp.actor");
+    EXPECT_EQ(node("Cube").values.get<Transform3D>(components())->position, (glm::vec3{0.0F, 2.0F, 1.0F}));
+}
+
 TEST_F(EditorObjectTest, PlacesAModelWhereItIsDropped) {
     panels::placeAsset(*editor, "props/crate.glb", {}, {.at3D = glm::vec3{1.0F, 0.0F, -2.0F}}, scene::ObjectWorld::k3D);
     EXPECT_EQ(node("crate").values.get<Transform3D>(components())->position, (glm::vec3{1.0F, 0.0F, -2.0F}));

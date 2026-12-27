@@ -10,17 +10,26 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 
 #include "aylo/ecs/app/App.hpp"
+#include "aylo/ecs/command/Commands.hpp"
 #include "aylo/ecs/component/ComponentTraits.hpp"
+#include "aylo/ecs/component/Components.hpp"
 #include "aylo/ecs/hierarchy/Parent.hpp"
 #include "aylo/ecs/resource/Resources.hpp"
 #include "aylo/ecs/world/World.hpp"
+#include "editor/scene/Extent.hpp"
 #include "editor/scene/Isolation.hpp"
+#include "editor/scene/Picking.hpp"
+#include "editor/scene/SceneCamera.hpp"
 #include "plugins/capsule/Capsule.hpp"
 #include "plugins/capsule/CapsulePlugin.hpp"
+#include "plugins/capsule/CapsuleSpawn.hpp"
 #include "plugins/capsule/Capsules.hpp"
 #include "plugins/graphics/Camera.hpp"
+#include "plugins/mesh/MeshAssets.hpp"
+#include "plugins/mesh/MeshRenderer.hpp"
 #include "plugins/transform/Transform.hpp"
 #include "plugins/transform/TransformPlugin.hpp"
 
@@ -29,6 +38,7 @@ namespace capsule = aylo::plugins::capsule;
 namespace scene = aylo::editor::scene;
 using aylo::plugins::transform::GlobalTransform2D;
 using aylo::plugins::transform::Transform2D;
+using aylo::plugins::transform::Transform3D;
 
 /// @brief An App with the transform and capsule plugins, and a turret at (50, 20) with a muzzle.
 class IsolationTest : public ::testing::Test {
@@ -83,4 +93,66 @@ TEST_F(IsolationTest, TellsWhyACapsuleCannotBeIsolated) {
     std::string error;
     EXPECT_FALSE(scene::isolate(world(), capsule::CapsuleId::fromPath("actors/missing.actor"), error).has_value());
     EXPECT_FALSE(error.empty());
+}
+
+TEST_F(IsolationTest, AnActorIn2DIsFramedAtItsRoot) {
+    std::string error;
+    const std::optional<scene::Isolation> isolation = scene::isolate(world(), turretId, error);
+    ASSERT_TRUE(isolation.has_value()) << error;
+    scene::ActorView view;
+    scene::frameActor(world(), *isolation, view);
+    EXPECT_FALSE(view.framed) << "not placed before a frame";
+    app.runFrame();
+    scene::frameActor(world(), *isolation, view);
+    EXPECT_TRUE(view.framed);
+    EXPECT_EQ(view.camera.mode, scene::SceneMode::k2D);
+    EXPECT_EQ(view.camera.center, scene::kIsolatedOrigin + glm::vec2(50.0F, 20.0F));
+}
+
+TEST_F(IsolationTest, AnActorIn3DIsFramedWholeOnceItsModelsAreLoaded) {
+    namespace mesh = aylo::plugins::mesh;
+    aylo::ecs::Components& components = world().getComponents();
+    static_cast<void>(components.registerType<mesh::MeshRenderer>());
+    mesh::MeshAssets meshes;
+    const auto tower = meshes.load("models/tower.glb");
+    app.insertResource(std::move(meshes));
+    capsule::Capsule lamp{"actors/lamp.actor"};
+    lamp.editNode(0).values.set(components, Transform3D{.position = {3.0F, 0.0F, 0.0F}});
+    lamp.editNode(lamp.addNode("Tower", 0)).values.set(components, Transform3D{.scale = glm::vec3{2.0F}});
+    lamp.editNode(1).values.set(components, mesh::MeshRenderer{.mesh = tower});
+    world().getResources().getMut<capsule::Capsules>()->define(std::move(lamp));
+
+    std::string error;
+    const std::optional<scene::Isolation> isolation =
+        scene::isolate(world(), capsule::CapsuleId::fromPath("actors/lamp.actor"), error);
+    ASSERT_TRUE(isolation.has_value()) << error;
+    EXPECT_TRUE(scene::isIn3D(world(), isolation->root));
+    app.runFrame();
+    scene::ActorView view;
+    scene::frameActor(world(), *isolation, view);
+    EXPECT_EQ(view.camera.mode, scene::SceneMode::k3D);
+    EXPECT_FALSE(view.framed) << "how big its model is, is not known yet";
+
+    mesh::MeshAssets::Entry& entry = *world().getResources().getMut<mesh::MeshAssets>()->getMut(tower);
+    entry.state = mesh::MeshState::kLoaded;
+    entry.bounds = {.min = {-1.0F, 0.0F, -1.0F}, .max = {1.0F, 8.0F, 1.0F}};
+    scene::frameActor(world(), *isolation, view);
+    EXPECT_TRUE(view.framed);
+    EXPECT_EQ(view.camera.pivot, scene::kIsolatedOrigin3D + glm::vec3(3.0F, 8.0F, 0.0F));
+    EXPECT_GT(view.camera.distance, 16.0F) << "far enough for its 16 units of height";
+
+    const float distance = view.camera.distance = 5.0F;
+    scene::frameActor(world(), *isolation, view);
+    EXPECT_EQ(view.camera.distance, distance) << "framed once: the camera is then the user's";
+}
+
+TEST_F(IsolationTest, TheActorShownAloneIsTheOneEditedWhateverTheGameSpawned) {
+    const auto* capsules = world().getResources().get<capsule::Capsules>();
+    aylo::ecs::Commands commands{world()};
+    static_cast<void>(capsule::spawnCapsule(commands, *capsules, turretId));
+    commands.flush();
+    std::string error;
+    const std::optional<scene::Isolation> isolation = scene::isolate(world(), turretId, error);
+    ASSERT_TRUE(isolation.has_value()) << error;
+    EXPECT_EQ(scene::rootOf(world(), *capsules->find(turretId)), isolation->root);
 }
