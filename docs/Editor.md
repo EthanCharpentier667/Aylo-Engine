@@ -466,6 +466,12 @@ The section is read when the editor is built (`readEditorOptions()`), and an unk
 
 The window is titled `AYLO Editor - <Game>`, where `<Game>` is the game's `window.title`; with none, `AYLO Editor`.
 
+Its size and its place are the editor's, never the game's `window` settings: 1600x900 the first time, then where it was
+left. `keepWindow()` reads `IPlatform::getPlacement()` each frame into `EditorSession::window`, which the next App opens
+its window at (a rebuild makes a new platform, so a new window), and `shell::writeWindowFile()` writes it next to the
+layout (`window.txt`) once it is still, for the next run. The editor hands it to the graphics plugin as
+`ToolFrame::window`, which becomes `WindowConfig::placement`. A maximized window keeps the size it goes back to.
+
 ## Limits
 
 - One window: no ImGui viewports outside it. One preview picture a frame: the Actor tabs, the Animation panel and the
