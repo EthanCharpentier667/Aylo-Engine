@@ -43,16 +43,16 @@ A program of its own, not a feature of a game and not a mode of the runtime. Gam
 | `editor/` | `EditorPlugin` (the two hooks, the frame, the default layout), `EditorState` (everything kept between frames) |
 | `gui/` | `GuiContext` (the ImGui context and the UI fonts), `Theme` (the Catppuccin Mocha colors, shapes and tone widgets), `GuiInput` (the window's events to ImGui and to the game), `GameViewport`, `GuiMesh` (ImGui's draw data and textures for the renderer) |
 | `play/` | `PlaySession`: Play, Pause, Step and Stop; `OnlinePlay`: the steps of Play online |
-| `scene/` | `SceneEdit`: the capsule changes (copy a tree with a node removed or moved, add, rename), commit, open, save, new files; `Isolation`: a capsule shown alone (prefab mode); `Timeline` / `KeyedHistory`: undo and redo of any document by whole copies, and `History`, the capsules' |
+| `scene/` | `SceneEdit`: the capsule changes (copy a tree with nodes removed or moved, add, rename), commit, open, save, new files; `NodeCopy`: nodes copied, pasted, duplicated, taken out as a capsule; `ObjectTemplates`: what the Create menu and a dropped asset make; `CameraCheck`: whether a camera shows the game; `Isolation`: a capsule shown alone (prefab mode); `Timeline` / `KeyedHistory`: undo and redo of any document by whole copies, and `History`, the capsules' |
 | `console/` | `ConsoleLog` (the last lines, from any thread), `OutputCapture` (the process's output into it) |
 | `fonts/` | JetBrains Mono Nerd Font, Regular (the text) and Bold (`gui::pushEmphasisFont()`: dark text on a filled button or chip, where thin strokes look faded), with its OFL license. Embedded in the program by `utils.bin2c`, so the editor needs no file at run time; the Nerd Font icons (Font Awesome in the Play controls) come with it |
 | `shell/` | `TextEditor`: a file opened in an external text editor |
 | `graph/` | `NodeGraph`: a node graph's view, selection and gestures, and its geometry (arrows between node borders, hit tests), for the Animator panel |
 | `anim/` | `AnimationPreview`: a model or a capsule shown alone at `kPreviewOrigin` and its clips played, for the Animation panel |
-| `panels/` | The panels, `FieldEditor` (the widgets of a reflected value, the drag-and-drop of assets) and `WorldView` |
+| `panels/` | The panels, `FieldEditor` (the widgets of a reflected value, the drag-and-drop of assets), `AssetChoices` (the files an asset field can hold), `SceneActions` (what the menus, keys and drops do to the scene), `Notice` (a message over a picture), `Dialogs` and `WorldView` |
 
 `play/`, `scene/`, `anim/`, `graph/`, `console/` and `shell/` include no ImGui: the tests (`tests/plugins/EditorPlaySessionTests.cpp`,
-`EditorSceneEditTests.cpp`, `EditorHistoryTests.cpp`, `EditorTimelineTests.cpp`, `EditorIsolationTests.cpp`, `EditorConsoleTests.cpp`, `EditorPluginInfoTests.cpp`, `EditorAssetKindTests.cpp`, `EditorAnimationPreviewTests.cpp`, `EditorNodeGraphTests.cpp`) drive them without a window.
+`EditorSceneEditTests.cpp`, `EditorObjectTests.cpp`, `EditorHistoryTests.cpp`, `EditorTimelineTests.cpp`, `EditorIsolationTests.cpp`, `EditorConsoleTests.cpp`, `EditorPluginInfoTests.cpp`, `EditorAssetKindTests.cpp`, `EditorAnimationPreviewTests.cpp`, `EditorNodeGraphTests.cpp`) drive them without a window.
 
 ## How it reaches the screen and the window
 
@@ -176,8 +176,9 @@ editor edits is the capsule, the data the file holds, and the world only shows i
 - **Open.** `panels::openScene()` (a double-click in the Assets panel, or `editor.scene` at start) reads the file if the
   capsules do not know it yet (`CapsuleFiles::reload()`), then shows it as the level (`loadCapsule()`).
 - **Change.** The Hierarchy and the Inspector change the capsule in the world's `Capsules`: a value through
-  `Capsules::edit()`, the tree through `scene::copyCapsule()` (a copy with a node removed, or moved last under another,
-  renamed if its new siblings have its name) then `Capsules::define()`. Either way the capsule is named in
+  `Capsules::edit()`, the tree through `panels::changeScene()`, which every menu, key and drop goes through
+  (`panels/SceneActions.hpp`): a copy of the capsule (`scene::cloneCapsule()`), changed, its nodes numbered again as the
+  tree reads (`scene::editTree()`), then `Capsules::define()`, one undo step and the new selection. Either way the capsule is named in
   `ReloadedCapsules`, and the capsule plugin's Render system respawns what was spawned from it in the next frame,
   nested instances through their outermost capsule. That system and its queue are there with or without hot reload.
 - **Save.** `scene::save()` writes `format::writeCapsule()` to the file (comments are lost, see the format). With hot
@@ -243,11 +244,39 @@ The panel asks for the renderer's preview (`ScenePreview`) with the camera's `vi
 (`scene::respawn()`), marked unsaved. The preview is one per frame: the Actor tabs are drawn first and keep it
 (`EditorState::previewUsed`), and the frame clears it when no panel asked.
 
-The picture is also a drop target of the Assets panel, while editing: a capsule file dropped on it becomes an instance
-under the root of the edited capsule (`scene::placeInstance()`), at the world point under the mouse (2D: the view's
-`screenToWorld()`; 3D: where the ray meets the ground, `y = 0`, else as far as the camera is from its pivot). The
-instance's transform is the placed capsule's root one with only its position changed; a point of the other dimension
-than that root's transform is ignored. The new node is selected and the scene committed, marked unsaved.
+The picture is also a drop target of the Assets panel, while editing: a file dropped on it is placed
+(`panels::placeAsset()`) under the root of the edited capsule, at the world point under the mouse (2D: the view's
+`screenToWorld()`; 3D: where the ray meets the ground, `y = 0`, else as far as the camera is from its pivot). See
+[Building a scene](#building-a-scene). With no capsule open, a notice over the picture offers to make or open one.
+
+## Building a scene
+
+What a menu, a key or a drop changes is a function of `panels/SceneActions.hpp`, free of ImGui, so the tests drive it
+without a window (`EditorObjectTests.cpp`):
+
+- **Objects.** `scene/ObjectTemplates` holds the objects of the Create menu as **capsule text**, the format of the files:
+  adding one is adding its nodes to `kObjects`. A `?` before a component makes it optional (a `Collider3D` without the
+  physics plugin), a placeholder (`{font}`, `{image}`, `{effect}`) takes the first file of the kind the game has
+  (`findObjectAssets()`). `whyUnavailable()` says which plugin or file is missing: the menu shows the object in gray with
+  it, so nobody creates a node that shows nothing. `makeObject()` reads the text into a capsule, whose nodes are pasted.
+- **Where it goes.** Under the root at the pivot of the Scene camera, or at the origin of the node it is made under. An
+  interface object needs a `UiNode` parent: it goes in the canvas of the scene (`scene::findCanvas()`), made if there
+  is none. The world a sprite, a text or an image is for (2D, 3D, interface) is `ObjectWorld`.
+- **Assets.** `makeAssetObject()` turns a file into a node by its `AssetKind`: a model into a `MeshRenderer`, an image
+  into a `SpriteRenderer` or, under a `UiNode`, a `UiImage`; a capsule is placed by `scene::placeInstance()`, which
+  changes only the position of its root's transform; a material goes to the `MeshRenderer` it is dropped on
+  (`setMaterial()`).
+- **Moving in the tree.** `NodeMove` puts several nodes under a parent, before one of its children. `scene::keepPose()`
+  then gives each the transform that leaves it where it was in the world, as Unity does.
+- **Clipboard.** `EditorState::copied` is a capsule of its own (`scene::copyNodes()`), so it can be pasted into another
+  scene (`pasteNodes()`). An entity field that names a copied node follows the copy; one that names another is
+  emptied (a duplicate, which stays in its capsule, keeps it).
+- **A node as a capsule.** `scene::extractNode()` cuts a subtree out as a capsule and leaves an instance of it, which
+  keeps the node's name, side and transform. The file is written before the scene changes; undo does not remove it.
+- **No camera.** `scene::checkCamera()` looks at the world each frame: a mesh with no `Camera3D`, or nothing drawn at
+  all, and the Game panel says so over its picture.
+
+Dear ImGui empties a drag-and-drop payload in `EndDragDropTarget()` once it is delivered: read it before.
 
 ## Animation preview
 
@@ -386,11 +415,11 @@ background it would fail out of sight.
 
 | Panel | File | What it does |
 |---|---|---|
-| Toolbar | `panels/ToolbarPanel.cpp` | One padded row (`gui::beginToolbar()`): on the left File (Save scene, Ctrl+S; Quit, through `IPlatform::close()`), Edit (Undo, Ctrl+Z; Redo, Ctrl+Shift+Z or Ctrl+Y: `panels/EditHistory.cpp`; Duplicate, Ctrl+D, and Delete of the selected nodes: `duplicateSelection()`, `deleteSelection()`). The shortcuts use `ImGuiMod_Ctrl`, which Dear ImGui turns into Cmd on macOS (`ImGuiIO::ConfigMacOSXBehaviors`); the menus and buttons name them with `gui::shortcutText()` (`gui/Shortcut.hpp`), so they read Cmd+Z there and Ctrl+Z elsewhere and View (panels, Reset layout), as flat buttons opening popups; in the center the mode chip and the last message; on the right the Standalone / Online choice and Play / Pause / Step / Stop. The three groups are placed by `gui::beginToolbarGroup()` |
+| Toolbar | `panels/ToolbarPanel.cpp` | One padded row (`gui::beginToolbar()`): on the left File (New scene, Open scene, Save, Ctrl+S; Quit, through `IPlatform::close()`), Edit (Undo, Ctrl+Z; Redo, Ctrl+Shift+Z or Ctrl+Y: `panels/EditHistory.cpp`; Cut, Copy, Paste, Rename, Duplicate and Delete of the selected nodes: `panels/SceneActions.cpp`), Create (`panels/CreateMenu.cpp`). The shortcuts use `ImGuiMod_Ctrl`, which Dear ImGui turns into Cmd on macOS (`ImGuiIO::ConfigMacOSXBehaviors`); the menus and buttons name them with `gui::shortcutText()` (`gui/Shortcut.hpp`), so they read Cmd+Z there and Ctrl+Z elsewhere and View (panels, Reset layout), as flat buttons opening popups; in the center the mode chip and the last message; on the right the Standalone / Online choice and Play / Pause / Step / Stop. The three groups are placed by `gui::beginToolbarGroup()` |
 | Actor | `panels/ActorPanel.cpp` | One tab per capsule opened alone (`EditorState::actors`), docked with the Game panel; the one in front is drawn from the renderer's preview, centred; the wheel zooms; a tab's cross closes it |
-| Game | `panels/GamePanel.cpp` | Asks for a scene texture as big as its content, draws it as an image, tells the input bridge where it is (`GameViewport`) |
+| Game | `panels/GamePanel.cpp` | Asks for a scene texture as big as its content, draws it as an image, tells the input bridge where it is (`GameViewport`); says when no camera shows the game (`scene::checkCamera()`) |
 | Scene | `panels/ScenePanel.cpp` | The world from the editor's camera (`scene::SceneCamera`, in `EditorState::sceneCamera`) through the renderer's preview, with a grid (the preview's own `lines`) in 3D; Unity's controls; click to pick (`scene::pick3D`, `pick2D`), F to frame; the W/E/R gizmo (`scene::Gizmo`) drawn over the picture with ImGui. See [The Scene panel](#the-scene-panel) |
-| Hierarchy | `panels/HierarchyPanel.cpp` | Editing: the scene's node tree; drag a node onto another to move it, drop a capsule file to place an instance, right-click to add, duplicate or delete. Ctrl+click (Cmd on macOS) adds or takes a node from the selection, Shift+click selects the rows between the last clicked node and this one (`EditorState::hierarchyOrder`, the rows as drawn); Delete or Backspace removes the selected nodes. The selection is `EditorState::selectedNode` (the one the Inspector and the gizmo show) and `alsoSelected`, the others, kept with the capsule's version: an edit of the tree drops them, and `getSelectedNodes()` gives them all, `selectNodes()` replaces them. Several nodes are removed at once (`TreeEdit::removed`), and duplicated by `scene::duplicateNodes()`: each topmost one (`topmostNodes()`, a node under another selected one goes with it) is copied with its subtree next to itself, named free among its siblings, and an entity field of a copy naming a node copied too names its copy. Playing: the world's entities by their `Parent` and `Children`, named by their `Name`, or a flat list filtered by component name |
+| Hierarchy | `panels/HierarchyPanel.cpp` | Editing: the scene's node tree. A row takes a drop in three parts (before, in, after it), and the space below the rows takes one at the end of the root; what is dropped is the dragged row, with the selection it is part of, or an asset. A right-click opens the menu (create, rename, cut, copy, paste, duplicate, delete, save as a capsule), `useEditKeys()` the same by keys, and a rename is typed in the row (`EditorState::renaming`). What the user asks for while the rows are drawn is done after the last one (`TreeFrame::asked`): it renumbers the nodes. Ctrl+click (Cmd on macOS) adds or takes a node from the selection, Shift+click selects the rows between the last clicked node and this one (`EditorState::hierarchyOrder`, the rows as drawn); Delete or Backspace removes the selected nodes. The selection is `EditorState::selectedNode` (the one the Inspector and the gizmo show) and `alsoSelected`, the others, kept with the capsule's version: an edit of the tree drops them, and `getSelectedNodes()` gives them all, `selectNodes()` replaces them. Several nodes are removed at once (`TreeEdit::removed`), and duplicated by `scene::duplicateNodes()`: each topmost one (`topmostNodes()`, a node under another selected one goes with it) is copied with its subtree next to itself, named free among its siblings, and an entity field of a copy naming a node copied too names its copy. Playing: the world's entities by their `Parent` and `Children`, named by their `Name`, or a flat list filtered by component name |
 | Inspector | `panels/InspectorPanel.cpp`, `panels/MaterialInspector.cpp` | An **Active** box on a node and on an entity adds or removes `aylo.Disabled` (hidden from the component list). **Add component** lists the Behaviours under their own heading: `behaviour::isBehaviour()` (`behaviour/BehaviourFiles.hpp`) calls a component one when the App has a hook system of its name (`<name>.onUpdate`... in its phase), since a Behaviour is a component and systems; their tags (`<name>.Started`, `<name>.Active`, `isBehaviourTag()`) are hidden, and a Behaviour's header has **Open script** (`findBehaviourFile()` finds the file of `scripts/behaviours/` that declares it). Editing: the selected node's name, side, instance and components (added with their type's default value, removed, edited). The fields are edited on a `ValueCopy` (a copy made with the type's hooks, so a list can change in it) by `editFields()` (`panels/FieldEditor.cpp`): a list item by item (move, remove, add a zero value), a text in a box, and an entity field of a node as a node reference (`plugins/capsule/NodeReference.hpp`, [CapsuleFormat](CapsuleFormat.md#node-references)): a list of the capsule's nodes, a node dropped from the Hierarchy (`kNodePayload`), **(none)**, and **(missing)** for one naming a removed node. Playing: the selected entity's components, the same way, lost at Stop. A `.material` clicked in the Assets (`EditorState::inspectedMaterial`): its shader (drop a `.glsl`), the shader's uniforms by type from their defaults, its textures (drop an image), applied live through `MaterialAssets`; Save or Ctrl+S writes it (`shader::describeMaterial()`, `MaterialFile::write()`). Selecting a node or an entity leaves it |
 | Assets | `panels/AssetsPanel.cpp` | A file explorer of two roots, `EditorState::assetRoot`: `<game>/assets` and `<game>/scripts` (`EditorState::scripts`). In `scripts/`, `scriptKindOf()` tells an entry point (`EditorOptions::scriptEntries`, read from `scripts.main`, `server`, `client`), a Behaviour (`behaviours/`), a module and type definitions (`.d.luau`), each with its icon; a double-click opens a script in the text editor, and the menu makes a **New script** (`AssetAction::kNewScript`), a folder or a Behaviour (no capsule, material or drag there). On the left a small tree of the folders of each root; on the right the folder shown as a grid of icons (one per file type, told by `kindOf()` in `panels/AssetKind.cpp`, drawn with Nerd Font glyphs), with a breadcrumb, an up button and an icon size slider. Click selects (a `.material` goes to the Inspector), double-click enters a folder or opens a capsule, drag carries a file's path, right-click opens the menu (new scene / actor / material / folder, open, rename, delete; **New Behaviour** writes `<game>/scripts/behaviours/<Name>.luau` from `behaviour::makeTemplate()` (`behaviour/BehaviourTemplate.luau`, embedded) and opens it in the text editor) |
 | Console | `panels/ConsolePanel.cpp` | The program's output: filters by kind (info, warnings, errors) and by text, Clear, right-click to copy a line, follows new lines unless scrolled up |
@@ -406,8 +435,9 @@ background it would fail out of sight.
 `FieldEditor::editFields()` shows a reflected value field by field (`TypeInfo::fields`). It works on a byte copy of the
 value, which shares what the value owns (a list's elements): only plain fields are changed in it, and the caller writes
 it back whole (`Components::getMut()`) or copies it into the capsule (`ComponentValues::set()`, with the type's hooks).
-A list is shown and not edited. An asset field shows the path the capsules know it by (or the effect's name), takes a
-file dropped from the Assets panel, and loads a dropped image as a texture (`TextureAssets::load()`) so it shows at once.
+A list is shown and not edited. An asset field shows the path the capsules know it by (or the effect's name), lists the
+files it can hold, told by its name (`findAssetChoices()`: `mesh`, `texture`, `font`...), takes a file dropped from the
+Assets panel, and loads an image as a texture (`TextureAssets::load()`) so it shows at once.
 Parent, Children and CapsuleInstance are never shown, added or removed; in a scene, neither are Name (the node's name)
 and GlobalTransform (computed).
 
