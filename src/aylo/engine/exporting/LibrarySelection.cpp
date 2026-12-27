@@ -149,6 +149,7 @@ class SideSelection {
         keepPlugins(settings, registry);
         if (backends) {
             keepBackends(settings);
+            keepNullBackend(plugins / Engine::kBackendsDirectory);
         }
         for (const std::filesystem::path& file : librariesIn(gamePlugins)) {
             (*_reasons)[file].insert("a plugin of the game");
@@ -227,6 +228,16 @@ class SideSelection {
             }
             for (const std::filesystem::path& file : owners->second) {
                 (*_reasons)[file].insert(std::format("backend '{}' ({})", name, key));
+            }
+        }
+    }
+
+    /// @brief Keeps the null backend, if the runtime has it: a game names it for a client without a window (a test, a
+    /// bot) under a flag, and project.luau is read here without any.
+    void keepNullBackend(const std::filesystem::path& backends) {
+        for (const std::filesystem::path& file : librariesIn(backends)) {
+            if (file.stem().string().ends_with("-null")) {
+                (*_reasons)[file].insert("a client without a window");
             }
         }
     }
