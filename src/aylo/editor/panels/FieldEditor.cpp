@@ -26,6 +26,7 @@
 #include <utility>
 #include <vector>
 
+#include "AssetChoices.hpp"
 #include "aylo/ecs/entity/Entity.hpp"
 #include "aylo/ecs/resource/Resources.hpp"
 #include "aylo/ecs/type/Field.hpp"
@@ -34,6 +35,7 @@
 #include "aylo/ecs/world/World.hpp"
 #include "core/asset/AssetFiles.hpp"
 #include "core/asset/AssetId.hpp"
+#include "plugins/AssetDirectory.hpp"
 #include "plugins/capsule/Capsule.hpp"
 #include "plugins/capsule/Capsules.hpp"
 #include "plugins/capsule/NodeReference.hpp"
@@ -95,35 +97,72 @@ std::string assetLabel(const ecs::World& world, std::uint64_t id) {
     return std::format("{:016x}", id);
 }
 
-/// @brief Shows an asset field, and takes a file dropped from the Assets panel.
-bool editAsset(ecs::World& world, const char* label, std::byte* value) {
+/// @brief Puts the asset file @p path in an asset field, @p value, loading it first when it is an image.
+void assignAsset(ecs::World& world, const std::string& path, std::byte* value) {
+    core::asset::AssetId asset = core::asset::AssetId::fromPath(path);
+    std::string extension = std::filesystem::path{path}.extension().string();
+    std::ranges::transform(extension, extension.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    auto textures = world.getResources().getMut<plugins::graphics::TextureAssets>();
+    if (textures && std::ranges::find(kImageExtensions, extension) != kImageExtensions.end()) {
+        asset = textures->load(path);  // queued: the renderer gets it before the next frame is drawn
+    }
+    if (auto capsules = world.getResources().getMut<plugins::capsule::Capsules>()) {
+        capsules->rememberAssetPath(asset, path);  // so a saved scene names it by its path
+    }
+    std::memcpy(value, &asset.value, sizeof(asset.value));
+}
+
+/// @brief Shows the asset field @p name as the list of the files it can hold (findAssetChoices()).
+/// @return The one the user picked, empty for none.
+std::optional<std::string> pickAsset(const ecs::World& world, const char* label, std::string_view name,
+                                     std::uint64_t id) {
+    std::optional<std::string> picked;
+    const std::string shown = assetLabel(world, id);
+    if (!ImGui::BeginCombo(label, shown.c_str())) {
+        return picked;
+    }
+    if (ImGui::Selectable("(none)", id == 0)) {
+        picked.emplace();
+    }
+    if (const auto* directory = world.getResources().get<plugins::AssetDirectory>()) {
+        for (const std::string& choice : findAssetChoices(directory->path, name)) {
+            if (ImGui::Selectable(choice.c_str(), core::asset::AssetId::fromPath(choice).value == id)) {
+                picked = choice;
+            }
+        }
+    }
+    ImGui::EndCombo();
+    return picked;
+}
+
+/// @brief Shows an asset field, and takes a file picked in a list or dropped from the Assets panel.
+/// @param name The name of the field, which tells the files it can hold.
+bool editAsset(ecs::World& world, const char* label, std::string_view name, std::byte* value) {
     std::uint64_t id = 0;
     std::memcpy(&id, value, sizeof(id));
-    const std::string shown = std::format("{}: {}", label, assetLabel(world, id));
-    ImGui::Selectable(shown.c_str(), false);
-    if (!ImGui::BeginDragDropTarget()) {
+    std::optional<std::string> picked;
+    if (isFileField(name)) {
+        picked = pickAsset(world, label, name, id);
+    } else {
+        ImGui::Selectable(std::format("{}: {}", label, assetLabel(world, id)).c_str(), false);
+    }
+    if (ImGui::BeginDragDropTarget()) {
+        if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(kAssetPayload)) {
+            picked = core::asset::normalizePath(std::filesystem::path{
+                std::string{static_cast<const char*>(payload->Data), static_cast<std::size_t>(payload->DataSize)}});
+        }
+        ImGui::EndDragDropTarget();
+    }
+    if (!picked) {
         return false;
     }
-    bool changed = false;
-    if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(kAssetPayload)) {
-        const std::string path = core::asset::normalizePath(std::filesystem::path{
-            std::string{static_cast<const char*>(payload->Data), static_cast<std::size_t>(payload->DataSize)}});
-        core::asset::AssetId asset = core::asset::AssetId::fromPath(path);
-        std::string extension = std::filesystem::path{path}.extension().string();
-        std::ranges::transform(extension, extension.begin(),
-                               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        auto textures = world.getResources().getMut<plugins::graphics::TextureAssets>();
-        if (textures && std::ranges::find(kImageExtensions, extension) != kImageExtensions.end()) {
-            asset = textures->load(path);  // queued: the renderer gets it before the next frame is drawn
-        }
-        if (auto capsules = world.getResources().getMut<plugins::capsule::Capsules>()) {
-            capsules->rememberAssetPath(asset, path);  // so a saved scene names it by its path
-        }
-        std::memcpy(value, &asset.value, sizeof(asset.value));
-        changed = true;
+    if (picked->empty()) {
+        std::memset(value, 0, sizeof(id));
+    } else {
+        assignAsset(world, *picked, value);
     }
-    ImGui::EndDragDropTarget();
-    return changed;
+    return true;
 }
 
 /// @return What an entity field of a node of @p capsule shows: the path of the node it names, "(none)", or "(missing)"
@@ -175,9 +214,10 @@ bool editNodeReference(const plugins::capsule::Capsule& capsule, const char* lab
 }
 
 /// @brief Shows the value of a field with the widget of its type.
+/// @param name The name of its field, which tells the files an asset field can hold.
 /// @param value Where the value is: the widget changes it in place.
 /// @return Whether the user changed it.
-bool editValue(ecs::World& world, const char* label, ecs::FieldType type, std::byte* value,
+bool editValue(ecs::World& world, const char* label, std::string_view name, ecs::FieldType type, std::byte* value,
                const plugins::capsule::Capsule* capsule) {
     // The widgets of ImGui take the typed pointer of the value; the scratch bytes are aligned for any field type.
     // NOLINTBEGIN(cppcoreguidelines-pro-type-reinterpret-cast)
@@ -204,7 +244,7 @@ bool editValue(ecs::World& world, const char* label, ecs::FieldType type, std::b
             return false;
         }
         case ecs::FieldType::kAssetId:
-            return editAsset(world, label, value);
+            return editAsset(world, label, name, value);
         case ecs::FieldType::kString: {
             ecs::String text;
             std::memcpy(&text, value, sizeof(text));
@@ -284,7 +324,7 @@ bool editEnum(const char* label, const ecs::FieldInfo& field, std::byte* value) 
 /// @brief Shows one value of a field (an enum by its names), in place.
 bool editOne(ecs::World& world, const ecs::FieldInfo& field, const char* label, std::byte* value,
              const plugins::capsule::Capsule* capsule) {
-    return field.enumNames.empty() ? editValue(world, label, field.type, value, capsule)
+    return field.enumNames.empty() ? editValue(world, label, field.name, field.type, value, capsule)
                                    : editEnum(label, field, value);
 }
 
