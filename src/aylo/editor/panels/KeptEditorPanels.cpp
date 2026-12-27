@@ -113,7 +113,7 @@ void keepEditor(EditorState& state) {
         capsule != nullptr ? scene::keepSelection(*capsule, state.getSelectedNodes()) : scene::KeptSelection{};
     kept.camera = state.sceneCamera;
     kept.gizmoTool = state.gizmoTool;
-    kept.prefabZoom = state.prefabZoom;
+    kept.views = state.actorViews;
     keepUnsaved(state, *capsules, kept);
 }
 
@@ -124,7 +124,7 @@ void restoreEditor(EditorState& state) {
     const scene::KeptEditor kept = *state.session->kept;
     state.sceneCamera = kept.camera;
     state.gizmoTool = kept.gizmoTool;
-    state.prefabZoom = kept.prefabZoom;
+    state.actorViews = kept.views;
     scene::RestoredCapsules restored;
     {
         auto capsules = state.world->getResources().getMut<capsule::Capsules>();

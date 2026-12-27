@@ -16,6 +16,7 @@
 #include "editor/EditorState.hpp"
 #include "editor/Export.hpp"
 #include "editor/scene/ObjectTemplates.hpp"
+#include "editor/scene/SceneCamera.hpp"
 #include "editor/server/ServerSupervisor.hpp"
 #include "plugins/capsule/Capsule.hpp"
 
@@ -88,6 +89,12 @@ AYLO_EDITOR_API void drawGamePanel(EditorState& state, contract::renderer::IRend
 /// click selects the entity under the mouse (its node while editing), F frames it, W, E and R pick the move, rotate and
 /// scale gizmo, whose handles drag the selection's Transform (written to its node when the drag ends).
 AYLO_EDITOR_API void drawScenePanel(EditorState& state, contract::renderer::IRenderer& renderer);
+
+/// @brief The rest of the current window as a view of the world from @p camera, the renderer's preview, with all the
+/// Scene panel does in it: its tools, its gizmos and what is dropped on it. The Scene panel and the Actor tabs.
+AYLO_EDITOR_API void drawSceneView(EditorState& state, contract::renderer::IRenderer& renderer,
+                                   scene::SceneCamera& camera);
+
 /// @brief The Hierarchy panel: while editing a scene, the tree of its nodes, to select, add, delete and move them (drag
 /// one onto another, or drop a capsule file to place an instance of it); while playing, the entities of the world,
 /// by their parents, named by their Name.

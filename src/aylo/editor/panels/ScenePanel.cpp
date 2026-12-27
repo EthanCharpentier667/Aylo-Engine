@@ -45,7 +45,9 @@
 #include "editor/anim/AnimationDebug.hpp"
 #include "editor/gui/GuiMesh.hpp"
 #include "editor/gui/Text.hpp"
+#include "editor/scene/Extent.hpp"
 #include "editor/scene/Gizmo.hpp"
+#include "editor/scene/Isolation.hpp"
 #include "editor/scene/LightGizmos.hpp"
 #include "editor/scene/ObjectTemplates.hpp"
 #include "editor/scene/Picking.hpp"
@@ -68,7 +70,6 @@ using scene::SceneMode;
 constexpr float kHandlePixels = 80.0F;    ///< About how long a gizmo handle is on screen.
 constexpr float kHandleTolerance = 7.0F;  ///< How near a handle the mouse grabs it, in pixels.
 constexpr float kPickTolerance = 16.0F;   ///< 2D: how near an entity's origin a click picks it, in pixels.
-constexpr float kFrameRadius = 1.0F;      ///< The size F frames a selection as.
 constexpr int kGridHalf = 20;             ///< 3D: grid lines on each side of the pivot.
 constexpr std::array<ImU32, 3> kAxisColors{IM_COL32(235, 80, 80, 255), IM_COL32(110, 210, 90, 255),
                                            IM_COL32(80, 140, 240, 255)};
@@ -166,8 +167,8 @@ std::vector<SceneFollower> followersOf(EditorState& state, const Selection& sele
     return followers;
 }
 
-/// @return The grid of the 3D world around the pivot, on the ground (y = 0), and the X and Z axes.
-std::vector<contract::renderer::Lines3D> gridAround(const scene::SceneCamera& camera) {
+/// @return The grid of the 3D world around the pivot, on the ground (y = 0), and the X and Z axes through @p origin.
+std::vector<contract::renderer::Lines3D> gridAround(const scene::SceneCamera& camera, glm::vec3 origin) {
     contract::renderer::Lines3D grid{.color = {0.45F, 0.45F, 0.5F, 1.0F}};
     contract::renderer::Lines3D axisX{.color = {0.85F, 0.3F, 0.3F, 1.0F}};
     contract::renderer::Lines3D axisZ{.color = {0.3F, 0.5F, 0.9F, 1.0F}};
@@ -177,10 +178,10 @@ std::vector<contract::renderer::Lines3D> gridAround(const scene::SceneCamera& ca
     for (int line = -kGridHalf; line <= kGridHalf; ++line) {
         const float x = baseX + static_cast<float>(line);
         const float z = baseZ + static_cast<float>(line);
-        contract::renderer::Lines3D& alongZ = x == 0.0F ? axisZ : grid;
+        contract::renderer::Lines3D& alongZ = x == origin.x ? axisZ : grid;
         alongZ.points.emplace_back(x, 0.0F, baseZ - extent);
         alongZ.points.emplace_back(x, 0.0F, baseZ + extent);
-        contract::renderer::Lines3D& alongX = z == 0.0F ? axisX : grid;
+        contract::renderer::Lines3D& alongX = z == origin.z ? axisX : grid;
         alongX.points.emplace_back(baseX - extent, 0.0F, z);
         alongX.points.emplace_back(baseX + extent, 0.0F, z);
     }
@@ -248,13 +249,13 @@ GizmoPlace placeOf(EditorState& state, const Selection& selection, bool spatial)
 }
 
 /// @return The 3D gizmo's handles at @p at (world units), in window units; none when it is behind the camera.
-std::optional<std::array<GizmoHandle, 3>> handles3D(const EditorState& state, const Picture& picture,
+std::optional<std::array<GizmoHandle, 3>> handles3D(const scene::SceneCamera& camera, const Picture& picture,
                                                     const contract::renderer::CameraView3D& view, glm::vec3 at) {
     const std::optional<glm::vec2> origin = view.worldToScreen(at);
     if (!origin) {
         return std::nullopt;
     }
-    const float length = glm::length(state.sceneCamera.position() - at) * 0.15F;
+    const float length = glm::length(camera.position() - at) * 0.15F;
     std::array<GizmoHandle, 3> handles{};
     for (std::uint8_t axis = 0; axis < 3; ++axis) {
         const glm::vec3 end =
@@ -272,9 +273,9 @@ std::optional<std::array<GizmoHandle, 3>> handles3D(const EditorState& state, co
 }
 
 /// @return The 2D gizmo's handles (X and Y; the third is unused) at @p at (world units), in window units.
-std::array<GizmoHandle, 3> handles2D(const EditorState& state, const Picture& picture,
+std::array<GizmoHandle, 3> handles2D(const scene::SceneCamera& camera, const Picture& picture,
                                      const contract::renderer::CameraView& view, glm::vec2 at) {
-    const float length = kHandlePixels / std::max(state.sceneCamera.zoom, 0.01F);
+    const float length = kHandlePixels / std::max(camera.zoom, 0.01F);
     const ImVec2 from = picture.toWindow(view.worldToScreen(at));
     std::array<GizmoHandle, 3> handles{};
     for (std::uint8_t axis = 0; axis < 2; ++axis) {
@@ -288,17 +289,17 @@ std::array<GizmoHandle, 3> handles2D(const EditorState& state, const Picture& pi
 
 /// @return The gizmo's handles at the selection, in window units, and how many there are (3 in 3D, 2 in 2D); none
 /// when it cannot be shown.
-std::optional<std::array<GizmoHandle, 3>> handlesOf(const EditorState& state, const Picture& picture,
+std::optional<std::array<GizmoHandle, 3>> handlesOf(const scene::SceneCamera& camera, const Picture& picture,
                                                     const GizmoPlace& place, std::size_t& count) {
     if (picture.view3D) {
         count = 3;
-        return place.at3D ? handles3D(state, picture, *picture.view3D, *place.at3D) : std::nullopt;
+        return place.at3D ? handles3D(camera, picture, *picture.view3D, *place.at3D) : std::nullopt;
     }
     count = 2;
     if (!picture.view2D || !place.at2D) {
         return std::nullopt;
     }
-    return handles2D(state, picture, *picture.view2D, *place.at2D);
+    return handles2D(camera, picture, *picture.view2D, *place.at2D);
 }
 
 /// @brief Draws the gizmo's handles, the one under the mouse or dragged in another colour.
@@ -325,9 +326,8 @@ void drawGizmo(ImDrawList& list, GizmoTool tool, std::span<const GizmoHandle> ha
 
 /// @brief Moves the camera with the mouse and the keys, as Unity's Scene view does.
 /// @return Whether the right mouse button is down (fly mode), so the tool keys are left alone.
-bool moveCamera(EditorState& state, const Picture& picture, bool hovered) {
+bool moveCamera(const EditorState& state, scene::SceneCamera& camera, const Picture& picture, bool hovered) {
     const ImGuiIO& io = ImGui::GetIO();
-    scene::SceneCamera& camera = state.sceneCamera;
     const glm::vec2 delta{io.MouseDelta.x, io.MouseDelta.y};
     const bool flying = camera.mode == SceneMode::k3D && ImGui::IsMouseDown(ImGuiMouseButton_Right) &&
                         (hovered || ImGui::IsMouseDragging(ImGuiMouseButton_Right));
@@ -460,14 +460,14 @@ void moveDragged(EditorState& state, const SceneDrag& drag, glm::vec2 mouse) {
 }
 
 /// @brief The gizmo and the click: grabs a handle, drags it, or selects what is under the mouse.
-void useGizmo(EditorState& state, const Picture& picture, bool hovered) {
+void useGizmo(EditorState& state, const scene::SceneCamera& camera, const Picture& picture, bool hovered) {
     ImDrawList& list = *ImGui::GetWindowDrawList();
     const ImGuiIO& io = ImGui::GetIO();
     const glm::vec2 mouse{io.MousePos.x, io.MousePos.y};
     const std::optional<Selection> selection = selectionOf(state);
     std::size_t count = 0;
     const auto handles = selection
-                             ? handlesOf(state, picture, placeOf(state, *selection, picture.view3D.has_value()), count)
+                             ? handlesOf(camera, picture, placeOf(state, *selection, picture.view3D.has_value()), count)
                              : std::nullopt;
     const std::span<const GizmoHandle> shown =
         handles ? std::span{handles->data(), count} : std::span<const GizmoHandle>{};
@@ -533,7 +533,7 @@ glm::vec3 groundUnder(const contract::renderer::Ray3D& ray, const scene::SceneCa
 
 /// @brief A file dropped from the Assets panel on the picture: placed under the root of the scene being edited, at the
 /// point under the mouse, and selected (placeAsset()); a material goes to the model under the mouse.
-void acceptAssetDrop(EditorState& state, const Picture& picture) {
+void acceptAssetDrop(EditorState& state, const scene::SceneCamera& camera, const Picture& picture) {
     if (state.play.isPlaying() || !ImGui::BeginDragDropTarget()) {
         return;
     }
@@ -562,15 +562,16 @@ void acceptAssetDrop(EditorState& state, const Picture& picture) {
     }
     scene::Placement where;
     if (picture.view3D) {
-        where.at3D = groundUnder(picture.view3D->screenToRay(pixels), state.sceneCamera);
+        where.at3D = groundUnder(picture.view3D->screenToRay(pixels), camera);
     } else if (picture.view2D) {
         where.at2D = picture.view2D->screenToWorld(pixels);
     }
-    placeAsset(state, path, {}, where, picture.view3D ? scene::ObjectWorld::k3D : scene::ObjectWorld::k2D);
+    placeAsset(state, path, {}, placeInRoot(state, where),
+               picture.view3D ? scene::ObjectWorld::k3D : scene::ObjectWorld::k2D);
 }
 
 /// @brief W, E, R pick the tool and F frames the selection, while the panel has the keyboard.
-void useKeys(EditorState& state, bool flying) {
+void useKeys(EditorState& state, scene::SceneCamera& camera, bool flying) {
     if (flying || !ImGui::IsWindowFocused() || ImGui::GetIO().WantTextInput) {
         return;
     }
@@ -585,13 +586,12 @@ void useKeys(EditorState& state, bool flying) {
         return;
     }
     if (const std::optional<Selection> selection = selectionOf(state)) {
-        const ecs::Components& components = state.world->getComponents();
-        if (const auto* pose = components.get<transform::GlobalTransform3D>(selection->entity);
-            pose != nullptr && state.sceneCamera.mode == SceneMode::k3D) {
-            state.sceneCamera.frame(pose->position,
-                                    kFrameRadius * std::max({pose->scale.x, pose->scale.y, pose->scale.z}));
-        } else if (const auto* flat = components.get<transform::GlobalTransform2D>(selection->entity)) {
-            state.sceneCamera.frame(glm::vec3{flat->position, 0.0F}, kFrameRadius);
+        const std::optional<scene::Extent> extent = scene::extentOf(*state.world, selection->entity);
+        const auto* flat = state.world->getComponents().get<transform::GlobalTransform2D>(selection->entity);
+        if (camera.mode == SceneMode::k3D && extent) {
+            camera.frame(extent->center, extent->radius);
+        } else if (camera.mode == SceneMode::k2D && flat != nullptr) {
+            camera.frame(glm::vec3{flat->position, 0.0F}, 0.0F);
         }
     }
 }
@@ -613,11 +613,10 @@ void drawPivotButton(EditorState& state) {
 }
 
 /// @brief The row over the picture: 2D or 3D, and the tool.
-void drawToolRow(EditorState& state) {
+void drawToolRow(EditorState& state, scene::SceneCamera& camera) {
     // From where the content starts, below the tab bar: SetCursorPos() alone counts from the window's top edge.
     const ImVec2 start = ImGui::GetCursorStartPos();
     ImGui::SetCursorPos(ImVec2{start.x + 8.0F, start.y + 6.0F});
-    scene::SceneCamera& camera = state.sceneCamera;
     if (ImGui::RadioButton("2D", camera.mode == SceneMode::k2D)) {
         camera.mode = SceneMode::k2D;
         state.sceneDrag.reset();
@@ -648,20 +647,8 @@ void drawToolRow(EditorState& state) {
 }
 }  // namespace
 
-void drawScenePanel(EditorState& state, contract::renderer::IRenderer& renderer) {
-    if (!state.showScene) {
-        state.sceneDrag.reset();
-        return;
-    }
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{0.0F, 0.0F});
-    const bool visible =
-        ImGui::Begin("Scene", &state.showScene, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-    ImGui::PopStyleVar();
-    if (!visible) {
-        ImGui::End();
-        return;
-    }
-    drawToolRow(state);
+void drawSceneView(EditorState& state, contract::renderer::IRenderer& renderer, scene::SceneCamera& camera) {
+    drawToolRow(state, camera);
     ImGui::Dummy(ImVec2{0.0F, 4.0F});
     ImGui::SetCursorPosX(ImGui::GetCursorStartPos().x);
     const ImVec2 available = ImGui::GetContentRegionAvail();
@@ -671,18 +658,16 @@ void drawScenePanel(EditorState& state, contract::renderer::IRenderer& renderer)
         } else {
             ImGui::Dummy(ImVec2{0.0F, 0.0F});
         }
-        ImGui::End();
         return;
     }
     const float scale = ImGui::GetIO().DisplayFramebufferScale.x;
     const glm::uvec2 size{toPixels(available.x, scale),
                           toPixels(available.y, ImGui::GetIO().DisplayFramebufferScale.y)};
-    const scene::SceneCamera& camera = state.sceneCamera;
     contract::renderer::ScenePreview preview{.view = camera.view2D(scale), .size = size};
     Picture picture{.corner = ImGui::GetCursorScreenPos(), .size = available, .scale = scale};
     if (camera.mode == SceneMode::k3D && renderer.supports3D()) {
         preview.view3D = camera.view3D();
-        preview.lines = gridAround(camera);
+        preview.lines = gridAround(camera, state.prefab ? scene::kIsolatedOrigin3D : glm::vec3{0.0F});
         for (contract::renderer::Lines3D& gizmo : scene::lightGizmos(*state.world)) {
             preview.lines.push_back(std::move(gizmo));
         }
@@ -701,7 +686,6 @@ void drawScenePanel(EditorState& state, contract::renderer::IRenderer& renderer)
     const contract::renderer::TextureId texture = renderer.getPreviewTexture();
     if (texture == contract::renderer::TextureId{}) {
         ImGui::Dummy(available);
-        ImGui::End();
         return;
     }
     allowNotice();
@@ -710,16 +694,32 @@ void drawScenePanel(EditorState& state, contract::renderer::IRenderer& renderer)
     if (hovered && (ImGui::IsMouseClicked(ImGuiMouseButton_Right) || ImGui::IsMouseClicked(ImGuiMouseButton_Middle))) {
         ImGui::SetWindowFocus();  // the keys (WASD, F, W/E/R) then reach this panel
     }
-    acceptAssetDrop(state, picture);
+    acceptAssetDrop(state, camera, picture);
     if (!state.play.isPlaying() && !state.getEdited()) {
         offerScene(state);  // the camera still moves: the scripts may have placed things
     }
-    const bool flying = moveCamera(state, picture, hovered);
-    useKeys(state, flying);
+    const bool flying = moveCamera(state, camera, picture, hovered);
+    useKeys(state, camera, flying);
     if (!flying) {
         useEditKeys(state);
     }
-    useGizmo(state, picture, hovered);
+    useGizmo(state, camera, picture, hovered);
+}
+
+void drawScenePanel(EditorState& state, contract::renderer::IRenderer& renderer) {
+    if (!state.showScene) {
+        state.sceneDrag.reset();
+        return;
+    }
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{0.0F, 0.0F});
+    const bool visible =
+        ImGui::Begin("Scene", &state.showScene, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    ImGui::PopStyleVar();
+    if (!visible) {
+        ImGui::End();
+        return;
+    }
+    drawSceneView(state, renderer, state.sceneCamera);
     ImGui::End();
 }
 

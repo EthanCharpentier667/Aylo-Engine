@@ -18,6 +18,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include "aylo/contract/platform/IPlatform.hpp"
@@ -165,9 +166,9 @@ struct AYLO_EDITOR_API EditorState {
     std::vector<std::string> scriptEntries;    ///< The entry points (EditorOptions::scriptEntries).
 
     std::optional<plugins::capsule::CapsuleId> scene;  ///< The scene open; none: no scene is.
-    float prefabZoom{2.0F};                  ///< How big the Actor tabs show the capsule: pixels per world unit.
     std::optional<scene::Isolation> prefab;  ///< The actor shown alone (prefab mode), over the scene; none: not.
     std::vector<plugins::capsule::CapsuleId> actors;  ///< The actors open, one tab each; prefab shows one of them.
+    std::unordered_map<plugins::capsule::CapsuleId, scene::ActorView> actorViews;  ///< What each actor is seen through.
     std::optional<plugins::capsule::CapsuleId> focusActor;  ///< The actor whose tab to bring to the front next frame.
     std::optional<std::uint32_t> selectedNode;              ///< The node of the edited capsule the Inspector shows.
     std::optional<NodeSelection> alsoSelected;              ///< The other nodes selected (Ctrl+click, Shift+click).
@@ -286,6 +287,9 @@ struct AYLO_EDITOR_API EditorState {
 
     /// @return The capsule the Hierarchy and the Inspector edit: the prefab shown alone, else the scene.
     [[nodiscard]] std::optional<plugins::capsule::CapsuleId> getEdited() const noexcept;
+
+    /// @return The camera of the picture the capsule edited is shown in: the actor's tab, else the Scene panel.
+    [[nodiscard]] const scene::SceneCamera& getEditCamera() const;
 
     /// @return The nodes of the edited capsule selected: selectedNode first, then the others still valid (alsoSelected,
     /// while the capsule keeps its version); empty when no node is.

@@ -136,13 +136,18 @@ std::optional<ecs::Entity> pick2D(const ecs::World& world, const contract::rende
 }
 
 std::optional<ecs::Entity> rootOf(const ecs::World& world, const plugins::capsule::Capsule& capsule) {
+    std::optional<ecs::Entity> root;
     for (const ecs::Entity entity : entitiesWith<plugins::capsule::CapsuleInstance>(world)) {
         const auto* instance = world.getComponents().get<plugins::capsule::CapsuleInstance>(entity);
-        if (instance != nullptr && !instance->nested && instance->capsule == capsule.getId()) {
-            return entity;
+        if (instance == nullptr || instance->nested || instance->capsule != capsule.getId()) {
+            continue;
         }
+        if (world.getComponents().get<ecs::Parent>(entity) != nullptr) {
+            return entity;  // shown alone, under its anchor (isolate()): the one edited, whatever the game spawned
+        }
+        root = root.value_or(entity);
     }
-    return std::nullopt;
+    return root;
 }
 
 std::optional<ecs::Entity> entityOfNode(const ecs::World& world, const plugins::capsule::Capsule& capsule,

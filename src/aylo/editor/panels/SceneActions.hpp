@@ -31,6 +31,10 @@ namespace aylo::editor::panels {
 /// @return The capsule being edited, while editing; null: none is open, or the game is playing.
 [[nodiscard]] AYLO_EDITOR_API const plugins::capsule::Capsule* editedCapsule(const EditorState& state);
 
+/// @return The point @p world of the world the editor shows, in the axes of the root of the capsule edited: where a
+/// node placed under that root is put. An actor shown alone is far from the origin (scene::Isolation).
+[[nodiscard]] AYLO_EDITOR_API scene::Placement placeInRoot(const EditorState& state, const scene::Placement& world);
+
 /// @brief The place of a node in the tree: under `parent`, before its child `before`, or last.
 struct TreePlace {
     std::uint32_t parent{0};              ///< The parent.

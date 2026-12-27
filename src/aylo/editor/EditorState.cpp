@@ -56,6 +56,11 @@ std::optional<plugins::capsule::CapsuleId> EditorState::getEdited() const noexce
     return prefab ? std::optional{prefab->capsule} : scene;
 }
 
+const scene::SceneCamera& EditorState::getEditCamera() const {
+    const auto view = prefab ? actorViews.find(prefab->capsule) : actorViews.end();
+    return view != actorViews.end() ? view->second.camera : sceneCamera;
+}
+
 std::vector<std::uint32_t> EditorState::getSelectedNodes() const {
     const auto edited = getEdited();
     const auto* capsules = world->getResources().get<plugins::capsule::Capsules>();
