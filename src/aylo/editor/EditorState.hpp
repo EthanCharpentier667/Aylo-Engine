@@ -32,7 +32,9 @@
 #include "editor/graph/NodeGraph.hpp"
 #include "editor/gui/GuiContext.hpp"
 #include "editor/gui/GuiInput.hpp"
+#include "editor/panels/AssetKind.hpp"
 #include "editor/play/PlaySession.hpp"
+#include "editor/preview/AssetPreview.hpp"
 #include "editor/preview/Thumbnails.hpp"
 #include "editor/process/ClientLauncher.hpp"
 #include "editor/scene/Gizmo.hpp"
@@ -199,12 +201,15 @@ struct AYLO_EDITOR_API EditorState {
     bool openAssetPopup{false};                     ///< Whether the popup opens at the end of the panel.
     std::string assetFolder;                        ///< The folder the Assets panel shows, in assetRoot; "": the root.
     std::string assetSelected;                      ///< The file or folder selected in the Assets panel; "": none.
-    std::string
-        inspectedMaterial;        ///< The `.material` the Inspector shows, in the assets; "": none (a node or entity).
-    bool materialUnsaved{false};  ///< Whether it changed since it was read or saved.
-    std::string materialError;    ///< Why it could not be read; "": it could.
-    float assetIconSize{64.0F};   ///< How big the Assets panel draws an icon, in pixels.
+    std::string inspectedAsset;  ///< The file the Inspector shows, in the assets; "": none (a node or an entity).
+    panels::AssetKind inspectedKind{panels::AssetKind::kOther};  ///< What that file is.
+    std::string inspectedMaterial;           ///< The same file, when it is a `.material`, edited there; "": it is not.
+    bool materialUnsaved{false};             ///< Whether it changed since it was read or saved.
+    std::string materialError;               ///< Why it could not be read; "": it could.
+    float assetIconSize{64.0F};              ///< How big the Assets panel draws an icon, in pixels.
     preview::Thumbnails thumbnails;          ///< The pictures of the files in the Assets panel.
+    preview::AssetPreview assetPreview;      ///< The picture of inspectedAsset, in the Inspector.
+    float previewHeight{240.0F};             ///< How high the Inspector draws it, in pixels.
     std::array<char, 256> textField{};       ///< The text the popups and the rename fields edit.
     std::array<char, 64> filter{};           ///< What the Hierarchy keeps while playing: a component name.
     std::array<char, 64> componentFilter{};  ///< What the Inspector's "Add component" list keeps.
@@ -308,6 +313,12 @@ struct AYLO_EDITOR_API EditorState {
     /// @brief Notes that the edited capsule changed: it is not saved, and the change can be undone (History), as a step
     /// named @p label ("Move 'ship'") if it starts one.
     void markEditedUnsaved(std::string_view label = {});
+
+    /// @brief Has the Inspector show the file @p path of the assets, of @p kind, in place of the node or the entity.
+    void inspectAsset(const std::string& path, panels::AssetKind kind);
+
+    /// @brief Has the Inspector go back to the node or the entity selected.
+    void inspectNoAsset();
 
     /// @brief Notes that the material the Inspector shows changed: it is not saved, and the change can be undone.
     void markMaterialChanged(std::string_view label);

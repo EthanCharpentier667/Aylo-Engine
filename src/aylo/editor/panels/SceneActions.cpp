@@ -8,6 +8,7 @@
 #include "SceneActions.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <filesystem>
@@ -22,12 +23,13 @@
 #include <vector>
 
 #include "Panels.hpp"
+#include "aylo/ecs/change/Mut.hpp"
 #include "aylo/ecs/component/Components.hpp"
+#include "aylo/ecs/entity/Entity.hpp"
 #include "aylo/ecs/resource/Resources.hpp"
 #include "aylo/ecs/system/Side.hpp"
 #include "aylo/ecs/world/World.hpp"
 #include "editor/EditorState.hpp"
-#include "editor/console/ConsoleLog.hpp"
 #include "editor/scene/NodeCopy.hpp"
 #include "editor/scene/ObjectTemplates.hpp"
 #include "editor/scene/Picking.hpp"
@@ -156,7 +158,7 @@ bool changeScene(EditorState& state, const std::string& label,
         }
         scene::commit(*state.world, std::move(ordered.capsule));
         state.selectNodes(nodes);  // after the commit: the selection belongs to the new version
-        state.inspectedMaterial.clear();
+        state.inspectNoAsset();
         state.markEditedUnsaved(label);
         return true;
     } catch (const capsule::exceptions::CapsuleException& error) {

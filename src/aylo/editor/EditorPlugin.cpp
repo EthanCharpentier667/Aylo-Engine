@@ -214,6 +214,7 @@ void runFrame(EditorState& state, contract::platform::IPlatform& platform, contr
     ImGui::NewFrame();
     // What the panels showed last frame, before they are drawn: what they show now lives until the frame ends.
     state.thumbnails.update(*state.world, state.assets, renderer);
+    state.assetPreview.update(*state.world, state.assets, renderer);
     panels::drawToolbar(state, platform);
     drawDockspace(state);
     state.previewUsed = false;

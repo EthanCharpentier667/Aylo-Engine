@@ -395,6 +395,26 @@ void drawThumbnail(const preview::Thumbnails::Thumbnail& thumbnail, AssetKind ki
     drawIcon(kind, corner, badge, kIconScale);
 }
 
+/// @brief The menu of the item drawn last, the file or the folder @p relative of @p root: a right-click opens it.
+void itemMenu(EditorState& state, AssetRoot root, const std::string& relative, const std::string& name,
+              AssetKind kind) {
+    if (!ImGui::BeginPopupContextItem()) {
+        return;
+    }
+    state.assetSelected = relative;
+    if (kind == AssetKind::kFolder) {
+        if (ImGui::MenuItem("Open")) {
+            enter(state, root, relative);
+        }
+        ImGui::Separator();
+        folderItemMenu(state, root, relative, name);
+    } else {
+        const bool isCapsule = root == AssetRoot::kAssets && capsule::format::isCapsuleFile(relative);
+        fileMenu(state, root, relative, name, isCapsule);
+    }
+    ImGui::EndPopup();
+}
+
 /// @brief Draws one entry of the folder shown as its picture, or its icon, with its name: a click selects it, a
 /// double-click enters a folder, opens a capsule or a script, a drag carries an asset's path, a right-click opens its
 /// menu.
@@ -408,20 +428,22 @@ void drawItem(EditorState& state, const std::filesystem::directory_entry& entry,
     const bool isCapsule = inAssets && !isFolder && capsule::format::isCapsuleFile(relative);
     const bool isOpen = isCapsule && state.getEdited() == capsule::CapsuleId::fromPath(relative);
     ImGui::PushID(relative.c_str());
-    ImGui::Selectable("##item", relative == state.assetSelected || isOpen, ImGuiSelectableFlags_AllowDoubleClick, cell);
+    const bool released = ImGui::Selectable("##item", relative == state.assetSelected || isOpen,
+                                            ImGuiSelectableFlags_AllowDoubleClick, cell);
     const ImVec2 min = ImGui::GetItemRectMin();
+    const bool hasPicture = inAssets && !isFolder && preview::Thumbnails::hasPicture(kind);
     const preview::Thumbnails::Thumbnail* thumbnail = nullptr;
-    if (inAssets && !isFolder && preview::Thumbnails::hasPicture(kind) && ImGui::IsItemVisible()) {
+    if (hasPicture && ImGui::IsItemVisible()) {
         std::error_code error;
         thumbnail = &state.thumbnails.find(relative, kind, entry.last_write_time(error));
     }
     if (ImGui::IsItemClicked()) {
         state.assetSelected = relative;
-        if (inAssets && kind == AssetKind::kMaterial && state.inspectedMaterial != relative) {
-            state.inspectedMaterial = relative;  // the Inspector shows it, as Unity does
-            state.materialUnsaved = false;
-            state.materialError.clear();
-        }
+    }
+    // On the release, and not at the end of a drag: a file dragged onto a field of the Inspector leaves it as it is.
+    const bool single = ImGui::GetIO().MouseClickedLastCount[ImGuiMouseButton_Left] < 2;  // a double-click opens it
+    if (released && single && hasPicture && ImGui::GetDragDropPayload() == nullptr) {
+        state.inspectAsset(relative, kind);
     }
     if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
         openItem(state, root, entry, kind);
@@ -439,19 +461,7 @@ void drawItem(EditorState& state, const std::filesystem::directory_entry& entry,
         ImGui::TextUnformatted(std::format("{}  {}", toUtf8(iconOf(kind)), relative).c_str());
         ImGui::EndDragDropSource();
     }
-    if (ImGui::BeginPopupContextItem()) {
-        state.assetSelected = relative;
-        if (isFolder) {
-            if (ImGui::MenuItem("Open")) {
-                enter(state, root, relative);
-            }
-            ImGui::Separator();
-            folderItemMenu(state, root, relative, name);
-        } else {
-            fileMenu(state, root, relative, name, isCapsule);
-        }
-        ImGui::EndPopup();
-    }
+    itemMenu(state, root, relative, name, kind);
 
     const ImVec2 iconMin{min.x + ((cell.x - state.assetIconSize) * 0.5F), min.y + 4.0F};
     if (thumbnail != nullptr && thumbnail->texture != contract::renderer::TextureId{}) {
@@ -583,9 +593,7 @@ void newMaterial(EditorState& state, const std::string& text) {
         return;
     }
     std::ofstream{state.assets / path} << plugins::shader::MaterialFile{}.write();
-    state.inspectedMaterial = path;
-    state.materialUnsaved = false;
-    state.materialError.clear();
+    state.inspectAsset(path, AssetKind::kMaterial);
 }
 
 /// @brief Writes the Behaviour @p text in `scripts/behaviours/`, and opens it.
@@ -725,6 +733,7 @@ void openScene(EditorState& state, const std::string& path) {
     }
     state.scene = id;
     state.selectedNode = 0;
+    state.inspectNoAsset();
     state.status = std::format("Editing {}", path);
 }
 
@@ -760,6 +769,7 @@ void openPrefab(EditorState& state, const std::string& path) {
     }
     state.focusActor = id;
     state.dockActor = !known;
+    state.inspectNoAsset();
     state.status = std::format("Editing {} alone", path);
 }
 

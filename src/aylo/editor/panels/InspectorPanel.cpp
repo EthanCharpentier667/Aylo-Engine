@@ -336,8 +336,8 @@ void drawInspectorPanel(EditorState& state) {
     }
     if (ImGui::Begin("Inspector", &state.showInspector)) {
         const std::optional<plugins::capsule::CapsuleId> edited = state.getEdited();
-        if (!state.inspectedMaterial.empty()) {
-            drawMaterialInspector(state);
+        if (!state.inspectedAsset.empty()) {
+            drawAssetInspector(state);
         } else if (!state.play.isPlaying() && edited && state.selectedNode) {
             drawNode(state, *edited, *state.selectedNode);
         } else if (!state.selected.isNull() && state.world->isAlive(state.selected)) {
