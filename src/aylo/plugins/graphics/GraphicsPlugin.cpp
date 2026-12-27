@@ -93,8 +93,8 @@ namespace {
 
 /// @brief Startup: creates the platform and the renderer the configuration names.
 void createBackend(ecs::NonSendMut<BackendSetup> setup, ecs::NonSendMut<plugins::graphics::Backend> backend,
-                   ecs::ResMut<CursorCapture> cursor) {
-    *backend = setup->registry->createBackend(setup->settings);
+                   ecs::NonSend<ToolFrame> tool, ecs::ResMut<CursorCapture> cursor) {
+    *backend = setup->registry->createBackend(setup->settings, tool->window);
     cursor->wanted = contract::platform::WindowConfig::fromSettings(setup->settings.section("window")).captureCursor;
 }
 

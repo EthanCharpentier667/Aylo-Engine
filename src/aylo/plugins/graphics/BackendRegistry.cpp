@@ -7,14 +7,18 @@
 
 #include "plugins/graphics/BackendRegistry.hpp"
 
+#include <optional>
+
 #include "aylo/contract/platform/WindowConfig.hpp"
+#include "aylo/contract/platform/WindowPlacement.hpp"
 #include "core/config/Settings.hpp"
 
 namespace aylo::plugins::graphics {
 
-Backend BackendRegistry::createBackend(const core::config::Settings& config) const {
-    const contract::platform::WindowConfig window =
-        contract::platform::WindowConfig::fromSettings(config.section("window"));
+Backend BackendRegistry::createBackend(const core::config::Settings& config,
+                                       const std::optional<contract::platform::WindowPlacement>& placement) const {
+    contract::platform::WindowConfig window = contract::platform::WindowConfig::fromSettings(config.section("window"));
+    window.placement = placement;
     Backend backend;
     backend.platform = platforms.create(config);
     backend.renderer = renderers.create(config);

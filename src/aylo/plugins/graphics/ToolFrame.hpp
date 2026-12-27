@@ -8,8 +8,10 @@
 #pragma once
 
 #include <functional>
+#include <optional>
 
 #include "aylo/contract/platform/IPlatform.hpp"
+#include "aylo/contract/platform/WindowPlacement.hpp"
 #include "aylo/contract/renderer/IRenderer.hpp"
 #include "aylo/ecs/resource/ResourceTraits.hpp"
 
@@ -28,6 +30,9 @@ struct ToolFrame {
     /// While a tool draws, the game may capture the cursor (aylo.CursorCapture) only while the tool lends it: the
     /// editor does while the game plays and its Game panel has the focus. Read at the next PreUpdate.
     bool lendsCursor{false};
+    /// Where the tool wants the window, whose size and mode are then the tool's and not the game's `window` settings
+    /// (WindowConfig::placement); none: the game's. Read once, when the backend starts (Startup).
+    std::optional<contract::platform::WindowPlacement> window;
 };
 AYLO_ECS_RESOURCE(ToolFrame, "aylo.ToolFrame");
 

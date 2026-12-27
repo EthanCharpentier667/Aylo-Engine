@@ -8,9 +8,11 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 
 #include "aylo/contract/platform/IPlatform.hpp"
 #include "aylo/contract/platform/PlatformRegistry.hpp"
+#include "aylo/contract/platform/WindowPlacement.hpp"
 #include "aylo/contract/renderer/IRenderer.hpp"
 #include "aylo/contract/renderer/RendererRegistry.hpp"
 #include "core/config/Settings.hpp"
@@ -47,10 +49,13 @@ struct AYLO_PLUGIN_GRAPHICS_API BackendRegistry {
     /// @brief Creates and starts the platform and the renderer the config names, in the engine's order:
     /// IRenderer::setup(), IPlatform::init() with the `window` section, then IRenderer::init().
     /// @param config The whole configuration: `platform`, `renderer`, `window`, and a section per backend.
+    /// @param placement Where a tool wants the window (WindowConfig::placement); none: where the `window` section says.
     /// @throws contract::platform::exceptions::BackendException If a name is missing or not registered.
     /// @throws core::config::exceptions::SettingsException If a setting is unknown or has the wrong type.
     /// @throws contract::platform::exceptions::UnsupportedFeatureException If the renderer does not fit the platform.
-    [[nodiscard]] Backend createBackend(const core::config::Settings& config) const;
+    [[nodiscard]] Backend createBackend(
+        const core::config::Settings& config,
+        const std::optional<contract::platform::WindowPlacement>& placement = std::nullopt) const;
 };
 
 }  // namespace aylo::plugins::graphics
