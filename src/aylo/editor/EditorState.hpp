@@ -105,7 +105,8 @@ struct NodeSelection {
 
 /// @brief How the editor is set up: from the `editor` settings, or by a test.
 struct EditorOptions {
-    std::optional<std::filesystem::path> layoutFile;  ///< Where the layout is kept; empty: not kept; none: the cache.
+    std::optional<std::filesystem::path> layoutFile;  ///< Where the layout is kept, the window's place next to
+                                                      ///< it; empty: not kept; none: the cache.
     std::string scene;                                ///< The scene opened at start (`editor.scene`); empty: none.
     std::string
         textEditor;  ///< The command that opens a file (`editor.textEditor`); empty: shell::defaultTextEditor().
@@ -183,8 +184,12 @@ struct AYLO_EDITOR_API EditorState {
     std::array<char, 64> componentFilter{};  ///< What the Inspector's "Add component" list keeps.
     std::string status;                      ///< The last thing that happened, shown in the menu bar.
     bool cursorCaptured{false};              ///< Whether the game held the cursor captured last frame.
-    std::string windowTitle;                 ///< The title the first frame gives the window; then empty.
-    std::string startScene;                  ///< The scene the first frame opens (`editor.scene`); then empty.
+    std::filesystem::path windowFile;  ///< Where the window's placement is kept (WindowFile.hpp); empty: it is not.
+    bool windowChanged{false};         ///< Whether the window moved or changed size this frame.
+    bool windowUnwritten{false};       ///< Whether its placement is still to be written to windowFile.
+    double windowMovedAt{0.0};         ///< When it last moved, in the platform's seconds.
+    std::string windowTitle;           ///< The title the first frame gives the window; then empty.
+    std::string startScene;            ///< The scene the first frame opens (`editor.scene`); then empty.
     bool restoreKept{false};  ///< Whether the first frame opens what the session kept (EditorSession::kept) instead.
     bool keptChanged{true};   ///< Whether a capsule changed or was saved since the unsaved ones were last kept.
     std::string textEditor;   ///< The command that opens a file in a text editor.
