@@ -1,15 +1,12 @@
--- A component, and a system that counts: the smallest game that does something on the server.
--- This is the entry of the game (`scripts/main.luau`, the default of `scripts.main`): the server and every client run
--- it, and it can `require` other files. A bigger game gives each side its own entry (see the aylo_duel example).
+-- The entry of the game (`scripts/main.luau`, the default of `scripts.main`): the server and every client run it, and
+-- it can `require` other files. A bigger game gives each side its own entry (see templates/star_catcher).
 
-engine.ecs.component("game.Counter", { fields = { value = "u32" } })
-
--- Runs once at start, on the server: spawns the entity the counter lives on.
-engine.ecs.system("game.SpawnCounter", {
+-- Loads the scene, on both sides: the server spawns the nodes it owns, each client those it shows.
+engine.ecs.system("game.LoadScene", {
 	phase = "Startup",
-	query = {},
+	side = "both",
 	run = function(ctx)
-		ctx.commands:spawn({ ["game.Counter"] = { value = 0 } })
+		engine.capsule.load(ctx, "scenes/main.scene")
 	end,
 })
 
@@ -25,17 +22,6 @@ engine.ecs.system("game.LogPlayers", {
 		end
 		for left in ctx.events.read("net.ClientDisconnected") do
 			print("client disconnected: " .. tostring(left.client))
-		end
-	end,
-})
-
--- Runs every fixed step, on the server.
-engine.ecs.system("game.Count", {
-	phase = "FixedUpdate",
-	query = { write = { "game.Counter" } },
-	run = function(ctx)
-		for entity, counter in ctx.query do
-			counter.value += 1
 		end
 	end,
 })

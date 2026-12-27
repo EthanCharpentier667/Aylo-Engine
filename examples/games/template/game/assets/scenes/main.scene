@@ -1,0 +1,16 @@
+[capsule format=1]
+
+[node path="."]
+aylo.Transform3D = {}
+
+[node path="Camera" side=client]
+aylo.Transform3D = { position = (0, 2, 6), rotation = (-0.130526, 0, 0, 0.991445) }
+aylo.Camera3D = {}
+aylo.AudioListener = {}
+
+[node path="Sun" side=client]
+aylo.Transform3D = { position = (0, 5, 0), rotation = (-0.408218, 0.23457, 0.109382, 0.875426) }
+aylo.Light3D = { kind = "directional", intensity = 1, castShadows = true }
+
+[node path="Sky" side=client]
+aylo.Environment3D = { skyGradient = true, ambient = (0.1, 0.1, 0.12) }
