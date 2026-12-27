@@ -34,6 +34,7 @@
 #include "aylo/contract/renderer/shaders/CompiledShader.hpp"
 #include "aylo/contract/renderer/shaders/ScreenEffect.hpp"
 #include "aylo/contract/renderer/stats/FrameStats.hpp"
+#include "aylo/contract/renderer/view/Picture.hpp"
 #include "aylo/contract/renderer/view/ScenePreview.hpp"
 #include "aylo/contract/renderer/view/View.hpp"
 #include "aylo/contract/renderer/view/View3D.hpp"
@@ -305,6 +306,23 @@ class AYLO_HEADER_ONLY_API IRenderer {
     /// @return The texture the preview is drawn into, to draw in a mesh: valid while a preview is set and stable across
     /// its resizes. None otherwise.
     [[nodiscard]] virtual TextureId getPreviewTexture() const { return TextureId{}; }
+
+    /// @return Whether drawPicture() is implemented. Default: false.
+    [[nodiscard]] virtual bool supportsPictures() const noexcept { return false; }
+
+    /// @brief Draws @p picture, which has nothing to do with the frame's world, into a texture that is kept until
+    /// destroy(). It is drawn once, before the meshes of the next frame shown, so a mesh of the same frame shows it.
+    /// What it names (meshes, textures, materials) must live until that frame ends; what is gone is left out.
+    /// @details Each picture asked for in one frame costs its own buffers, kept for the next ones: a tool asks for a
+    /// few per frame, and spreads the rest over the next ones.
+    /// @param texture The texture of an earlier picture, drawn over: its id stays, whatever the new size. None, or one
+    /// destroyed: a new texture.
+    /// @return The texture, of picture.size.
+    /// @throws platform::exceptions::UnsupportedFeatureException If supportsPictures() is false (the default).
+    // NOLINTNEXTLINE(performance-unnecessary-value-param): a renderer that draws it keeps it until the frame ends.
+    [[nodiscard]] virtual TextureId drawPicture(Picture /*picture*/, TextureId /*texture*/ = {}) {
+        throw platform::exceptions::UnsupportedFeatureException{"This renderer does not draw pictures"};
+    }
 
     /// @return What the last frame ended drew. Default: zeros.
     [[nodiscard]] virtual FrameStats getFrameStats() const { return FrameStats{}; }
