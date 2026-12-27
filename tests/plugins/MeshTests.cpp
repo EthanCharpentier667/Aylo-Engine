@@ -16,7 +16,11 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <glm/common.hpp>
+#include <glm/ext/vector_float3.hpp>
+#include <glm/geometric.hpp>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -39,6 +43,7 @@
 #include "plugins/animation/AnimationAssets.hpp"
 #include "plugins/animation/AnimationPlugin.hpp"
 #include "plugins/animation/Animator.hpp"
+#include "plugins/mesh/BuiltinMeshes.hpp"
 #include "plugins/mesh/MeshAssets.hpp"
 #include "plugins/mesh/MeshPlugin.hpp"
 #include "plugins/mesh/MeshRenderer.hpp"
@@ -154,6 +159,61 @@ TEST(MeshPlugin, CreatesAnObjModelWithTheTextureOfItsMtl) {
     EXPECT_EQ(fixture.state().createdStaticMeshes.at(0).indices.size(), 6U);
     EXPECT_NE(fixture.state().createdStaticMeshes.at(0).parts.at(0).texture, aylo::contract::renderer::TextureId{});
     EXPECT_FALSE(fixture.state().staticMeshDraws.empty());
+}
+
+TEST(BuiltinMeshes, AreClosedAroundTheirOriginWithOutwardFaces) {
+    using namespace aylo::plugins::mesh;
+    for (const std::string_view name : getBuiltinMeshNames()) {
+        SCOPED_TRACE(name);
+        const std::optional<aylo::contract::renderer::StaticMeshDesc> mesh = makeBuiltinMesh(name);
+        ASSERT_TRUE(mesh);
+        const bool isPlane = name == "@aylo/plane.mesh";
+        const float halfHeight = isPlane ? 0.0F : (name == "@aylo/capsule.mesh" ? 1.0F : 0.5F);
+        glm::vec3 low{10.0F};
+        glm::vec3 high{-10.0F};
+        ASSERT_EQ(mesh->tangents.size(), mesh->vertices.size());
+        for (std::size_t index = 0; index < mesh->vertices.size(); ++index) {
+            const aylo::contract::renderer::StaticMeshVertex& vertex = mesh->vertices.at(index);
+            low = glm::min(low, vertex.position);
+            high = glm::max(high, vertex.position);
+            EXPECT_NEAR(glm::length(vertex.normal), 1.0F, 1e-4F);
+            EXPECT_NEAR(glm::dot(vertex.normal, glm::vec3{mesh->tangents.at(index)}), 0.0F, 1e-4F);
+            EXPECT_TRUE(vertex.uv.x >= -1e-4F && vertex.uv.x <= 1.0001F && vertex.uv.y >= -1e-4F &&
+                        vertex.uv.y <= 1.0001F);
+        }
+        EXPECT_LT(glm::distance(low, glm::vec3{-0.5F, -halfHeight, -0.5F}), 1e-3F);
+        EXPECT_LT(glm::distance(high, glm::vec3{0.5F, halfHeight, 0.5F}), 1e-3F);
+
+        ASSERT_EQ(mesh->parts.size(), 1U);
+        EXPECT_EQ(mesh->parts.at(0).indexCount, mesh->indices.size());
+        ASSERT_EQ(mesh->indices.size() % 3, 0U);
+        for (std::size_t index = 0; index < mesh->indices.size(); index += 3) {
+            const auto& a = mesh->vertices.at(mesh->indices.at(index));
+            const auto& b = mesh->vertices.at(mesh->indices.at(index + 1));
+            const auto& c = mesh->vertices.at(mesh->indices.at(index + 2));
+            const glm::vec3 face = glm::cross(b.position - a.position, c.position - a.position);
+            EXPECT_GT(glm::length(face), 1e-6F);  // no flat triangle
+            EXPECT_GT(glm::dot(face, a.normal + b.normal + c.normal), 0.0F);
+        }
+    }
+    EXPECT_FALSE(makeBuiltinMesh("@aylo/teapot.mesh"));
+}
+
+TEST(MeshPlugin, DrawsAMeshOfTheEngineWithoutAnyFile) {
+    const AssetsFolder assets;
+    MeshApp fixture{assets};
+    const aylo::core::asset::AssetId id = fixture.meshes().load("@aylo/cube.mesh");
+    const aylo::core::asset::AssetId unknown = fixture.meshes().load("@aylo/teapot.mesh");
+    fixture.app().getWorld().spawn(aylo::plugins::transform::Transform3D{}, MeshRenderer{.mesh = id});
+
+    fixture.runFrames(4);
+
+    EXPECT_EQ(fixture.meshes().get(id)->state, MeshState::kLoaded) << fixture.meshes().get(id)->error;
+    ASSERT_EQ(fixture.state().createdStaticMeshes.size(), 1U);
+    EXPECT_EQ(fixture.state().createdStaticMeshes.at(0).indices.size(), 36U);
+    EXPECT_FALSE(fixture.state().staticMeshDraws.empty());
+    EXPECT_EQ(fixture.meshes().get(unknown)->state, MeshState::kFailed);
+    EXPECT_NE(fixture.meshes().get(unknown)->error.find("@aylo/cube.mesh, @aylo/sphere.mesh"), std::string::npos);
 }
 
 TEST(MeshPlugin, CreatesASkinnedModelWithItsJointsAndWeights) {
