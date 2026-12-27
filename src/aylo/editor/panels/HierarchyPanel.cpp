@@ -15,6 +15,7 @@
 #include <cstring>
 #include <filesystem>
 #include <format>
+#include <functional>
 #include <iterator>
 #include <optional>
 #include <string>
@@ -23,6 +24,7 @@
 
 #include "FieldEditor.hpp"
 #include "Panels.hpp"
+#include "SceneActions.hpp"
 #include "WorldView.hpp"
 #include "aylo/ecs/component/Components.hpp"
 #include "aylo/ecs/entity/Entity.hpp"
@@ -40,32 +42,27 @@
 #include "editor/shell/TextEditor.hpp"
 #include "plugins/capsule/Capsule.hpp"
 #include "plugins/capsule/Capsules.hpp"
-#include "plugins/capsule/exceptions/CapsuleException.hpp"
-#include "plugins/capsule/format/CapsuleText.hpp"
 
 namespace aylo::editor::panels {
 
 namespace {
 namespace capsule = plugins::capsule;
 
-/// @brief What the tree asked for while it was drawn, applied once it is: changing the capsule while walking it would
-/// move its nodes.
-struct TreeRequest {
-    enum class Kind : std::uint8_t { kNone, kAdd, kInstance, kRemove, kMove, kDuplicate };
-    Kind kind{Kind::kNone};
-    std::uint32_t node{0};             ///< The node acted on: the parent of an added node, the node moved.
-    std::uint32_t target{0};           ///< kMove: the new parent.
-    std::string path;                  ///< kInstance: the capsule file placed.
-    std::vector<std::uint32_t> nodes;  ///< kRemove, kDuplicate: the nodes.
-};
+constexpr float kEdgeShare = 0.28F;     ///< The part of a row, at its top and bottom, that drops beside its node.
+constexpr float kScrollEdge = 24.0F;    ///< How near the top or the bottom of the panel a drag scrolls it, in pixels.
+constexpr float kScrollSpeed = 420.0F;  ///< How fast, in pixels per second.
 
-/// @brief What a frame of the tree knows: the nodes selected when it began, and the order it draws them in.
+/// @brief What a frame of the tree knows and is asked: changing the capsule while walking it would move its nodes, so
+/// what the user asks is done once the tree is drawn.
 struct TreeFrame {
+    const capsule::Capsule* capsule;      ///< The capsule drawn.
     std::vector<std::uint32_t> selected;  ///< EditorState::getSelectedNodes() when the frame began.
     std::vector<std::uint32_t> order;     ///< The nodes drawn so far, top to bottom.
+    std::function<void()> asked;          ///< What the user asked for; empty: nothing.
 };
 
-/// @return The nodes a menu entry on @p index acts on: the selection if @p index is in it, else @p index alone.
+/// @return The nodes a menu entry or a drag on @p index acts on: the selection if @p index is in it, else @p index
+/// alone.
 std::vector<std::uint32_t> actedOn(const TreeFrame& frame, std::uint32_t index) {
     if (std::ranges::find(frame.selected, index) != frame.selected.end()) {
         return frame.selected;
@@ -113,32 +110,169 @@ std::string payloadPath(const ImGuiPayload& payload) {
         std::string{static_cast<const char*>(payload.Data), static_cast<std::size_t>(payload.DataSize)}});
 }
 
-/// @brief Records in @p request what is dropped on node @p index: another node moves under it, a capsule file from the
-/// Assets panel is placed under it.
-void acceptDrop(const capsule::Capsule& capsule, std::uint32_t index, TreeRequest& request) {
-    if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(kNodePayload)) {
-        std::uint32_t moved = 0;
-        std::memcpy(&moved, payload->Data, sizeof(moved));
-        if (!scene::isInSubtree(capsule, index, moved)) {
-            request = TreeRequest{.kind = TreeRequest::Kind::kMove, .node = moved, .target = index};
+/// @brief What a drop on @p place does: the nodes dragged move there, or the file from the Assets panel is placed
+/// there.
+void accept(EditorState& state, TreeFrame& frame, const TreePlace& place, const ImGuiPayload& payload) {
+    if (payload.IsDataType(kNodePayload)) {
+        std::uint32_t dragged = 0;
+        std::memcpy(&dragged, payload.Data, sizeof(dragged));
+        frame.asked = [&state, nodes = actedOn(frame, dragged), place] { moveNodes(state, nodes, place); };
+    } else if (payload.IsDataType(kAssetPayload)) {
+        frame.asked = [&state, path = payloadPath(payload), place] { placeAsset(state, path, place); };
+    }
+}
+
+/// @return The payload held over the last item, if it is a node or an asset: delivered or not, without ImGui's outline.
+const ImGuiPayload* heldPayload() {
+    // NOLINTNEXTLINE(bugprone-signed-bitwise): ImGui's flags are ints.
+    constexpr ImGuiDragDropFlags kFlags =
+        ImGuiDragDropFlags_AcceptBeforeDelivery | ImGuiDragDropFlags_AcceptNoDrawDefaultRect;
+    if (const ImGuiPayload* node = ImGui::AcceptDragDropPayload(kNodePayload, kFlags)) {
+        return node;
+    }
+    return ImGui::AcceptDragDropPayload(kAssetPayload, kFlags);
+}
+
+/// @brief The drop on the row of node @p index: at its top edge, before the node; at its bottom edge, after it, or
+/// first in it when its children are shown; in the middle, in it. A line, or a frame, shows which.
+void acceptDrop(EditorState& state, TreeFrame& frame, std::uint32_t index, bool open) {
+    if (!ImGui::BeginDragDropTarget()) {
+        return;
+    }
+    if (const ImGuiPayload* payload = heldPayload()) {
+        const capsule::Capsule& capsule = *frame.capsule;
+        const ImVec2 min = ImGui::GetItemRectMin();
+        const ImVec2 max = ImGui::GetItemRectMax();
+        const float share = (ImGui::GetIO().MousePos.y - min.y) / std::max(max.y - min.y, 1.0F);
+        TreePlace place{.parent = index};
+        std::optional<float> line;  // where the line is; none: a frame around the row
+        if (index != 0 && share < kEdgeShare) {
+            place = TreePlace{.parent = std::next(capsule.getNodes().begin(), index)->parent, .before = index};
+            line = min.y;
+        } else if (share > 1.0F - kEdgeShare) {
+            const std::vector<std::uint32_t> children = scene::childrenOf(capsule, index);
+            if (open && !children.empty()) {
+                place.before = children.front();
+                line = max.y;
+            } else if (index != 0) {
+                place.parent = std::next(capsule.getNodes().begin(), index)->parent;
+                const std::vector<std::uint32_t> siblings = scene::childrenOf(capsule, place.parent);
+                const auto next = std::ranges::upper_bound(siblings, index);
+                place.before = next != siblings.end() ? std::optional{*next} : std::nullopt;
+                line = max.y;
+            }
+        }
+        ImDrawList& list = *ImGui::GetWindowDrawList();
+        const ImU32 color = ImGui::GetColorU32(ImGuiCol_DragDropTarget);
+        if (line) {
+            list.AddLine({min.x, *line}, {max.x, *line}, color, 2.0F);
+        } else {
+            list.AddRect(min, max, color, 3.0F);
+        }
+        if (payload->IsDelivery()) {
+            accept(state, frame, place, *payload);
         }
     }
-    if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(kAssetPayload)) {
-        const std::string path = payloadPath(*payload);
-        if (capsule::format::isCapsuleFile(path) && path != capsule.getPath()) {
-            request = TreeRequest{.kind = TreeRequest::Kind::kInstance, .node = index, .path = path};
+    ImGui::EndDragDropTarget();
+}
+
+/// @brief The entries that make a node under @p parent: an empty one, the objects of the Create menu, a paste.
+void creationItems(EditorState& state, TreeFrame& frame, std::uint32_t parent) {
+    if (ImGui::MenuItem(parent == 0 ? "Create empty" : "Create empty child")) {
+        frame.asked = [&state, parent] { createEmpty(state, parent); };
+    }
+    if (const scene::ObjectTemplate* object = createObjectItems(state)) {
+        frame.asked = [&state, object, parent] { createObject(state, *object, parent); };
+    }
+}
+
+/// @brief The menu of node @p index.
+void nodeMenu(EditorState& state, TreeFrame& frame, std::uint32_t index) {
+    creationItems(state, frame, index);
+    ImGui::Separator();
+    const bool isNode = index != 0;
+    // The entries act on the selection: the node clicked, if it was not in it.
+    const auto onSelection = [&](void (*act)(EditorState&)) {
+        frame.asked = [&state, nodes = actedOn(frame, index), act] {
+            state.selectNodes(nodes);
+            act(state);
+        };
+    };
+    if (ImGui::MenuItem("Rename", "F2", false, isNode)) {
+        frame.asked = [&state, index] {
+            state.selectNodes(std::array{index});
+            startRename(state);
+        };
+    }
+    if (ImGui::MenuItem("Cut", gui::shortcutText("X").c_str(), false, isNode)) {
+        onSelection(&cutSelection);
+    }
+    if (ImGui::MenuItem("Copy", gui::shortcutText("C").c_str(), false, isNode)) {
+        onSelection([](EditorState& editor) { static_cast<void>(copySelection(editor)); });
+    }
+    if (ImGui::MenuItem("Paste", gui::shortcutText("V").c_str(), false, state.copied.has_value())) {
+        frame.asked = [&state, index] {
+            state.selectNodes(std::array{index});
+            pasteCopied(state);
+        };
+    }
+    if (ImGui::MenuItem("Paste as child", gui::shortcutText("Shift+V").c_str(), false, state.copied.has_value())) {
+        frame.asked = [&state, index] { pasteCopied(state, index); };
+    }
+    ImGui::Separator();
+    if (ImGui::MenuItem("Duplicate", gui::shortcutText("D").c_str(), false, isNode)) {
+        onSelection(&duplicateSelection);
+    }
+    if (ImGui::MenuItem("Delete", "Delete", false, isNode)) {
+        onSelection(&deleteSelection);
+    }
+    ImGui::Separator();
+    const bool plain = isNode && !std::next(frame.capsule->getNodes().begin(), index)->instance;
+    if (ImGui::MenuItem("Save as capsule...", nullptr, false, plain)) {
+        askSaveCapsule(state, index, state.assetRoot == AssetRoot::kAssets ? state.assetFolder : std::string{});
+    }
+    if (const auto& instance = std::next(frame.capsule->getNodes().begin(), index)->instance) {
+        if (ImGui::MenuItem("Open its capsule")) {
+            frame.asked = [&state, path = instance->path] { openPrefab(state, path); };
         }
     }
 }
 
-/// @brief Draws node @p index of @p capsule and its subtree, recording what the user asks for in @p request.
+/// @brief The field that renames node @p index in place of its label: Enter, or a click elsewhere, gives the name;
+/// Escape keeps the old one.
+void drawRename(EditorState& state, TreeFrame& frame, std::uint32_t index) {
+    NodeRename& rename = *state.renaming;
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    if (!rename.started) {
+        ImGui::SetKeyboardFocusHere();
+        ImGui::SetScrollHereY();
+    }
+    const bool entered = ImGui::InputText("##rename", rename.text.data(), rename.text.size(),
+                                          ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+    const bool left = rename.started && !ImGui::IsItemActive();
+    rename.started = rename.started || ImGui::IsItemActive();
+    if (!entered && !left) {
+        return;
+    }
+    if (!ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+        frame.asked = [&state, index, name = std::string{rename.text.data()}] { renameNode(state, index, name); };
+    }
+    state.renaming.reset();
+}
+
+/// @brief Draws node @p index and its subtree, recording what the user asks for in @p frame.
 // NOLINTNEXTLINE(misc-no-recursion): the depth is the depth of the scene's tree.
-void drawNode(EditorState& state, const capsule::Capsule& capsule, std::uint32_t index, TreeFrame& frame,
-              TreeRequest& request) {
+void drawNode(EditorState& state, TreeFrame& frame, std::uint32_t index) {
+    const capsule::Capsule& capsule = *frame.capsule;
     const capsule::CapsuleNode& node = capsule.getNodes().subspan(index).front();
     const std::vector<std::uint32_t> children = scene::childrenOf(capsule, index);
     ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_OpenOnDoubleClick |
                                ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth;
+    const bool renamed = state.renaming && state.renaming->node == index;
+    if (renamed) {
+        flags |= ImGuiTreeNodeFlags_AllowOverlap;
+    }
     if (children.empty()) {
         flags |= ImGuiTreeNodeFlags_Leaf;
     }
@@ -151,141 +285,79 @@ void drawNode(EditorState& state, const capsule::Capsule& capsule, std::uint32_t
     const std::string label = node.instance ? std::format("{}  [{}]", name, node.instance->path) : name;
     ImGui::PushID(static_cast<int>(index));
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg): a constant format.
-    const bool open = ImGui::TreeNodeEx("##node", flags, "%s", label.c_str());
+    const bool open = ImGui::TreeNodeEx("##node", flags, "%s", renamed ? "" : label.c_str());
     if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) {
         clickNode(state, frame, index);
         state.inspectedMaterial.clear();
     }
     if (index != 0 && ImGui::BeginDragDropSource()) {
         ImGui::SetDragDropPayload(kNodePayload, &index, sizeof(index));
-        ImGui::TextUnformatted(label.c_str());
+        const std::size_t count = scene::topmostNodes(capsule, actedOn(frame, index)).size();
+        ImGui::TextUnformatted(count > 1 ? std::format("{} nodes", count).c_str() : label.c_str());
         ImGui::EndDragDropSource();
     }
-    if (ImGui::BeginDragDropTarget()) {
-        acceptDrop(capsule, index, request);
-        ImGui::EndDragDropTarget();
-    }
+    acceptDrop(state, frame, index, open);
     if (ImGui::BeginPopupContextItem()) {
-        if (ImGui::MenuItem("Add child")) {
-            request = TreeRequest{.kind = TreeRequest::Kind::kAdd, .node = index};
-        }
-        if (ImGui::MenuItem("Duplicate", gui::shortcutText("D").c_str(), false, index != 0)) {
-            request = TreeRequest{.kind = TreeRequest::Kind::kDuplicate, .nodes = actedOn(frame, index)};
-        }
-        if (ImGui::MenuItem("Delete", "Delete", false, index != 0)) {
-            request = TreeRequest{.kind = TreeRequest::Kind::kRemove, .nodes = actedOn(frame, index)};
-        }
+        nodeMenu(state, frame, index);
         ImGui::EndPopup();
+    }
+    if (renamed) {
+        drawRename(state, frame, index);
     }
     if (open) {
         for (const std::uint32_t child : children) {
-            drawNode(state, capsule, child, frame, request);
+            drawNode(state, frame, child);
         }
         ImGui::TreePop();
     }
     ImGui::PopID();
 }
 
-/// @return The name of node @p index of @p capsule, for a step of the history: the file's name for the root.
-std::string nodeName(const capsule::Capsule& capsule, std::uint32_t index) {
-    if (index == 0 || index >= capsule.getNodes().size()) {
-        return std::filesystem::path{capsule.getPath()}.stem().string();
+/// @brief The space under the tree: a click there selects the root, a right-click makes or pastes under it, a drop goes
+/// last under it.
+void drawEmptySpace(EditorState& state, TreeFrame& frame) {
+    const ImVec2 left = ImGui::GetContentRegionAvail();
+    constexpr float kLeast = 40.0F;  // always some, under a tree longer than the panel
+    ImGui::InvisibleButton("##empty", {std::max(left.x, 1.0F), std::max(left.y, kLeast)});
+    if (ImGui::IsItemClicked()) {
+        state.selectNodes(std::array{0U});
+        state.inspectedMaterial.clear();
     }
-    return std::next(capsule.getNodes().begin(), index)->name;
-}
-
-/// @return "<verb> 'name'" for one of @p nodes, "<verb> N nodes" for several.
-std::string nodesLabel(const capsule::Capsule& capsule, const char* verb, const std::vector<std::uint32_t>& nodes) {
-    if (nodes.size() == 1) {
-        return std::format("{} '{}'", verb, nodeName(capsule, nodes.front()));
-    }
-    return std::format("{} {} nodes", verb, nodes.size());
-}
-
-/// @return The step of the history @p request makes in @p current.
-std::string labelOf(const capsule::Capsule& current, const TreeRequest& request) {
-    switch (request.kind) {
-        case TreeRequest::Kind::kAdd:
-            return std::format("Add a node to '{}'", nodeName(current, request.node));
-        case TreeRequest::Kind::kInstance:
-            return std::format("Place '{}'", std::filesystem::path{request.path}.stem().string());
-        case TreeRequest::Kind::kRemove:
-            return nodesLabel(current, "Delete", scene::topmostNodes(current, request.nodes));
-        case TreeRequest::Kind::kDuplicate:
-            return nodesLabel(current, "Duplicate", scene::topmostNodes(current, request.nodes));
-        case TreeRequest::Kind::kMove:
-            return std::format("Move '{}' under '{}'", nodeName(current, request.node),
-                               nodeName(current, request.target));
-        case TreeRequest::Kind::kNone:
-            break;
-    }
-    return {};
-}
-
-/// @brief Applies what the tree asked for to the scene, and selects what it made.
-void apply(EditorState& state, const capsule::Capsule& current, const TreeRequest& request) {
-    const ecs::Components& components = state.world->getComponents();
-    capsule::Capsule changed{current.getPath()};
-    std::vector<std::uint32_t> selected{0};
-    switch (request.kind) {
-        case TreeRequest::Kind::kNone:
-            return;
-        case TreeRequest::Kind::kAdd:
-        case TreeRequest::Kind::kInstance: {
-            changed = scene::copyCapsule(current, components);
-            std::optional<capsule::CapsuleRef> instance;
-            std::string name = "Node";
-            if (request.kind == TreeRequest::Kind::kInstance) {
-                instance = capsule::CapsuleRef{.id = capsule::CapsuleId::fromPath(request.path), .path = request.path};
-                name = std::filesystem::path{request.path}.stem().string();
+    if (ImGui::BeginDragDropTarget()) {
+        if (const ImGuiPayload* payload = heldPayload()) {
+            const ImVec2 min = ImGui::GetItemRectMin();
+            const float right = ImGui::GetItemRectMax().x;
+            ImGui::GetWindowDrawList()->AddLine(min, {right, min.y}, ImGui::GetColorU32(ImGuiCol_DragDropTarget), 2.0F);
+            if (payload->IsDelivery()) {
+                accept(state, frame, TreePlace{}, *payload);
             }
-            selected = {scene::addChild(changed, request.node, name, std::move(instance))};
-            break;
         }
-        case TreeRequest::Kind::kRemove:
-            changed = scene::copyCapsule(current, components, {.removed = scene::topmostNodes(current, request.nodes)});
-            break;
-        case TreeRequest::Kind::kDuplicate:
-            changed = scene::copyCapsule(current, components);
-            selected = scene::duplicateNodes(changed, components, request.nodes);
-            if (selected.empty()) {
-                return;
-            }
-            break;
-        case TreeRequest::Kind::kMove: {
-            const std::string target = current.getNodePath(request.target);
-            changed = scene::copyCapsule(current, components, {.moved = std::pair{request.node, request.target}});
-            const std::uint32_t parent = changed.findNode(target).value_or(0);
-            selected = {scene::childrenOf(changed, parent).back()};
-            break;
-        }
+        ImGui::EndDragDropTarget();
     }
-    const std::string label = labelOf(current, request);  // before the commit: current is the version it replaces
-    scene::commit(*state.world, std::move(changed));
-    state.selectNodes(selected);  // after the commit: the selection belongs to the new version
-    state.markEditedUnsaved(label);
+    if (ImGui::BeginPopupContextItem("##emptyMenu")) {
+        creationItems(state, frame, 0);
+        ImGui::Separator();
+        if (ImGui::MenuItem("Paste", gui::shortcutText("V").c_str(), false, state.copied.has_value())) {
+            frame.asked = [&state] { pasteCopied(state, 0); };
+        }
+        ImGui::EndPopup();
+    }
 }
 
-/// @return The capsule being edited, while editing; null: none, or playing.
-const capsule::Capsule* editedCapsule(const EditorState& state) {
-    const auto edited = state.getEdited();
-    const auto* capsules = state.world->getResources().get<capsule::Capsules>();
-    if (state.play.isPlaying() || !edited || capsules == nullptr) {
-        return nullptr;
-    }
-    return capsules->find(*edited);
-}
-
-/// @brief Applies @p request to the capsule being edited, the message of a failure in the status line.
-void applyToEdited(EditorState& state, const TreeRequest& request) {
-    const capsule::Capsule* current = editedCapsule(state);
-    if (current == nullptr) {
+/// @brief Scrolls the tree while something is dragged near its top or its bottom.
+void scrollWhileDragging() {
+    const ImGuiPayload* payload = ImGui::GetDragDropPayload();
+    if (payload == nullptr || !ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)) {
         return;
     }
-    try {
-        apply(state, *current, request);
-    } catch (const capsule::exceptions::CapsuleException& error) {
-        state.status = error.what();
+    const float top = ImGui::GetWindowPos().y;
+    const float bottom = top + ImGui::GetWindowHeight();
+    const float mouse = ImGui::GetIO().MousePos.y;
+    const float step = kScrollSpeed * ImGui::GetIO().DeltaTime;
+    if (mouse < top + kScrollEdge) {
+        ImGui::SetScrollY(std::max(ImGui::GetScrollY() - step, 0.0F));
+    } else if (mouse > bottom - kScrollEdge) {
+        ImGui::SetScrollY(std::min(ImGui::GetScrollY() + step, ImGui::GetScrollMaxY()));
     }
 }
 
@@ -320,19 +392,36 @@ void drawSceneTree(EditorState& state, capsule::CapsuleId id) {
         }
     }
     ImGui::Separator();
-    TreeRequest request;
-    TreeFrame frame{.selected = state.getSelectedNodes(), .order = {}};
-    gui::pushTreeMetrics();
-    drawNode(state, *edited, 0, frame, request);
-    gui::popTreeMetrics();
-    state.hierarchyOrder = std::move(frame.order);
-    // The Delete key, while the tree has the keyboard and no text is typed.
-    if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::GetIO().WantTextInput &&
-        (ImGui::IsKeyPressed(ImGuiKey_Delete, false) || ImGui::IsKeyPressed(ImGuiKey_Backspace, false)) &&
-        request.kind == TreeRequest::Kind::kNone) {
-        request = TreeRequest{.kind = TreeRequest::Kind::kRemove, .nodes = frame.selected};
+    TreeFrame frame{.capsule = edited, .selected = state.getSelectedNodes(), .order = {}, .asked = {}};
+    if (ImGui::BeginChild("##tree")) {
+        gui::pushTreeMetrics();
+        drawNode(state, frame, 0);
+        gui::popTreeMetrics();
+        drawEmptySpace(state, frame);
+        scrollWhileDragging();
     }
-    applyToEdited(state, request);
+    ImGui::EndChild();
+    state.hierarchyOrder = std::move(frame.order);
+    if (!frame.asked) {
+        useEditKeys(state);  // the clipboard, Delete and F2, while the tree has the keyboard
+    } else {
+        frame.asked();
+    }
+}
+
+/// @brief Says that no scene is open, over the entities the game has without one.
+void drawNoScene(EditorState& state) {
+    ImGui::TextUnformatted("No scene is open.");
+    ImGui::BeginDisabled(state.assets.empty());
+    if (ImGui::Button("New scene")) {
+        askNewScene(state);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Open a scene")) {
+        askOpenScene(state);
+    }
+    ImGui::EndDisabled();
+    ImGui::Separator();
 }
 
 /// @return What the world tree shows for @p entity: its Name, or its index and first components.
@@ -392,7 +481,6 @@ void drawWorldTree(EditorState& state) {
             if (ImGui::Selectable(label.c_str(), entity == state.selected)) {
                 state.selected = entity;
                 state.inspectedMaterial.clear();
-                state.inspectedMaterial.clear();
             }
             ImGui::PopID();
         }
@@ -409,14 +497,6 @@ void drawWorldTree(EditorState& state) {
 }
 }  // namespace
 
-void duplicateSelection(EditorState& state) {
-    applyToEdited(state, TreeRequest{.kind = TreeRequest::Kind::kDuplicate, .nodes = state.getSelectedNodes()});
-}
-
-void deleteSelection(EditorState& state) {
-    applyToEdited(state, TreeRequest{.kind = TreeRequest::Kind::kRemove, .nodes = state.getSelectedNodes()});
-}
-
 void drawHierarchyPanel(EditorState& state) {
     if (!state.showHierarchy) {
         return;
@@ -425,6 +505,9 @@ void drawHierarchyPanel(EditorState& state) {
         if (const auto edited = state.getEdited(); !state.play.isPlaying() && edited) {
             drawSceneTree(state, *edited);
         } else {
+            if (!state.play.isPlaying()) {
+                drawNoScene(state);
+            }
             drawWorldTree(state);
         }
     }

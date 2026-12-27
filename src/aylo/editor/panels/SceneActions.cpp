@@ -1,0 +1,431 @@
+/*
+** EPITECH PROJECT, 2026
+** aylo
+** File description:
+** SceneActions
+*/
+
+#include "SceneActions.hpp"
+
+#include <algorithm>
+#include <cstdint>
+#include <expected>
+#include <filesystem>
+#include <format>
+#include <functional>
+#include <iterator>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+#include "Panels.hpp"
+#include "aylo/ecs/component/Components.hpp"
+#include "aylo/ecs/resource/Resources.hpp"
+#include "aylo/ecs/system/Side.hpp"
+#include "aylo/ecs/world/World.hpp"
+#include "editor/EditorState.hpp"
+#include "editor/console/ConsoleLog.hpp"
+#include "editor/scene/NodeCopy.hpp"
+#include "editor/scene/ObjectTemplates.hpp"
+#include "editor/scene/SceneCamera.hpp"
+#include "editor/scene/SceneEdit.hpp"
+#include "plugins/capsule/Capsule.hpp"
+#include "plugins/capsule/Capsules.hpp"
+#include "plugins/capsule/exceptions/CapsuleException.hpp"
+#include "plugins/capsule/format/CapsuleText.hpp"
+#include "plugins/transform/Transform.hpp"
+
+namespace aylo::editor::panels {
+
+namespace {
+namespace capsule = plugins::capsule;
+namespace transform = plugins::transform;
+using Selected = std::optional<std::vector<std::uint32_t>>;
+
+/// @return The node at @p index.
+const capsule::CapsuleNode& nodeAt(const capsule::Capsule& capsule, std::uint32_t index) {
+    return *std::next(capsule.getNodes().begin(), index);
+}
+
+/// @return The name of node @p index of @p capsule, for a step of the history: the file's name for the root.
+std::string nameOf(const capsule::Capsule& capsule, std::uint32_t index) {
+    if (index == 0 || index >= capsule.getNodes().size()) {
+        return std::filesystem::path{capsule.getPath()}.stem().string();
+    }
+    return nodeAt(capsule, index).name;
+}
+
+/// @return "<verb> 'name'" for one of @p nodes, "<verb> N nodes" for several.
+std::string labelOf(const capsule::Capsule& capsule, std::string_view verb, const std::vector<std::uint32_t>& nodes) {
+    return nodes.size() == 1 ? std::format("{} '{}'", verb, nameOf(capsule, nodes.front()))
+                             : std::format("{} {} nodes", verb, nodes.size());
+}
+
+/// @return Where the Scene camera looks, in the 2D and in the 3D world.
+scene::Placement cameraPlace(const EditorState& state) {
+    return {.at2D = state.sceneCamera.center, .at3D = state.sceneCamera.pivot};
+}
+
+/// @return The capsules of the world; null: the game has none.
+ecs::Mut<capsule::Capsules> capsulesOf(const EditorState& state) {
+    return state.world->getResources().getMut<capsule::Capsules>();
+}
+
+/// @brief Has the asset plugins load what the nodes just made name.
+void loadAssets(const EditorState& state) {
+    if (const auto* capsules = state.world->getResources().get<capsule::Capsules>()) {
+        capsule::loadNamedAssets(*capsules, state.world->getResources());
+    }
+}
+
+/// @brief Moves @p node, last under its parent, to @p place of @p copy.
+/// @return The node, numbered again.
+std::uint32_t takePlace(capsule::Capsule& copy, const ecs::Components& components, std::uint32_t node,
+                        const TreePlace& place) {
+    if (!place.before) {
+        return node;
+    }
+    scene::TreeCopy moved = scene::editTree(
+        copy, components, {.moved = scene::NodeMove{.nodes = {node}, .parent = place.parent, .before = place.before}});
+    copy = std::move(moved.capsule);
+    return moved.numbered.at(node).value_or(0);
+}
+
+/// @brief Starts renaming the node selected, just made.
+void renameMade(EditorState& state, bool made) {
+    if (made) {
+        startRename(state);
+    }
+}
+}  // namespace
+
+const capsule::Capsule* editedCapsule(const EditorState& state) {
+    const auto edited = state.getEdited();
+    const auto* capsules = state.world->getResources().get<capsule::Capsules>();
+    if (state.play.isPlaying() || !edited || capsules == nullptr) {
+        return nullptr;
+    }
+    return capsules->find(*edited);
+}
+
+bool changeScene(EditorState& state, const std::string& label,
+                 const std::function<Selected(capsule::Capsule& copy)>& change) {
+    const capsule::Capsule* current = editedCapsule(state);
+    if (current == nullptr) {
+        return false;
+    }
+    try {
+        const ecs::Components& components = state.world->getComponents();
+        capsule::Capsule copy = scene::cloneCapsule(*current, components);
+        const Selected selected = change(copy);
+        if (!selected) {
+            return false;
+        }
+        // Numbered depth first, the order the tree is shown and written in.
+        scene::TreeCopy ordered = scene::editTree(copy, components, {});
+        std::vector<std::uint32_t> nodes;
+        for (const std::uint32_t node : *selected) {
+            nodes.push_back(ordered.numbered.at(node).value_or(0));
+        }
+        scene::commit(*state.world, std::move(ordered.capsule));
+        state.selectNodes(nodes);  // after the commit: the selection belongs to the new version
+        state.inspectedMaterial.clear();
+        state.markEditedUnsaved(label);
+        return true;
+    } catch (const capsule::exceptions::CapsuleException& error) {
+        state.status = error.what();
+        return false;
+    }
+}
+
+void createEmpty(EditorState& state, std::uint32_t parent) {
+    const capsule::Capsule* current = editedCapsule(state);
+    if (current == nullptr) {
+        return;
+    }
+    renameMade(state, changeScene(state, std::format("Add a node to '{}'", nameOf(*current, parent)),
+                                  [&](capsule::Capsule& copy) -> Selected {
+                                      ecs::Components& components = state.world->getComponents();
+                                      const std::uint32_t added = scene::addChild(copy, parent, "Node");
+                                      capsule::CapsuleNode& node = copy.editNode(added);
+                                      node.side = parent == 0 ? ecs::Side::kBoth : nodeAt(copy, parent).side;
+                                      if (scene::isUiNode(nodeAt(copy, parent), components)) {
+                                          return std::vector{added};  // laid out: its UiNode is the user's to add
+                                      }
+                                      if (state.sceneCamera.mode == scene::SceneMode::k3D) {
+                                          node.values.set(components, transform::Transform3D{});
+                                      } else {
+                                          node.values.set(components, transform::Transform2D{});
+                                      }
+                                      return std::vector{added};
+                                  }));
+}
+
+void createObject(EditorState& state, const scene::ObjectTemplate& object, std::uint32_t parent) {
+    auto capsules = capsulesOf(state);
+    if (!capsules) {
+        return;
+    }
+    renameMade(state,
+               changeScene(state, std::format("Create '{}'", object.name), [&](capsule::Capsule& copy) -> Selected {
+                   ecs::Components& components = state.world->getComponents();
+                   const capsule::Capsule made = scene::makeObject(object, components, *capsules, state.objectAssets);
+                   const std::uint32_t under = object.world == scene::ObjectWorld::kUi
+                                                   ? scene::findCanvas(copy, components, *capsules, parent)
+                                                   : parent;
+                   std::vector<std::uint32_t> added = scene::pasteNodes(copy, components, made, under);
+                   if (under == 0) {
+                       scene::moveNode(copy.editNode(added.front()), components, cameraPlace(state));
+                   }
+                   return added;
+               }));
+    loadAssets(state);
+}
+
+void placeAsset(EditorState& state, const std::string& path, const TreePlace& place, const scene::Placement& where,
+                scene::ObjectWorld world) {
+    const capsule::Capsule* current = editedCapsule(state);
+    auto capsules = capsulesOf(state);
+    if (current == nullptr || !capsules) {
+        return;
+    }
+    ecs::Components& components = state.world->getComponents();
+    const std::string name = std::filesystem::path{path}.stem().string();
+    const scene::Placement at = where.at2D || where.at3D || place.parent != 0 ? where : cameraPlace(state);
+    if (capsule::format::isCapsuleFile(path)) {
+        if (path == current->getPath()) {
+            state.status = std::format("'{}' cannot hold an instance of itself", path);
+            return;
+        }
+        changeScene(state, std::format("Place '{}'", name), [&](capsule::Capsule& copy) -> Selected {
+            const std::uint32_t added = scene::placeInstance(copy, *capsules, components, place.parent, path, where);
+            return std::vector{takePlace(copy, components, added, place)};
+        });
+        return;
+    }
+    if (std::filesystem::path{path}.extension() == ".material") {
+        changeScene(state, std::format("Give '{}' the material '{}'", nameOf(*current, place.parent), name),
+                    [&](capsule::Capsule& copy) -> Selected {
+                        if (!scene::setMaterial(copy.editNode(place.parent), components, *capsules, path)) {
+                            state.status = std::format(
+                                "'{}' is not a model: drop a material on a node with an "
+                                "aylo.MeshRenderer",
+                                nameOf(copy, place.parent));
+                            return std::nullopt;
+                        }
+                        return std::vector{place.parent};
+                    });
+        loadAssets(state);
+        return;
+    }
+    if (scene::isUiNode(nodeAt(*current, place.parent), components)) {
+        world = scene::ObjectWorld::kUi;
+    }
+    std::expected<scene::AssetObject, std::string> made = scene::makeAssetObject(path, components, *capsules, world);
+    if (!made) {
+        state.status = std::move(made.error());
+        return;
+    }
+    if (world == scene::ObjectWorld::k3D && made->world == scene::ObjectWorld::k2D) {
+        state.status = std::format("'{}' is drawn in the 2D world: switch the Scene panel to 2D to place it", path);
+        return;
+    }
+    changeScene(state, std::format("Place '{}'", name), [&](capsule::Capsule& copy) -> Selected {
+        const std::uint32_t added = scene::pasteNodes(copy, components, made->nodes, place.parent).front();
+        scene::moveNode(copy.editNode(added), components, at);
+        return std::vector{takePlace(copy, components, added, place)};
+    });
+    loadAssets(state);
+}
+
+void startRename(EditorState& state) {
+    const capsule::Capsule* current = editedCapsule(state);
+    if (current == nullptr || !state.selectedNode || *state.selectedNode == 0 ||
+        *state.selectedNode >= current->getNodes().size()) {
+        return;
+    }
+    const std::string& name = nodeAt(*current, *state.selectedNode).name;
+    state.renaming = NodeRename{.node = *state.selectedNode};
+    std::ranges::copy(name.substr(0, state.renaming->text.size() - 1), state.renaming->text.begin());
+}
+
+void renameNode(EditorState& state, std::uint32_t node, const std::string& name) {
+    const capsule::Capsule* current = editedCapsule(state);
+    if (current == nullptr || node == 0 || node >= current->getNodes().size() || nodeAt(*current, node).name == name) {
+        return;
+    }
+    if (!scene::isValidNodeName(name)) {
+        state.status = std::format("'{}' cannot name a node: a name is not empty and has no '/'", name);
+        return;
+    }
+    const std::string before = nodeAt(*current, node).name;
+    changeScene(state, std::format("Rename '{}' to '{}'", before, name), [&](capsule::Capsule& copy) -> Selected {
+        if (!scene::renameNode(copy, node, name)) {
+            state.status = std::format("Another node next to '{}' is named '{}'", before, name);
+            return std::nullopt;
+        }
+        return std::vector{node};
+    });
+}
+
+void moveNodes(EditorState& state, const std::vector<std::uint32_t>& nodes, const TreePlace& place) {
+    const capsule::Capsule* current = editedCapsule(state);
+    if (current == nullptr) {
+        return;
+    }
+    std::vector<std::uint32_t> moved = scene::topmostNodes(*current, nodes);
+    std::ranges::sort(moved);  // in the order of the tree, whatever the order of the clicks
+    if (moved.empty()) {
+        return;
+    }
+    if (std::ranges::any_of(moved,
+                            [&](std::uint32_t node) { return scene::isInSubtree(*current, place.parent, node); })) {
+        state.status = "A node cannot move inside itself";
+        return;
+    }
+    const std::string label =
+        std::format("{} to '{}'", labelOf(*current, "Move", moved), nameOf(*current, place.parent));
+    changeScene(state, label, [&](capsule::Capsule& copy) -> Selected {
+        scene::TreeCopy edited =
+            scene::editTree(copy, state.world->getComponents(),
+                            {.moved = scene::NodeMove{.nodes = moved, .parent = place.parent, .before = place.before}});
+        std::vector<std::uint32_t> selected;
+        for (const std::uint32_t node : moved) {
+            selected.push_back(edited.numbered.at(node).value_or(0));
+            scene::keepPose(edited.capsule, selected.back(), copy, node, state.world->getComponents());
+        }
+        copy = std::move(edited.capsule);
+        return selected;
+    });
+}
+
+bool copySelection(EditorState& state) {
+    const capsule::Capsule* current = editedCapsule(state);
+    if (current == nullptr) {
+        return false;
+    }
+    const std::vector<std::uint32_t> nodes = scene::topmostNodes(*current, state.getSelectedNodes());
+    if (nodes.empty()) {
+        return false;
+    }
+    state.copied = scene::copyNodes(*current, state.world->getComponents(), nodes);
+    state.status = labelOf(*current, "Copied", nodes);
+    return true;
+}
+
+void cutSelection(EditorState& state) {
+    const capsule::Capsule* current = editedCapsule(state);
+    if (current == nullptr || !copySelection(state)) {
+        return;
+    }
+    const std::vector<std::uint32_t> nodes = scene::topmostNodes(*current, state.getSelectedNodes());
+    changeScene(state, labelOf(*current, "Cut", nodes), [&](capsule::Capsule& copy) -> Selected {
+        copy = scene::copyCapsule(copy, state.world->getComponents(), {.removed = nodes});
+        return std::vector{0U};
+    });
+}
+
+void pasteCopied(EditorState& state, std::optional<std::uint32_t> parent) {
+    const capsule::Capsule* current = editedCapsule(state);
+    if (current == nullptr || !state.copied) {
+        return;
+    }
+    const std::uint32_t selected = state.selectedNode.value_or(0);
+    const bool beside = selected != 0 && selected < current->getNodes().size();
+    const std::uint32_t under = parent.value_or(beside ? nodeAt(*current, selected).parent : 0U);
+    const std::size_t count = scene::childrenOf(*state.copied, 0).size();
+    const std::string label =
+        count == 1 ? std::format("Paste '{}'", nameOf(*state.copied, 1)) : std::format("Paste {} nodes", count);
+    changeScene(state, label, [&](capsule::Capsule& copy) -> Selected {
+        return scene::pasteNodes(copy, state.world->getComponents(), *state.copied, under);
+    });
+}
+
+void duplicateSelection(EditorState& state) {
+    const capsule::Capsule* current = editedCapsule(state);
+    if (current == nullptr) {
+        return;
+    }
+    const std::vector<std::uint32_t> nodes = scene::topmostNodes(*current, state.getSelectedNodes());
+    if (nodes.empty()) {
+        return;
+    }
+    changeScene(state, labelOf(*current, "Duplicate", nodes), [&](capsule::Capsule& copy) -> Selected {
+        return scene::duplicateNodes(copy, state.world->getComponents(), nodes);
+    });
+}
+
+void deleteSelection(EditorState& state) {
+    const capsule::Capsule* current = editedCapsule(state);
+    if (current == nullptr) {
+        return;
+    }
+    const std::vector<std::uint32_t> nodes = scene::topmostNodes(*current, state.getSelectedNodes());
+    if (nodes.empty()) {
+        return;
+    }
+    changeScene(state, labelOf(*current, "Delete", nodes), [&](capsule::Capsule& copy) -> Selected {
+        copy = scene::copyCapsule(copy, state.world->getComponents(), {.removed = nodes});
+        return std::vector{0U};
+    });
+}
+
+bool saveAsCapsule(EditorState& state, std::uint32_t node, const std::string& path) {
+    const capsule::Capsule* current = editedCapsule(state);
+    auto capsules = capsulesOf(state);
+    if (current == nullptr || !capsules) {
+        return false;
+    }
+    if (!capsule::format::isCapsuleFile(path)) {
+        state.status = std::format("'{}' is not a capsule file: name it .scene, .actor or .capsule", path);
+        return false;
+    }
+    if (path == current->getPath()) {
+        state.status = std::format("'{}' cannot hold an instance of itself", path);
+        return false;
+    }
+    const std::string label = std::format("Save '{}' as '{}'", nameOf(*current, node), path);
+    std::size_t lost = 0;
+    const bool saved = changeScene(state, label, [&](capsule::Capsule& copy) -> Selected {
+        scene::ExtractedNode extracted = scene::extractNode(copy, state.world->getComponents(), node, path);
+        const capsule::CapsuleId id = extracted.file.getId();
+        std::error_code error;
+        std::filesystem::create_directories((state.assets / path).parent_path(), error);
+        scene::commit(*state.world, std::move(extracted.file));  // what instances the file replaced follows
+        if (std::optional<std::string> failure = scene::save(*state.world, id, state.assets)) {
+            state.status = std::move(*failure);
+            return std::nullopt;
+        }
+        state.history.forget(id);  // the undo of what the file was before would not be of this capsule
+        std::erase(state.unsaved, id);
+        lost = extracted.lostReferences;
+        copy = std::move(extracted.scene);
+        return std::vector{extracted.node};
+    });
+    if (!saved) {
+        return false;
+    }
+    state.status = std::format("Saved {}", path);
+    if (lost > 0 && state.console) {
+        state.console->addLine(std::format(
+            "[editor] warning: {} entity field(s) named a node on the other side of {}: a capsule only names its own "
+            "nodes, so they are empty now",
+            lost, path));
+    }
+    return true;
+}
+
+std::string freeCapsulePath(const EditorState& state, const std::string& folder, std::string_view node) {
+    const std::string stem = folder.empty() ? std::string{node} : std::format("{}/{}", folder, node);
+    std::string path = stem + ".capsule";
+    std::error_code error;
+    for (int suffix = 2; std::filesystem::exists(state.assets / path, error); ++suffix) {
+        path = std::format("{}{}.capsule", stem, suffix);
+    }
+    return path;
+}
+
+}  // namespace aylo::editor::panels

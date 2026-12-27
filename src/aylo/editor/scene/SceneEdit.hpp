@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <glm/ext/vector_float2.hpp>
@@ -15,7 +16,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 #include "editor/Export.hpp"
@@ -34,10 +34,24 @@ class World;
 /// shows in the world and writes back to its file. No ImGui here: the panels call these.
 namespace aylo::editor::scene {
 
-/// @brief A change of the tree of a capsule that copyCapsule() applies.
+/// @brief Nodes that take a new place in the tree of a capsule, together, each with its subtree.
+struct NodeMove {
+    std::vector<std::uint32_t> nodes;     ///< The nodes, in the order they get; none in the subtree of another.
+    std::uint32_t parent{0};              ///< Their new parent, which may be the one they have.
+    std::optional<std::uint32_t> before;  ///< The child of `parent` they go before; none: last.
+};
+
+/// @brief A change of the tree of a capsule that editTree() applies.
 struct TreeEdit {
     std::vector<std::uint32_t> removed;  ///< Nodes to leave out, each with its subtree; never the root.
-    std::optional<std::pair<std::uint32_t, std::uint32_t>> moved;  ///< A node and its new parent: it goes last there.
+    std::optional<NodeMove> moved;       ///< Nodes to move.
+};
+
+/// @brief A capsule copied with a change of its tree.
+struct TreeCopy {
+    plugins::capsule::Capsule capsule;                   ///< The copy.
+    std::vector<std::optional<std::uint32_t>> numbered;  ///< The index of each node of the source in it; none: removed.
+    std::size_t lostReferences{0};                       ///< How many entity fields named a node that was removed.
 };
 
 /// @return Whether @p name can name a node: not empty, without '/', neither "." nor "..".
@@ -57,11 +71,16 @@ struct TreeEdit {
                                                           std::uint32_t parent, std::string_view base);
 
 /// @return A copy of @p source, at the same path, with @p edit applied: the nodes are numbered again, each parent
-/// before its children, and a moved node whose name its new siblings have gets another one (uniqueChildName()). The
-/// entity fields follow their nodes (plugins/capsule/NodeReference.hpp); one naming a removed node then names no node.
+/// before its children, and a moved node whose name a new sibling before it has gets another one (uniqueChildName()).
+/// The entity fields follow their nodes (plugins/capsule/NodeReference.hpp); one naming a removed node then names no
+/// node.
 /// @throws plugins::capsule::exceptions::CapsuleException When @p edit removes the root, or moves a node into its own
 /// subtree or the root anywhere.
 /// @pre A node @p edit moves is not one it removes.
+[[nodiscard]] AYLO_EDITOR_API TreeCopy editTree(const plugins::capsule::Capsule& source,
+                                                const ecs::Components& components, const TreeEdit& edit);
+
+/// @return editTree()'s copy alone.
 [[nodiscard]] AYLO_EDITOR_API plugins::capsule::Capsule copyCapsule(const plugins::capsule::Capsule& source,
                                                                     const ecs::Components& components,
                                                                     const TreeEdit& edit = {});
@@ -70,15 +89,6 @@ struct TreeEdit {
 /// what is removed, duplicated or moved when they are all selected.
 [[nodiscard]] AYLO_EDITOR_API std::vector<std::uint32_t> topmostNodes(const plugins::capsule::Capsule& capsule,
                                                                       std::span<const std::uint32_t> nodes);
-
-/// @brief Adds, next to each of the topmost @p nodes (topmostNodes()), a copy of it and its subtree: the same values,
-/// side and instance, under the same parent, last there, named like it but free among its siblings (`platform2`,
-/// uniqueChildName()). An entity field of a copy that names a node copied too names its copy; one naming any other node
-/// keeps it.
-/// @return The copies of the topmost nodes, in their order.
-AYLO_EDITOR_API std::vector<std::uint32_t> duplicateNodes(plugins::capsule::Capsule& capsule,
-                                                          const ecs::Components& components,
-                                                          std::span<const std::uint32_t> nodes);
 
 /// @brief Adds a child to @p parent, named @p name or, if a sibling has it, a free name like it (uniqueChildName()),
 /// that instances @p instance if given.
@@ -91,6 +101,19 @@ struct Placement {
     std::optional<glm::vec2> at2D;  ///< Sets the position of the instance's Transform2D.
     std::optional<glm::vec3> at3D;  ///< Sets the position of the instance's Transform3D.
 };
+
+/// @brief Moves @p node by @p offset: the position of the transform it has, in 2D, in 3D or both.
+AYLO_EDITOR_API void moveNode(plugins::capsule::CapsuleNode& node, ecs::Components& components,
+                              const Placement& offset);
+
+/// @brief Gives @p node of @p target the transform that leaves it where @p sourceNode of @p source is, under the
+/// parent it has now: what moving a node in the tree does, so nothing moves on the screen.
+/// @details In 2D, in 3D or both, as the transforms it has. As in the world, a parent without the transform of a
+/// family is the origin of that family. A turned node under a parent scaled differently on each axis is approximate
+/// (plugins::transform::toLocal()).
+AYLO_EDITOR_API void keepPose(plugins::capsule::Capsule& target, std::uint32_t node,
+                              const plugins::capsule::Capsule& source, std::uint32_t sourceNode,
+                              ecs::Components& components);
 
 /// @brief Adds to @p parent a node instancing the capsule file @p path, named after the file (uniqueChildName()), at
 /// @p where: what the Scene panel does with a capsule dropped on it.

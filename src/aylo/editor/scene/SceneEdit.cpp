@@ -25,6 +25,7 @@
 #include <utility>
 #include <vector>
 
+#include "NodeCopy.hpp"
 #include "aylo/ecs/command/Commands.hpp"
 #include "aylo/ecs/component/Components.hpp"
 #include "aylo/ecs/entity/Entity.hpp"
@@ -42,6 +43,7 @@
 #include "plugins/capsule/exceptions/CapsuleException.hpp"
 #include "plugins/capsule/format/CapsuleText.hpp"
 #include "plugins/transform/Transform.hpp"
+#include "plugins/transform/TransformMath.hpp"
 
 namespace aylo::editor::scene {
 
@@ -59,14 +61,70 @@ const capsule::CapsuleNode& nodeAt(const capsule::Capsule& capsule, std::size_t 
     return *std::next(capsule.getNodes().begin(), static_cast<std::ptrdiff_t>(index));
 }
 
-/// @brief Gives @p target @p source's side, instance and values, copied with their types' hooks.
-void copyNode(capsule::CapsuleNode& target, const capsule::CapsuleNode& source, const ecs::Components& components) {
-    target.side = source.side;
-    target.instance = source.instance;
-    for (std::size_t value = 0; value < source.values.getCount(); ++value) {
-        target.values.set(components, source.values.getId(value), source.values.getValue(value));
+/// @return Where @p node is in the world: its transform combined with those of its parents, up to the first without
+/// one; the origin when @p node has none itself.
+template <typename Local, typename Global>
+Global poseOf(const capsule::Capsule& capsule, const ecs::Components& components, std::uint32_t node) {
+    std::vector<const Local*> chain;
+    while (node != capsule::kNoParent) {
+        const capsule::CapsuleNode& read = nodeAt(capsule, node);
+        const auto* local = read.values.get<Local>(components);
+        if (local == nullptr) {
+            break;
+        }
+        chain.push_back(local);
+        node = read.parent;
     }
+    Global pose;
+    for (const Local* local : chain | std::views::reverse) {
+        pose = plugins::transform::combine(pose, *local);
+    }
+    return pose;
 }
+
+/// @brief keepPose() for one family of transform.
+template <typename Local, typename Global>
+void keepPoseOf(capsule::Capsule& target, std::uint32_t node, const capsule::Capsule& source, std::uint32_t sourceNode,
+                ecs::Components& components) {
+    const capsule::CapsuleNode& moved = nodeAt(target, node);
+    if (moved.values.get<Local>(components) == nullptr) {
+        return;
+    }
+    const auto parentPose = [&components](const capsule::Capsule& capsule, std::uint32_t parent) {
+        return parent == capsule::kNoParent ? Global{} : poseOf<Local, Global>(capsule, components, parent);
+    };
+    const Global before = parentPose(source, nodeAt(source, sourceNode).parent);
+    const Global now = parentPose(target, moved.parent);
+    if (before.position == now.position && before.rotation == now.rotation && before.scale == now.scale) {
+        return;  // the same transform holds: computing it again would only round it
+    }
+    target.editNode(node).values.set(
+        components, plugins::transform::toLocal(now, poseOf<Local, Global>(source, components, sourceNode)));
+}
+
+/// @brief Makes the entity fields of @p result, which name its nodes by index, follow their new numbering: @p numbered
+/// has the new index of each source node. One naming a removed node names no node any more (an index past the last):
+/// the Inspector shows it missing, a spawn gives null, a save writes "".
+/// @return How many name a removed node.
+std::size_t renumberReferences(capsule::Capsule& result, std::span<const std::optional<std::uint32_t>> numbered,
+                               const ecs::Components& components) {
+    const capsule::CapsuleId id = result.getId();
+    std::size_t lost = 0;
+    for (std::uint32_t index = 0; index < result.getNodes().size(); ++index) {
+        static_cast<void>(capsule::mapEntities(result.editNode(index).values, components, [&](const ecs::Entity held) {
+            const std::optional<std::uint32_t> node = capsule::referencedNode(held, id);
+            if (!node) {
+                return held;
+            }
+            const std::optional<std::uint32_t> renumbered =
+                *node < numbered.size() ? *std::next(numbered.begin(), *node) : std::nullopt;
+            lost += renumbered ? 0U : 1U;
+            return capsule::makeNodeReference(id, renumbered.value_or(kMissingNode));
+        }));
+    }
+    return lost;
+}
+
 }  // namespace
 
 bool isValidNodeName(std::string_view name) noexcept {
@@ -110,24 +168,34 @@ std::string uniqueChildName(const capsule::Capsule& capsule, std::uint32_t paren
     }
 }
 
-capsule::Capsule copyCapsule(const capsule::Capsule& source, const ecs::Components& components, const TreeEdit& edit) {
+TreeCopy editTree(const capsule::Capsule& source, const ecs::Components& components, const TreeEdit& edit) {
     if (std::ranges::find(edit.removed, 0U) != edit.removed.end()) {
         throw capsule::exceptions::CapsuleException{"The root of a capsule cannot be removed"};
     }
-    if (edit.moved && (edit.moved->first == 0 || isInSubtree(source, edit.moved->second, edit.moved->first))) {
+    const std::vector<std::uint32_t> moved = edit.moved ? edit.moved->nodes : std::vector<std::uint32_t>{};
+    if (std::ranges::any_of(moved, [&](const std::uint32_t node) {
+            return node == 0 || isInSubtree(source, edit.moved->parent, node);
+        })) {
         throw capsule::exceptions::CapsuleException{"A node cannot move under itself, and the root cannot move"};
     }
     const std::size_t count = source.getNodes().size();
     std::vector<std::vector<std::uint32_t>> children(count);
+    bool placed = false;  // whether the moved nodes are among their new siblings
     for (std::size_t index = 1; index < count; ++index) {
         const auto node = static_cast<std::uint32_t>(index);
-        if (std::ranges::find(edit.removed, node) != edit.removed.end() || (edit.moved && edit.moved->first == node)) {
-            continue;
+        const std::uint32_t parent = nodeAt(source, index).parent;
+        if (edit.moved && edit.moved->before == node && edit.moved->parent == parent) {
+            children.at(parent).insert(children.at(parent).end(), moved.begin(), moved.end());
+            placed = true;
         }
-        children.at(nodeAt(source, index).parent).push_back(node);
+        if (std::ranges::find(edit.removed, node) == edit.removed.end() &&
+            std::ranges::find(moved, node) == moved.end()) {
+            children.at(parent).push_back(node);
+        }
     }
-    if (edit.moved) {
-        children.at(edit.moved->second).push_back(edit.moved->first);  // last among its new siblings
+    if (edit.moved && !placed) {
+        std::vector<std::uint32_t>& siblings = children.at(edit.moved->parent);
+        siblings.insert(siblings.end(), moved.begin(), moved.end());
     }
     capsule::Capsule result{source.getPath()};
     copyNode(result.editNode(0), nodeAt(source, 0), components);
@@ -149,20 +217,12 @@ capsule::Capsule copyCapsule(const capsule::Capsule& source, const ecs::Componen
             pending.emplace_back(child, added);
         }
     }
-    // The entity fields name the nodes by index: they follow the new numbering. One naming a removed node names no
-    // node any more (an index past the last): the Inspector shows it missing, a spawn gives null, a save writes "".
-    const capsule::CapsuleId id = result.getId();
-    for (std::size_t index = 0; index < result.getNodes().size(); ++index) {
-        static_cast<void>(capsule::mapEntities(result.editNode(index).values, components, [&](const ecs::Entity held) {
-            const std::optional<std::uint32_t> node = capsule::referencedNode(held, id);
-            if (!node) {
-                return held;
-            }
-            const std::optional<std::uint32_t> renumbered = *node < numbered.size() ? numbered.at(*node) : std::nullopt;
-            return capsule::makeNodeReference(id, renumbered.value_or(kMissingNode));
-        }));
-    }
-    return result;
+    const std::size_t lost = renumberReferences(result, numbered, components);
+    return {.capsule = std::move(result), .numbered = std::move(numbered), .lostReferences = lost};
+}
+
+capsule::Capsule copyCapsule(const capsule::Capsule& source, const ecs::Components& components, const TreeEdit& edit) {
+    return editTree(source, components, edit).capsule;
 }
 
 std::vector<std::uint32_t> topmostNodes(const capsule::Capsule& capsule, std::span<const std::uint32_t> nodes) {
@@ -182,57 +242,33 @@ std::vector<std::uint32_t> topmostNodes(const capsule::Capsule& capsule, std::sp
     return topmost;
 }
 
-std::vector<std::uint32_t> duplicateNodes(capsule::Capsule& capsule, const ecs::Components& components,
-                                          std::span<const std::uint32_t> nodes) {
-    const std::vector<std::uint32_t> topmost = topmostNodes(capsule, nodes);
-    const std::size_t before = capsule.getNodes().size();
-    std::vector<std::optional<std::uint32_t>> copyOf(before);  // each node copied: its copy
-    std::vector<std::uint32_t> copies;
-    for (const std::uint32_t top : topmost) {
-        const std::uint32_t parent = nodeAt(capsule, top).parent;
-        const std::uint32_t added =
-            capsule.addNode(uniqueChildName(capsule, parent, nodeAt(capsule, top).name), parent);
-        copyNode(capsule.editNode(added), nodeAt(capsule, top), components);
-        copyOf.at(top) = added;
-        copies.push_back(added);
-        // Its subtree, depth first: a parent before its children, as a capsule wants. Only the nodes there before.
-        std::vector<std::uint32_t> pending{top};
-        while (!pending.empty()) {
-            const std::uint32_t source = pending.back();
-            pending.pop_back();
-            const std::optional<std::uint32_t> parentCopy = copyOf.at(source);
-            if (!parentCopy) {
-                continue;
-            }
-            for (const std::uint32_t child : childrenOf(capsule, source)) {
-                if (child >= before) {
-                    continue;
-                }
-                const std::uint32_t copied = capsule.addNode(nodeAt(capsule, child).name, *parentCopy);
-                copyNode(capsule.editNode(copied), nodeAt(capsule, child), components);
-                copyOf.at(child) = copied;
-                pending.push_back(child);
-            }
-        }
-    }
-    const capsule::CapsuleId id = capsule.getId();
-    for (std::size_t index = before; index < capsule.getNodes().size(); ++index) {
-        static_cast<void>(capsule::mapEntities(capsule.editNode(index).values, components, [&](const ecs::Entity held) {
-            const std::optional<std::uint32_t> node = capsule::referencedNode(held, id);
-            if (!node || *node >= before || !copyOf.at(*node)) {
-                return held;
-            }
-            return capsule::makeNodeReference(id, *copyOf.at(*node));
-        }));
-    }
-    return copies;
-}
-
 std::uint32_t addChild(capsule::Capsule& capsule, std::uint32_t parent, std::string_view name,
                        std::optional<capsule::CapsuleRef> instance) {
     const std::uint32_t added = capsule.addNode(uniqueChildName(capsule, parent, name), parent);
     capsule.editNode(added).instance = std::move(instance);
     return added;
+}
+
+void moveNode(capsule::CapsuleNode& node, ecs::Components& components, const Placement& offset) {
+    namespace transform = plugins::transform;
+    if (const auto* flat = node.values.get<transform::Transform2D>(components); flat != nullptr && offset.at2D) {
+        transform::Transform2D moved = *flat;
+        moved.position += *offset.at2D;
+        node.values.set(components, moved);
+    }
+    if (const auto* spatial = node.values.get<transform::Transform3D>(components); spatial != nullptr && offset.at3D) {
+        transform::Transform3D moved = *spatial;
+        moved.position += *offset.at3D;
+        node.values.set(components, moved);
+    }
+}
+
+void keepPose(capsule::Capsule& target, std::uint32_t node, const capsule::Capsule& source, std::uint32_t sourceNode,
+              ecs::Components& components) {
+    keepPoseOf<plugins::transform::Transform2D, plugins::transform::GlobalTransform2D>(target, node, source, sourceNode,
+                                                                                       components);
+    keepPoseOf<plugins::transform::Transform3D, plugins::transform::GlobalTransform3D>(target, node, source, sourceNode,
+                                                                                       components);
 }
 
 std::uint32_t placeInstance(capsule::Capsule& capsule, const capsule::Capsules& capsules, ecs::Components& components,

@@ -36,6 +36,7 @@
 #include "editor/scene/Gizmo.hpp"
 #include "editor/scene/History.hpp"
 #include "editor/scene/Isolation.hpp"
+#include "editor/scene/ObjectTemplates.hpp"
 #include "editor/scene/SceneCamera.hpp"
 #include "editor/scene/Timeline.hpp"
 #include "editor/server/ServerPanelState.hpp"
@@ -103,6 +104,21 @@ struct NodeSelection {
     std::vector<std::uint32_t> nodes;     ///< The nodes, besides EditorState::selectedNode.
 };
 
+/// @brief A node being renamed in place in the Hierarchy.
+struct NodeRename {
+    std::uint32_t node{0};         ///< The node, of the capsule edited.
+    std::array<char, 256> text{};  ///< What is typed.
+    bool started{false};           ///< Whether its field has the keyboard yet.
+};
+
+/// @brief What the editor asks in a popup of its own (panels::drawDialogs()).
+enum class Dialog : std::uint8_t {
+    kNone,         ///< Nothing.
+    kSaveCapsule,  ///< The file a node is saved in (panels::saveAsCapsule()).
+    kNewScene,     ///< The name of a new scene, opened once made.
+    kOpenScene,    ///< Which scene of the assets to open.
+};
+
 /// @brief How the editor is set up: from the `editor` settings, or by a test.
 struct EditorOptions {
     std::optional<std::filesystem::path> layoutFile;  ///< Where the layout is kept, the window's place next to
@@ -156,6 +172,13 @@ struct AYLO_EDITOR_API EditorState {
     std::optional<std::uint32_t> selectedNode;              ///< The node of the edited capsule the Inspector shows.
     std::optional<NodeSelection> alsoSelected;              ///< The other nodes selected (Ctrl+click, Shift+click).
     std::vector<std::uint32_t> hierarchyOrder;              ///< The nodes the Hierarchy drew last, top to bottom.
+    std::optional<NodeRename> renaming;                     ///< The node being renamed in place; none: none is.
+    std::optional<plugins::capsule::Capsule> copied;        ///< The nodes copied (scene::copyNodes()); none: none were.
+    scene::ObjectAssets objectAssets;                       ///< What the objects of the Create menu show at first.
+    Dialog dialog{Dialog::kNone};                           ///< What the editor's popup asks.
+    bool openDialog{false};                                 ///< Whether that popup opens this frame.
+    std::uint32_t dialogNode{0};                            ///< Dialog::kSaveCapsule: the node saved.
+    std::array<char, 256> dialogText{};                     ///< The text its field starts with, then what is typed.
     std::vector<plugins::capsule::CapsuleId> unsaved;       ///< The capsules changed since they were saved or opened.
     scene::History history;                                 ///< The undo and redo of the capsules edited.
     scene::KeyedHistory<core::asset::AssetId, plugins::shader::Material>
