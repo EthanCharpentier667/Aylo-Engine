@@ -228,7 +228,9 @@ only name its own nodes.
 
 Double-click an `.actor` (or a `.capsule`) in the Assets: it opens **alone**, in an **Actor** tab, next to the Game tab,
 with nothing of your game around it, while the Game tab goes on showing your game. Open several actors and each gets a
-tab of its own (opening one again brings its tab back). Turn the wheel over it to zoom.
+tab of its own (opening one again brings its tab back). The tab works as [the Scene panel](#the-scene-panel) does, in 2D
+or in 3D: its camera starts in front of the actor, and you move, turn, scale, create and drop things the same way. The
+actor is lit by the lights and the sky of the scene that is open.
 The Hierarchy shows its nodes, the Inspector its components, and you edit and save it as a scene. Every instance of it in
 the scene follows your changes. **< Back**, at the top of the Hierarchy, or the window's cross, closes the
 actor's tab and returns to the scene. Drag a tab where you like, the editor remembers. A `.scene` you double-click opens as
