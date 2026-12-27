@@ -358,7 +358,8 @@ A file that cannot be read keeps the last version of its material, and the reloa
 
 ## In the editor
 
-Click a `.material` file in the **Assets** panel: the **Inspector** shows it.
+Click a `.material` file in the **Assets** panel: the **Inspector** shows it, with a [picture](editor.md#see-what-a-file-holds)
+of it on a sphere, a cube or a plane that follows what you change.
 
 - **Shader**: drop a `.glsl` file from the Assets on it to change the shader.
 - **Values**: every `uniform` the shader declares, with a widget of its type, starting from the shader's default. A

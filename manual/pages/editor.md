@@ -40,7 +40,7 @@ An `.actor` named there opens alone (see below).
 | **Game** | The game, as big as the panel. While editing, it shows the scene; while playing, the game you play |
 | **Scene** | The world seen from the editor's own camera, to look around, select and move things (see [The Scene panel](#the-scene-panel)). Docked with the Game panel |
 | **Hierarchy** | While editing, the tree of the scene's nodes. While playing, the entities of the game, by their parents |
-| **Inspector** | The components of what the Hierarchy selected, to change, add and remove |
+| **Inspector** | The components of what the Hierarchy selected, to change, add and remove; or the file you clicked in the Assets, with [its picture](#see-what-a-file-holds) |
 | **Assets** | An explorer for your `assets/` and `scripts/` folders: the folders in a small tree on the left, the current folder on the right, each file as [what it looks like](#see-what-a-file-holds) or as the icon of its kind. Double-click a folder to enter it, right-click to make a scene, an actor, a material, a folder or a [Behaviour](#behaviours), rename, delete, or drag a file. Click a `.material` to edit it in the Inspector (see [Materials](materials.md#in-the-editor)). In `scripts/`, see [Scripts](#scripts) |
 | **Particles** | Your particle effects, to tune and preview |
 | **Animation** | A model or an actor alone, to play its clips (see [Animation](#animation)). Docked with the Game panel |
@@ -218,6 +218,19 @@ capsule's own rotation and scale.
 In the Assets, an image, a 3D model, a material, a shader and a capsule show what they look like, with the icon of their
 kind in the corner. The picture follows the file: save it, or change the material, and it is made again. The slider at
 the top right makes the pictures bigger. A file that cannot be read keeps its icon, in which case hover it to read why.
+
+Click one to see it in the Inspector, bigger:
+
+| File | What the Inspector shows |
+|---|---|
+| An image | Its size in pixels and the image; the wheel zooms |
+| A model | Its triangles, vertices, parts and bones, its size in units, and the model |
+| A material | [Its values, to edit](materials.md#in-the-editor), and the material on a **Sphere**, a **Cube** or a **Plane**, changing as you edit |
+| A shader | The same three shapes, with the shader's default values; if it does not compile, the errors with their lines |
+| A capsule | What its nodes draw, and a button to open it |
+
+Drag in the picture to turn around a 3D one, use the wheel to come closer, and double-click to go back to the first view.
+Drag the bar above it to give it more room. A 2D material is shown on a white square.
 
 The picture of a capsule leaves out its texts, its interface and its particles, and a shader of
 [screen effects](screen-effects.md) has none: it changes the whole screen.
