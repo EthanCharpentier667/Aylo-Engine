@@ -39,6 +39,7 @@
 #include "editor/EditorSession.hpp"
 #include "editor/EditorState.hpp"
 #include "editor/panels/AssetKind.hpp"
+#include "editor/panels/AssetRenaming.hpp"
 #include "editor/panels/FieldEditor.hpp"
 #include "editor/panels/MaterialDrop.hpp"
 #include "editor/panels/Panels.hpp"
@@ -253,6 +254,71 @@ TEST_F(EditorObjectTest, GoingBackToTheSceneKeepsTheTabOfTheActor) {
     EXPECT_EQ(editor->status, "Editing level.scene");
     panels::editScene(*editor);  // it is the scene already: nothing to do
     EXPECT_EQ(level().getPath(), "level.scene");
+}
+
+TEST_F(EditorObjectTest, RenamingAFileFollowsItInTheSceneThatIsNotSaved) {
+    touch("props/crate.glb");
+    panels::placeAsset(*editor, "props/crate.glb", {}, {.at3D = glm::vec3{1.0F, 0.0F, 0.0F}}, scene::ObjectWorld::k3D);
+    ASSERT_TRUE(editor->isEditedUnsaved());
+    ASSERT_TRUE(panels::renameAsset(*editor, aylo::editor::AssetRoot::kAssets, "props/crate.glb", "box"))
+        << editor->status;
+    EXPECT_TRUE(std::filesystem::exists(assets() / "props/box.glb"));
+    EXPECT_FALSE(std::filesystem::exists(assets() / "props/crate.glb"));
+    EXPECT_TRUE(editor->isEditedUnsaved());
+    EXPECT_EQ(level().getPath(), "level.scene");
+    EXPECT_EQ(node("crate").values.get<MeshRenderer>(components())->mesh,
+              aylo::core::asset::AssetId::fromPath("props/box.glb"));
+}
+
+TEST_F(EditorObjectTest, RenamingAFileTheSceneDoesNotNameKeepsItsChangesAndItsUndo) {
+    touch("props/other.glb");
+    panels::createEmpty(*editor, 0);
+    endStep();
+    ASSERT_TRUE(panels::renameAsset(*editor, aylo::editor::AssetRoot::kAssets, "props/other.glb", "tree"))
+        << editor->status;
+    for (int frame = 0; frame < 3; ++frame) {
+        app->runFrame();
+        endStep();
+    }
+    EXPECT_TRUE(editor->isEditedUnsaved());
+    EXPECT_TRUE(level().findNode("Node"));
+    panels::undoEdit(*editor);
+    EXPECT_FALSE(level().findNode("Node"));
+}
+
+TEST_F(EditorObjectTest, ARenamedFileIsNoLongerAskedFor) {
+    touch("props/crate.glb");
+    panels::placeAsset(*editor, "props/crate.glb", {}, {.at3D = glm::vec3{0.0F}}, scene::ObjectWorld::k3D);
+    endStep();
+    ASSERT_TRUE(panels::renameAsset(*editor, aylo::editor::AssetRoot::kAssets, "props", "things")) << editor->status;
+    for (int frame = 0; frame < 3; ++frame) {
+        app->runFrame();
+        endStep();
+    }
+    EXPECT_TRUE(editor->isEditedUnsaved());
+    const auto* capsules = app->getWorld().getResources().get<capsule::Capsules>();
+    EXPECT_EQ(capsules->findAssetPath(aylo::core::asset::AssetId::fromPath("props/crate.glb")), nullptr);
+    EXPECT_EQ(node("crate").values.get<MeshRenderer>(components())->mesh,
+              aylo::core::asset::AssetId::fromPath("things/crate.glb"));
+}
+
+TEST_F(EditorObjectTest, RenamingTheSceneKeepsItOpenWithItsChanges) {
+    panels::createEmpty(*editor, 0);
+    ASSERT_TRUE(panels::renameAsset(*editor, aylo::editor::AssetRoot::kAssets, "level.scene", "town.scene"))
+        << editor->status;
+    ASSERT_TRUE(editor->scene);
+    EXPECT_EQ(level().getPath(), "town.scene");
+    EXPECT_TRUE(editor->isEditedUnsaved());
+    EXPECT_TRUE(level().findNode("Node"));
+}
+
+TEST_F(EditorObjectTest, ARenameNeverReplacesAnotherFile) {
+    touch("a.png");
+    touch("b.png");
+    EXPECT_FALSE(panels::renameAsset(*editor, aylo::editor::AssetRoot::kAssets, "a.png", "b"));
+    EXPECT_EQ(editor->status, "b.png exists already");
+    EXPECT_FALSE(panels::renameAsset(*editor, aylo::editor::AssetRoot::kAssets, "a.png", "../b"));
+    EXPECT_TRUE(std::filesystem::exists(assets() / "a.png"));
 }
 
 TEST_F(EditorObjectTest, ANewCapsuleIsInTheWorldTheSceneShows) {

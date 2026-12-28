@@ -70,6 +70,10 @@ class AYLO_PLUGIN_CAPSULE_API CapsuleFiles {
     /// leaves them as they are when only a file they instance was saved, and reads them again when theirs was.
     void setUnsaved(std::vector<CapsuleId> capsules);
 
+    /// @brief Says the editor wrote the file @p path itself, and has in its unsaved capsule what it wrote there: the
+    /// next reload() of it leaves that capsule as it is, if it is still unsaved then.
+    void keepOverFile(const std::string& path);
+
   private:
     /// @return The capsule files under the assets now, by their path in it, sorted.
     [[nodiscard]] std::vector<std::string> scan() const;
@@ -84,6 +88,7 @@ class AYLO_PLUGIN_CAPSULE_API CapsuleFiles {
     const ecs::Components* _components;                    ///< What the files name.
     std::map<std::string, std::set<std::string>> _uses;    ///< The capsules each file instances, by its path.
     std::vector<CapsuleId> _unsaved;                       ///< The capsules ahead of their file (setUnsaved()).
+    std::set<std::string> _keptOverFile;                   ///< What keepOverFile() was told, until it is read again.
 };
 
 AYLO_ECS_RESOURCE(CapsuleFiles, "aylo.CapsuleFiles");

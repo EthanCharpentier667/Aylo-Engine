@@ -86,6 +86,8 @@ void Capsules::rememberAssetPath(core::asset::AssetId id, std::string path) {
     _assetPaths.insert_or_assign(id, std::move(path));
 }
 
+void Capsules::forgetAssetPath(core::asset::AssetId id) { _assetPaths.erase(id); }
+
 const std::string* Capsules::findAssetPath(core::asset::AssetId id) const noexcept {
     const auto found = _assetPaths.find(id);
     return found != _assetPaths.end() ? &found->second : nullptr;

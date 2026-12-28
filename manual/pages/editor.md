@@ -43,7 +43,7 @@ there is what your players see.
 | **Scene** | The world seen from the editor's own camera, to look around, select and move things (see [The Scene panel](#the-scene-panel)). Docked with the Game panel |
 | **Hierarchy** | While editing, the tree of the scene's nodes. While playing, the entities of the game, by their parents |
 | **Inspector** | The components of what the Hierarchy selected, to change, add and remove; or the file you clicked in the Assets, with [its picture](#see-what-a-file-holds) |
-| **Assets** | An explorer for your `assets/` and `scripts/` folders: the folders in a small tree on the left, the current folder on the right, each file as [what it looks like](#see-what-a-file-holds) or as the icon of its kind. Double-click a folder to enter it, right-click to make a scene, an actor, a material, a folder or a [Behaviour](#behaviours), rename, delete, or drag a file. Click a `.material` to edit it in the Inspector (see [Materials](materials.md#in-the-editor)). In `scripts/`, see [Scripts](#scripts) |
+| **Assets** | An explorer for your `assets/` and `scripts/` folders: the folders in a small tree on the left, the current folder on the right, each file as [what it looks like](#see-what-a-file-holds) or as the icon of its kind. Double-click a folder to enter it, right-click to make a scene, an actor, a material, a folder or a [Behaviour](#behaviours), [rename](#rename-a-file), delete, or drag a file. Names are shown without their extension; the icon tells the kind. Click a `.material` to edit it in the Inspector (see [Materials](materials.md#in-the-editor)). In `scripts/`, see [Scripts](#scripts) |
 | **Particles** | Your particle effects, to tune and preview |
 | **Animation** | A model or an actor alone, to play its clips (see [Animation](#animation)). Docked with the Game panel |
 | **Animator** | An animation graph (`.animgraph`) as boxes and arrows, to edit its states, transitions, parameters and layers (see [Animator](#animator)). Docked with the Game panel |
@@ -227,6 +227,23 @@ An object is a start: a node with components, as if you had added them one by on
 
 On the Scene view, it goes at the point under the mouse: in 3D on the ground, `y = 0`. On a row of the Hierarchy, it goes
 at the origin of that node, `(0, 0, 0)`. An instance of a capsule keeps the capsule's own rotation and scale.
+
+### Rename a file
+
+Right-click a file or a folder in **Assets**, **Rename**. You type the name only: the file keeps its extension.
+
+Everything that names the file follows: the scenes, actors and materials, your scripts and `project.luau`. The Console
+lists the files that changed. A scene with changes you have not saved keeps them, and stays not saved.
+
+Only a path written whole, between quotes, can follow:
+
+```luau
+local crate = "models/crate.glb" -- follows a rename of crate.glb
+local path = "models/" .. name .. ".glb" -- does not: the path is only known when the game runs
+```
+
+The editor refuses a name another file already has, and asks you to save an open material, effect or animation graph,
+or to stop the game, first.
 
 ### See what a file holds
 

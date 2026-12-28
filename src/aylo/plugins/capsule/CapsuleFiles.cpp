@@ -49,15 +49,16 @@ std::vector<CapsuleId> CapsuleFiles::loadAll(Capsules& capsules) {
 }
 
 CapsuleFiles::Reread CapsuleFiles::reload(Capsules& capsules, std::span<const std::string> paths) {
-    std::set<std::string> pending;
-    for (const std::string& path : paths) {
-        if (format::isCapsuleFile(path)) {
-            pending.insert(path);
-        }
-    }
     const auto isUnsaved = [this](const std::string& path) {
         return std::ranges::find(_unsaved, CapsuleId::fromPath(path)) != _unsaved.end();
     };
+    std::set<std::string> pending;
+    for (const std::string& path : paths) {
+        const bool kept = _keptOverFile.erase(path) > 0 && isUnsaved(path);
+        if (format::isCapsuleFile(path) && !kept) {
+            pending.insert(path);
+        }
+    }
     for (bool grew = !pending.empty(); grew;) {  // and the files that instance them, at any depth
         grew = false;
         for (const auto& [path, uses] : _uses) {
@@ -86,6 +87,8 @@ CapsuleFiles::Reread CapsuleFiles::reload(Capsules& capsules, std::span<const st
 }
 
 void CapsuleFiles::setUnsaved(std::vector<CapsuleId> capsules) { _unsaved = std::move(capsules); }
+
+void CapsuleFiles::keepOverFile(const std::string& path) { _keptOverFile.insert(path); }
 
 std::vector<std::string> CapsuleFiles::scan() const {
     std::vector<std::string> files;

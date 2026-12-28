@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "AssetKind.hpp"
+#include "AssetRenaming.hpp"
 #include "FieldEditor.hpp"
 #include "Panels.hpp"
 #include "SceneActions.hpp"
@@ -97,12 +98,12 @@ void request(EditorState& state, AssetRoot root, AssetAction action, std::string
     state.assetAction = action;
     state.assetActionRoot = root;
     state.assetTarget = std::move(target);
-    state.textField.fill('\0');
-    std::memcpy(state.textField.data(), text.data(), std::min(text.size(), state.textField.size() - 1));
+    state.assetName.fill('\0');
+    std::memcpy(state.assetName.data(), text.data(), std::min(text.size(), state.assetName.size() - 1));
     state.openAssetPopup = true;
 }
 
-/// @brief Stops editing the capsule @p id, renamed or deleted: its prefab mode ends, or its scene closes.
+/// @brief Stops editing the capsule @p id, deleted: its prefab mode ends, or its scene closes.
 void forget(EditorState& state, capsule::CapsuleId id) {
     closeActor(state, id);
     state.history.forget(id);  // a file of that name made later starts with no history
@@ -211,9 +212,8 @@ void openCapsule(EditorState& state, const std::string& relative) {
     }
 }
 
-/// @brief The menu of the file @p relative of @p root, named @p name.
-void fileMenu(EditorState& state, AssetRoot root, const std::string& relative, const std::string& name,
-              bool isCapsule) {
+/// @brief The menu of the file @p relative of @p root.
+void fileMenu(EditorState& state, AssetRoot root, const std::string& relative, bool isCapsule) {
     const bool isScene = std::filesystem::path{relative}.extension() == ".scene";
     if (isCapsule && ImGui::MenuItem(isScene ? "Open" : "Open alone")) {
         openCapsule(state, relative);
@@ -222,7 +222,7 @@ void fileMenu(EditorState& state, AssetRoot root, const std::string& relative, c
         openText(state, rootPath(state, root) / relative);
     }
     if (ImGui::MenuItem("Rename")) {
-        request(state, root, AssetAction::kRename, relative, name);
+        request(state, root, AssetAction::kRename, relative, std::filesystem::path{relative}.stem().string());
     }
     if (ImGui::MenuItem("Delete")) {
         request(state, root, AssetAction::kDelete, relative);
@@ -411,7 +411,7 @@ void itemMenu(EditorState& state, AssetRoot root, const std::string& relative, c
         folderItemMenu(state, root, relative, name);
     } else {
         const bool isCapsule = root == AssetRoot::kAssets && capsule::format::isCapsuleFile(relative);
-        fileMenu(state, root, relative, name, isCapsule);
+        fileMenu(state, root, relative, isCapsule);
     }
     ImGui::EndPopup();
 }
@@ -434,7 +434,9 @@ void drawItem(EditorState& state, const std::filesystem::directory_entry& entry,
     const ImVec2 min = ImGui::GetItemRectMin();
     const bool hasPicture = inAssets && !isFolder && preview::Thumbnails::hasPicture(kind);
     const preview::Thumbnails::Thumbnail* thumbnail = nullptr;
-    if (hasPicture && ImGui::IsItemVisible()) {
+    // A scene is a place, not a thing: its icon says it better than a small picture of it. The Inspector has the
+    // picture.
+    if (hasPicture && kind != AssetKind::kScene && ImGui::IsItemVisible()) {
         std::error_code error;
         thumbnail = &state.thumbnails.find(relative, kind, entry.last_write_time(error));
     }
@@ -472,10 +474,11 @@ void drawItem(EditorState& state, const std::filesystem::directory_entry& entry,
     }
     ImDrawList* draw = ImGui::GetWindowDrawList();
     const float labelY = min.y + state.assetIconSize + 6.0F;
-    const ImVec2 labelExtent = ImGui::CalcTextSize(name.c_str());
+    const std::string label = shownName(name, kind);
+    const ImVec2 labelExtent = ImGui::CalcTextSize(label.c_str());
     const float labelX = labelExtent.x < cell.x - 4.0F ? min.x + ((cell.x - labelExtent.x) * 0.5F) : min.x + 2.0F;
     draw->PushClipRect({min.x + 2.0F, labelY}, {min.x + cell.x - 2.0F, labelY + ImGui::GetTextLineHeight()}, true);
-    draw->AddText({labelX, labelY}, ImGui::GetColorU32(ImGuiCol_Text), name.c_str());
+    draw->AddText({labelX, labelY}, ImGui::GetColorU32(ImGuiCol_Text), label.c_str());
     draw->PopClipRect();
     ImGui::PopID();
 }
@@ -632,7 +635,7 @@ void newCapsule(EditorState& state, const std::string& text) {
 /// @brief Does what the popup asked for, once confirmed.
 void runAction(EditorState& state) {
     std::error_code error;
-    const std::string text{state.textField.data()};
+    const std::string text{state.assetName.data()};
     const bool inAssets = state.assetActionRoot == AssetRoot::kAssets;
     const std::filesystem::path& base = rootPath(state, state.assetActionRoot);
     const std::filesystem::path target = base / state.assetTarget;
@@ -653,18 +656,9 @@ void runAction(EditorState& state) {
         case AssetAction::kNewBehaviour:
             newBehaviour(state, text);
             return;
-        case AssetAction::kRename: {
-            const std::filesystem::path renamed = target.parent_path() / text;
-            std::filesystem::rename(target, renamed, error);
-            if (!error && inAssets && capsule::format::isCapsuleFile(renamed)) {
-                const std::string path = relativeOf(state, AssetRoot::kAssets, renamed);
-                static_cast<void>(scene::readFiles(*state.world, std::span{&path, 1}));
-            }
-            if (!error && inAssets) {
-                forget(state, capsule::CapsuleId::fromPath(state.assetTarget));  // its capsule keeps the old path
-            }
-            break;
-        }
+        case AssetAction::kRename:
+            static_cast<void>(renameAsset(state, state.assetActionRoot, state.assetTarget, text));
+            return;
         case AssetAction::kDelete:
             std::filesystem::remove_all(target, error);
             if (!error && inAssets) {
@@ -677,10 +671,16 @@ void runAction(EditorState& state) {
     state.status = error ? std::format("'{}': {}", state.assetTarget, error.message()) : std::string{};
 }
 
-/// @return What the popup asks to type for @p action.
-const char* nameLabel(AssetAction action) {
+/// @return What the popup asks to type for its action.
+std::string nameLabel(const EditorState& state) {
+    const AssetAction action = state.assetAction;
     if (action == AssetAction::kRename) {
-        return "New name";
+        const std::filesystem::path target = rootPath(state, state.assetActionRoot) / state.assetTarget;
+        std::error_code error;
+        const std::string extension = target.extension().string();
+        return extension.empty() || std::filesystem::is_directory(target, error)
+                   ? "New name"
+                   : std::format("New name (it stays a {} file)", extension);
     }
     if (action == AssetAction::kNewScript) {
         return "Name (a module, in this folder of scripts/)";
@@ -701,11 +701,11 @@ void drawPopup(EditorState& state) {
     if (state.assetAction == AssetAction::kDelete) {
         ImGui::TextUnformatted(std::format("Delete '{}'? This cannot be undone.", state.assetTarget).c_str());
     } else {
-        ImGui::TextUnformatted(nameLabel(state.assetAction));
+        ImGui::TextUnformatted(nameLabel(state).c_str());
         if (ImGui::IsWindowAppearing()) {
             ImGui::SetKeyboardFocusHere();
         }
-        confirmed = ImGui::InputText("##name", state.textField.data(), state.textField.size(),
+        confirmed = ImGui::InputText("##name", state.assetName.data(), state.assetName.size(),
                                      ImGuiInputTextFlags_EnterReturnsTrue);
     }
     confirmed = ImGui::Button("OK") || confirmed;
@@ -714,7 +714,7 @@ void drawPopup(EditorState& state) {
         state.assetAction = AssetAction::kNone;
         ImGui::CloseCurrentPopup();
     }
-    if (confirmed && (state.assetAction == AssetAction::kDelete || state.textField.front() != '\0')) {
+    if (confirmed && (state.assetAction == AssetAction::kDelete || state.assetName.front() != '\0')) {
         runAction(state);
         state.assetAction = AssetAction::kNone;
         ImGui::CloseCurrentPopup();
