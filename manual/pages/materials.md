@@ -155,7 +155,7 @@ Two shaders for models come with the engine, so a first material needs no `.glsl
 | Texture | In | Holds |
 |---|---|---|
 | `colorTexture` | both | The colour, multiplied by `color` |
-| `normalTexture` | lit | A normal map, green up (OpenGL). The model needs tangents: the engine makes them for one with texture coordinates |
+| `normalTexture` | lit | A normal map, green up (OpenGL), for a model with texture coordinates |
 | `surfaceTexture` | lit | As glTF: red the occlusion, green the roughness, blue the metal; each multiplies its value |
 
 To see through one, give the material the render state `"renderState": { "blend": "alpha" }` and lower the alpha of
