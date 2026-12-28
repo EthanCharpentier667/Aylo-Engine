@@ -63,8 +63,9 @@ library fails on the pull request and not on the tag.
    The workflow refuses a tag that is not a version, that is not on `main`, or that differs from the version in
    `xmake.lua`.
    Wait for the nightly of the commit to pass before you tag, and the tag skips the tests, most of its wait.
-3. Wait for the workflow. It ends with a **draft** release, `v0.2.0`, holding the three zips and `SHA256SUMS`. A tag with
-   a `-` (`v0.2.0-rc.1`) makes a prerelease.
+3. Wait for the workflow. It ends with a **draft** release, `v0.2.0`, holding the three zips, `SHA256SUMS` and
+   `launcher-contract-<number>.txt` ([what it is](package.md#the-launcher)). A tag with a `-` (`v0.2.0-rc.1`) makes a
+   prerelease.
 4. Review the draft: the notes (pull requests grouped by label, see `.github/release.yml`; edit them freely), and the
    zips: download one, check it against `SHA256SUMS` and `gh attestation verify <zip> --repo EthanCharpentier667/Aylo-Engine`.
 5. Publish the release. This is the only manual step, and it is a human decision.
@@ -77,7 +78,8 @@ After every push to `main` that changes more than docs, the workflow builds, tes
 then replaces the content of the `nightly` prerelease:
 
 - The tag `nightly` moves to the commit (force-pushed with the workflow token, which starts no workflow), the old assets
-  are deleted and the new zips and `SHA256SUMS` are uploaded. The URL `releases/tag/nightly` never changes.
+  are deleted and the new zips, `SHA256SUMS` and `launcher-contract-<number>.txt` are uploaded. The URL
+  `releases/tag/nightly` never changes.
 - The version is `<version>-nightly.<short sha>`: `aylo-runtime --version` and `manifest.json` say which commit a bug
   report ran.
 - It is a prerelease and is not marked latest, so the latest release stays the last version. Its notes say it is

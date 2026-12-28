@@ -54,8 +54,23 @@ The names of the layout are written once per language: `src/aylo/core/layout/Lay
 tools, `xmake/modules/layout.lua` for the build and this task. The smoke test checks them end to end.
 
 `manifest.json` holds the `version` (a nightly build is `<version>-nightly.<commit>`), the `commit`, the `platform` and
-`arch`, the `toolchain`, the `library_abi` and the `sha256` of every other file of the zip. Its version, commit,
-toolchain and ABI are read from `aylo-runtime --version`, so it cannot disagree with the binary.
+`arch`, the `toolchain`, the `library_abi`, the [`launcher_contract`](#the-launcher) and the `sha256` of every other
+file of the zip. Its version, commit, toolchain and ABI are read from `aylo-runtime --version`, so it cannot disagree
+with the binary.
+
+### The launcher
+
+The AYLO Launcher installs any release it finds, a version it was written before included. `launcher_contract` in
+`manifest.json` is the number of what it relies on: the names of the assets of a release, the folders of the zip, the
+programs it starts with their arguments, and the manifest itself. The number is `launcherContract` in
+`xmake/modules/layout.lua`, and the launcher's side of the contract is its `docs/engine-contract.md`.
+
+- **Raise it** when a launcher that knows the current number could no longer install this version or start it: a program
+  renamed, a folder moved, an argument changed. Something new next to the rest does not raise it.
+- The release and the nightly also carry an asset named `launcher-contract-<number>.txt`
+  (`.github/scripts/launcher-contract.sh`, from the manifests of the zips, which must agree). The launcher reads the
+  number from that name in the list of releases, before any download, and says that the version needs a newer launcher.
+- A release without that asset (before 0.2.4) follows the contract 1.
 
 A `-symbols` zip next to it holds the debug information of the binaries (`.debug` files on Linux, `.pdb` on Windows). It
 is only made when the build has some: a release build is stripped at link time, so there may be none.

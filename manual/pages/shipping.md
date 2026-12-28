@@ -42,7 +42,7 @@ aylo-engine-<version>-<os>-<arch>/
   templates/atelier/      the 3D demo, a mannequin that paints
   manual/                 this manual, to read offline
   README.md  LICENSE  VERSION
-  manifest.json           the version, and the checksum of every file
+  manifest.json           the version, what the launcher needs to know, and the checksum of every file
 ```
 
 Nothing of the zip goes to your players as it is: `aylo-export` takes what your game needs from `runtime/`.
