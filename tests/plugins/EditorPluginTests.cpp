@@ -297,7 +297,9 @@ TEST(EditorPlugin, ARebuiltEditorOpensWhatThePreviousOneEdited) {
     session->kept->selection = {.capsule = "scenes/level.scene", .nodes = {"Crate/Lid", "Gone"}};
     session->kept->camera.distance = 3.0F;
 
-    EditorApp second{options(""), assets};  // a reload: no start scene, the session's
+    // A reload: the settings still name a scene to start on, and the session's is opened, for good.
+    EditorApp second{options("scenes/level.scene"), assets};
+    second.app().runFrame();
     second.app().runFrame();
     EXPECT_EQ(session->kept->scene, "scenes/level.scene");
     EXPECT_EQ(session->kept->selection.nodes, (std::vector<std::string>{"Crate/Lid"}));

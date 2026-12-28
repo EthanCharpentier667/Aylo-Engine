@@ -16,6 +16,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "Panels.hpp"
@@ -153,8 +154,10 @@ std::optional<std::string> editScene(const EditorState& state, ProjectPanelState
 std::optional<std::string> editTextEditor(ProjectPanelState& panel, const std::string& editor) {
     const auto known = shell::getTextEditors();
     const auto found = std::ranges::find(known, editor, &shell::TextEditorInfo::name);
-    const std::string label =
-        found != known.end() ? std::string{found->label} : (editor.empty() ? "The first one installed" : "A command");
+    std::string label = editor.empty() ? "The first one installed" : "A command";
+    if (found != known.end()) {
+        label = found->label;
+    }
     std::optional<std::string> chosen;
     if (ImGui::BeginCombo("##textEditor", label.c_str())) {
         if (ImGui::IsWindowAppearing()) {
@@ -234,7 +237,7 @@ std::optional<std::string> editValue(const EditorState& state, ProjectPanelState
 void drawSetting(const EditorState& state, ProjectPanelState& panel, const SettingInfo& setting) {
     project::ProjectText& text = panel.draft.text();
     const ValueText value = text.find(setting.path);
-    ImGui::PushID(setting.path.data(), std::next(setting.path.data(), std::ssize(setting.path)));
+    ImGui::PushID(std::string{setting.path}.c_str());
     ImGui::TableNextRow();
     ImGui::TableNextColumn();
     ImGui::AlignTextToFramePadding();
@@ -382,6 +385,9 @@ std::string whyNotNow(const EditorState& state, const ProjectPanelState& panel) 
         if (setting.isRequired && project::readString(panel.draft.text().find(setting.path).text) == "") {
             return std::format("{} / {} is empty", project::nameOf(setting.page), setting.label);
         }
+    }
+    if (const std::string_view unsaved = state.getUnsavedDocument(); !unsaved.empty()) {
+        return std::format("Save {} first: the game reloads", unsaved);
     }
     // A scene that names a component nobody has cannot be read again: what is not saved in it would be lost.
     if (!panel.draft.getRemovedPlugins().empty() && !state.unsaved.empty()) {

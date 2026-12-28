@@ -7,9 +7,11 @@
 
 #include <imgui.h>
 
+#include <format>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "Panels.hpp"
 #include "SceneActions.hpp"
@@ -38,13 +40,18 @@ const scene::ObjectTemplate* createObjectItems(EditorState& state) {
         if (!open) {
             continue;
         }
+        // A plugin the game does not have is no obstacle: the editor adds it.
+        const std::vector<std::string> plugins = scene::findMissingPlugins(object, state.world->getComponents());
         const std::optional<std::string> missing =
-            scene::whyUnavailable(object, state.world->getComponents(), state.objectAssets);
+            plugins.empty() ? scene::whyUnavailable(object, state.world->getComponents(), state.objectAssets)
+                            : scene::whyNoAsset(object, state.objectAssets);
         if (ImGui::MenuItem(std::string{object.name}.c_str(), nullptr, false, !missing)) {
             chosen = &object;
         }
         if (missing && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
             gui::tooltip(*missing);
+        } else if (!plugins.empty() && ImGui::IsItemHovered()) {
+            gui::tooltip(std::format("Adds {} to your game", plugins.front()));
         }
     }
     if (open) {

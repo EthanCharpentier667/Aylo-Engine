@@ -38,7 +38,6 @@
 #include "aylo/contract/renderer/view/CameraView.hpp"
 #include "aylo/contract/renderer/view/CameraView3D.hpp"
 #include "aylo/contract/renderer/view/ScenePreview.hpp"
-#include "aylo/contract/renderer/view/View3D.hpp"
 #include "aylo/ecs/component/Components.hpp"
 #include "aylo/ecs/entity/Entity.hpp"
 #include "aylo/ecs/resource/Resources.hpp"
@@ -558,7 +557,7 @@ void acceptAssetDrop(EditorState& state, const scene::SceneCamera& camera, const
         return;
     }
     if (panels::editedCapsule(std::as_const(state)) == nullptr) {
-        state.status = "Open a scene first: a file is placed in one";
+        state.refuse("Open a scene first: a file is placed in one");
         return;
     }
     const std::string path = core::asset::normalizePath(std::filesystem::path{dropped});
@@ -567,7 +566,7 @@ void acceptAssetDrop(EditorState& state, const scene::SceneCamera& camera, const
         settleMaterial(state, true);  // the scene changes, and what it shows follows
         select(state, picture.view3D ? scene::pick3D(*state.world, *picture.view3D, pixels) : std::nullopt);
         if (!state.selectedNode) {
-            state.status = "Drop a material on a model";
+            state.refuse("Drop a material on a model");
             return;
         }
         placeAsset(state, path, {.parent = *state.selectedNode});
@@ -660,6 +659,21 @@ void drawToolRow(EditorState& state, scene::SceneCamera& camera) {
                           ? "right mouse + WASD/QE: fly, middle: pan, Alt + left: orbit, wheel: closer, F: frame"
                           : "middle mouse or Alt + left: pan, wheel: zoom, F: frame");
 }
+
+/// @return The lines drawn over the 3D world: the grid, the gizmos of the lights, and while playing the skeleton of the
+/// selected entity, as its animator poses it.
+std::vector<contract::renderer::Lines3D> linesOf(const EditorState& state, const scene::SceneCamera& camera,
+                                                 bool alone) {
+    std::vector<contract::renderer::Lines3D> lines;
+    if (state.showGrid) {
+        lines = gridAround(camera, alone ? scene::kIsolatedOrigin3D : glm::vec3{0.0F});
+    }
+    std::ranges::move(scene::lightGizmos(*state.world), std::back_inserter(lines));
+    if (state.play.isPlaying()) {
+        std::ranges::move(anim::boneLines(*state.world, state.selected), std::back_inserter(lines));
+    }
+    return lines;
+}
 }  // namespace
 
 void drawSceneView(EditorState& state, contract::renderer::IRenderer& renderer, scene::SceneCamera& camera,
@@ -680,17 +694,7 @@ void drawSceneView(EditorState& state, contract::renderer::IRenderer& renderer, 
     Picture picture{.corner = ImGui::GetCursorScreenPos(), .size = available, .scale = scale};
     if (camera.mode == SceneMode::k3D && renderer.supports3D()) {
         preview.view3D = camera.view3D();
-        if (state.showGrid) {
-            preview.lines = gridAround(camera, alone ? scene::kIsolatedOrigin3D : glm::vec3{0.0F});
-        }
-        for (contract::renderer::Lines3D& gizmo : scene::lightGizmos(*state.world)) {
-            preview.lines.push_back(std::move(gizmo));
-        }
-        if (state.play.isPlaying()) {  // the selected entity's skeleton, as its animator poses it
-            for (contract::renderer::Lines3D& bones : anim::boneLines(*state.world, state.selected)) {
-                preview.lines.push_back(std::move(bones));
-            }
-        }
+        preview.lines = linesOf(state, camera, alone);
         preview.world2D = false;
         const std::optional<ecs::Entity> anchor =
             state.prefab ? std::optional{state.prefab->anchor} : std::optional<ecs::Entity>{};

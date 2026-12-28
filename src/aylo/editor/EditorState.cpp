@@ -28,6 +28,7 @@
 #include "editor/EditorSession.hpp"
 #include "editor/gui/GuiContext.hpp"
 #include "editor/gui/GuiInput.hpp"
+#include "editor/gui/Theme.hpp"
 #include "editor/panels/AssetKind.hpp"
 #include "editor/scene/SceneCamera.hpp"
 #include "plugins/AssetDirectory.hpp"
@@ -147,7 +148,7 @@ void EditorState::lockInspector() {
         if (!selected.isNull()) {
             inspectorLock = selected;
         }
-    } else if (capsule != nullptr && selectedNode && *selectedNode < capsule->getNodes().size()) {
+    } else if (edited && capsule != nullptr && selectedNode && *selectedNode < capsule->getNodes().size()) {
         inspectorLock = LockedNode{.capsule = *edited,
                                    .node = *selectedNode,
                                    .version = capsule->getVersion(),
@@ -222,6 +223,26 @@ void EditorState::markEditedRestored() {
     if (const auto edited = getEdited(); edited && !isEditedUnsaved()) {
         unsaved.push_back(*edited);
     }
+}
+
+std::string_view EditorState::getUnsavedDocument() const noexcept {
+    if (materialUnsaved) {
+        return "the material in the Inspector";
+    }
+    if (!unsavedEffects.empty()) {
+        return "the particle effect in the Particles panel";
+    }
+    return unsavedGraphs.empty() ? std::string_view{} : "the graph in the Animator panel";
+}
+
+void EditorState::refuse(std::string reason) {
+    status = std::move(reason);
+    session->toasts.add(status, gui::Tone::kWarning);
+}
+
+void EditorState::notify(std::string news) {
+    status = std::move(news);
+    session->toasts.add(status, gui::Tone::kSuccess);
 }
 
 void EditorState::markEditedSaved() {

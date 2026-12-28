@@ -55,7 +55,7 @@ void saveScene(EditorState& state) {
         return;
     }
     if (const auto error = scene::save(*state.world, *edited, state.assets)) {
-        state.status = *error;
+        state.refuse(*error);
         return;
     }
     state.markEditedSaved();
@@ -101,7 +101,11 @@ void playOnline(EditorState& state) {
     const auto* open = state.scene && capsules != nullptr ? capsules->find(*state.scene) : nullptr;
     state.session->reopenScene = open != nullptr ? std::string{open->getPath()} : std::string{};
     const auto started = state.session->online.begin(*state.supervisor, serverOptionsOf(state));
-    state.status = started ? std::string{"Starting the server..."} : started.error();
+    if (started) {
+        state.status = "Starting the server...";
+    } else {
+        state.refuse(started.error());
+    }
 }
 
 /// @brief The buttons that play, pause, step and stop the game.

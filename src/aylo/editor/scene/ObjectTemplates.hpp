@@ -14,6 +14,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "editor/Export.hpp"
 #include "plugins/capsule/Capsule.hpp"
@@ -67,6 +68,20 @@ struct ObjectAssets {
 
 /// @return The first file of each kind, by path, under the folder @p assets.
 [[nodiscard]] AYLO_EDITOR_API ObjectAssets findObjectAssets(const std::filesystem::path& assets);
+
+/// @return The plugins the project has to list for @p object to be made, none of which it has; none when it has them,
+/// or when a component is of a plugin the editor does not know.
+[[nodiscard]] AYLO_EDITOR_API std::vector<std::string> findMissingPlugins(const ObjectTemplate& object,
+                                                                          const ecs::Components& components);
+
+/// @return The same for what the asset file @p path becomes when it is dropped in @p where (makeAssetObject()).
+[[nodiscard]] AYLO_EDITOR_API std::vector<std::string> findMissingPlugins(std::string_view path,
+                                                                          const ecs::Components& components,
+                                                                          ObjectWorld where);
+
+/// @return The asset @p object needs and the project has not, in a sentence; nothing when it has it.
+[[nodiscard]] AYLO_EDITOR_API std::optional<std::string> whyNoAsset(const ObjectTemplate& object,
+                                                                    const ObjectAssets& assets);
 
 /// @return Why @p object cannot be made here: the plugin to list in `project.luau`, or the asset the project needs;
 /// nothing when it can.

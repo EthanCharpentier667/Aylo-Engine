@@ -23,6 +23,7 @@
 #include <variant>
 #include <vector>
 
+#include "MissingPlugins.hpp"
 #include "Panels.hpp"
 #include "aylo/contract/renderer/particle/ParticleSystemDesc.hpp"
 #include "aylo/ecs/entity/Name.hpp"
@@ -38,6 +39,7 @@
 #include "plugins/particle/ParticleEffectAssets.hpp"
 #include "plugins/particle/ParticleEmitter.hpp"
 #include "plugins/particle/ParticleFile.hpp"
+#include "plugins/particle/ParticlePlugin.hpp"
 #include "plugins/shader/MaterialAssets.hpp"
 #include "plugins/transform/Transform.hpp"
 
@@ -223,7 +225,7 @@ void drawEffectPopup(EditorState& state, particle::ParticleEffectAssets& effects
             effect.desc.size = renderer::Range{.min = 4.0F, .max = 4.0F};
         }
         if (const auto error = writeEffect(state, effect, path)) {
-            state.status = *error;
+            state.refuse(*error);
         } else {
             try {
                 if (state.selectedEffect && state.effectSaveAs) {
@@ -233,7 +235,7 @@ void drawEffectPopup(EditorState& state, particle::ParticleEffectAssets& effects
                 markEffectSaved(state, *state.selectedEffect);
                 state.status = std::format("Wrote {}", path);
             } catch (const std::exception& error) {
-                state.status = error.what();
+                state.refuse(error.what());
             }
         }
     }
@@ -284,7 +286,7 @@ void drawEffect(EditorState& state, particle::ParticleEffectAssets& effects, cor
     ImGui::BeginDisabled(!isFile);
     if (ImGui::Button("Save")) {
         if (const auto error = writeEffect(state, current, nameOf(effects, id))) {
-            state.status = *error;
+            state.refuse(*error);
         } else {
             markEffectSaved(state, id);
             state.status = std::format("Saved {}", nameOf(effects, id));
@@ -310,7 +312,7 @@ void drawEffect(EditorState& state, particle::ParticleEffectAssets& effects, cor
             effects.replace(id, std::move(edited));
             state.markEffectChanged(id, std::format("Edit the effect '{}'", nameOf(effects, id)));
         } catch (const std::exception& error) {
-            state.status = error.what();
+            state.refuse(error.what());
         }
     }
 }
@@ -357,7 +359,8 @@ void drawParticlesPanel(EditorState& state) {
 void openEffect(EditorState& state, const std::string& path) {
     auto effects = state.world->getResources().getMut<particle::ParticleEffectAssets>();
     if (!effects) {
-        state.status = "The game has no particles: list aylo.Particle in its plugins";
+        const std::vector<std::string> plugins{std::string{particle::ParticlePlugin::kName}};
+        addPlugins(state, plugins, path, [path = path](EditorState& next) { openEffect(next, path); });
         return;
     }
     core::asset::AssetId id = effects->load(path);
@@ -365,7 +368,7 @@ void openEffect(EditorState& state, const std::string& path) {
         try {
             id = effects->reload(path);
         } catch (const std::exception& error) {
-            state.status = error.what();
+            state.refuse(error.what());
             return;
         }
     }

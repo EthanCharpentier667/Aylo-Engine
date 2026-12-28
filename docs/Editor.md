@@ -529,6 +529,22 @@ The changes stay in a `project::ProjectDraft` until **Apply** writes them, so th
 not removed while a scene is not saved: the scene is read again after the reload, and one that names a component nobody
 has cannot be.
 
+## Notices, and the plugins a drop needs
+
+`EditorState::refuse()` says why what the user asked for is not done: on the status line, and in a notice over the
+panels (`gui::Toasts`), shown for the time to read it. `notify()` is the same for good news the user did not ask for. The
+notices are in the `EditorSession`: a reload does not take them away.
+
+When an object of the Create menu, a dropped file, a material, an effect or an animation graph needs a plugin the game
+does not list, `panels::addPlugins()` (`panels/MissingPlugins.cpp`) adds it to `project.luau` as the
+[Project settings](#project-settings) do, and a notice says so. The game reloads, and `EditorSession::afterReload`, called
+once by the first frame of the new App, finishes: it holds paths, never something of the App that is gone.
+`scene::findMissingPlugins()` tells which plugins, from the components of the object.
+
+Nothing is added, and a notice says why, when the file computes its list, when it names the plugin already (the game runs
+without it: adding it again would reload for ever), when the engine has no such plugin, or while a material, an effect or
+a graph is not saved: the reload keeps the scenes only.
+
 ## The panels
 
 | Panel | File | What it does |

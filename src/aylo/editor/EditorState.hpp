@@ -398,6 +398,17 @@ struct AYLO_EDITOR_API EditorState {
 
     /// @brief Notes that the edited capsule was saved.
     void markEditedSaved();
+
+    /// @return Which document other than a scene has changes that are not saved, to name it to the user: a reload of
+    /// the game loses them, while it keeps the scenes; "": none.
+    [[nodiscard]] std::string_view getUnsavedDocument() const noexcept;
+
+    /// @brief Says why what the user asked for is not done: on the status line, and in a notice nobody misses
+    /// (gui::Toasts).
+    void refuse(std::string reason);
+
+    /// @brief Says what happened, where refuse() says why nothing did: for what the user did not ask for.
+    void notify(std::string news);
 };
 
 }  // namespace aylo::editor

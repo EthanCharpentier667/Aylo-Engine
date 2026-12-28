@@ -177,7 +177,7 @@ void travelEffect(EditorState& state, bool redo, const std::string& done) {
     try {
         effects->replace(id, std::move(*restored));
     } catch (const std::exception& error) {
-        state.status = error.what();
+        state.refuse(error.what());
         return;
     }
     if (state.effectHistory.isAtSaved(id)) {

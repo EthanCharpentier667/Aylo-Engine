@@ -285,8 +285,45 @@ struct Unfolding {
     std::vector<std::uint32_t> path;  ///< The nodes entered so far (scene::findInner()).
 };
 
-/// @brief Draws what is inside @p node, an instance: the nodes of its capsule, greyed, to look at. A click shows one in
-/// the Inspector, a double-click opens the capsule that has it.
+/// @brief Draws the row of node @p child of @p inner, greyed: a click shows it in the Inspector, a double-click opens
+/// the capsule that has it.
+/// @return Whether it is unfolded.
+bool drawInnerRow(EditorState& state, TreeFrame& frame, const capsule::Capsule& inner, const std::uint32_t child,
+                  const Unfolding& unfolding) {
+    const capsule::CapsuleNode& node = *std::next(inner.getNodes().begin(), child);
+    ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth;
+    if (scene::childrenOf(inner, child).empty() &&
+        !hasInnerNodes(*frame.capsules, scene::instancedBy(*frame.capsules, node))) {
+        flags |= ImGuiTreeNodeFlags_Leaf;
+    }
+    const auto& shown = state.selectedInner;
+    const bool selected = shown && shown->instance == unfolding.instance && shown->path == unfolding.path &&
+                          state.selectedNode == unfolding.instance;
+    if (selected) {
+        flags |= ImGuiTreeNodeFlags_Selected;
+    }
+    const std::string label = node.instance ? std::format("{}  [{}]", node.name, node.instance->path) : node.name;
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(selected ? ImGuiCol_Text : ImGuiCol_TextDisabled));
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg): a constant format.
+    const bool open = ImGui::TreeNodeEx("##inner", flags, "%s", label.c_str());
+    ImGui::PopStyleColor();
+    if (ImGui::IsItemHovered()) {
+        gui::tooltip(std::format("In {}: double-click to open it and change this node", inner.getPath()));
+        if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !ImGui::IsItemToggledOpen()) {
+            frame.asked = [&state, path = std::string{inner.getPath()}, child] {
+                openPrefab(state, path);
+                state.selectNodes(std::array{child});
+            };
+        }
+    }
+    if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) {
+        state.selectInner(unfolding.instance, unfolding.path);
+        state.inspectNoAsset();
+    }
+    return open;
+}
+
+/// @brief Draws what is inside @p node, an instance: the nodes of its capsule, to look at.
 // NOLINTNEXTLINE(misc-no-recursion): the depth is the depth of the instances, which the capsules keep finite.
 void drawInside(EditorState& state, TreeFrame& frame, const capsule::CapsuleNode& node, Unfolding& unfolding) {
     constexpr std::size_t kMaxDepth = 32;
@@ -304,42 +341,10 @@ void drawInside(EditorState& state, TreeFrame& frame, const capsule::CapsuleNode
     // NOLINTNEXTLINE(misc-no-recursion): the depth is the depth of the capsule's tree.
     const auto drawBelow = [&](const auto& self, const std::uint32_t parent) -> void {
         for (const std::uint32_t child : scene::childrenOf(*inner, parent)) {
-            const capsule::CapsuleNode& below = *std::next(inner->getNodes().begin(), child);
             unfolding.path.push_back(child);
-            ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth;
-            if (scene::childrenOf(*inner, child).empty() &&
-                !hasInnerNodes(*frame.capsules, scene::instancedBy(*frame.capsules, below))) {
-                flags |= ImGuiTreeNodeFlags_Leaf;
-            }
-            const auto& shown = state.selectedInner;
-            const bool selected = shown && shown->instance == unfolding.instance && shown->path == unfolding.path &&
-                                  state.selectedNode == unfolding.instance;
-            if (selected) {
-                flags |= ImGuiTreeNodeFlags_Selected;
-            }
-            const std::string label =
-                below.instance ? std::format("{}  [{}]", below.name, below.instance->path) : below.name;
             ImGui::PushID(static_cast<int>(child));
-            ImGui::PushStyleColor(ImGuiCol_Text,
-                                  ImGui::GetStyleColorVec4(selected ? ImGuiCol_Text : ImGuiCol_TextDisabled));
-            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg): a constant format.
-            const bool open = ImGui::TreeNodeEx("##inner", flags, "%s", label.c_str());
-            ImGui::PopStyleColor();
-            if (ImGui::IsItemHovered()) {
-                gui::tooltip(std::format("In {}: double-click to open it and change this node", inner->getPath()));
-                if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !ImGui::IsItemToggledOpen()) {
-                    frame.asked = [&state, path = std::string{inner->getPath()}, child] {
-                        openPrefab(state, path);
-                        state.selectNodes(std::array{child});
-                    };
-                }
-            }
-            if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) {
-                state.selectInner(unfolding.instance, unfolding.path);
-                state.inspectNoAsset();
-            }
-            if (open) {
-                drawInside(state, frame, below, unfolding);
+            if (drawInnerRow(state, frame, *inner, child, unfolding)) {
+                drawInside(state, frame, *std::next(inner->getNodes().begin(), child), unfolding);
                 // The path names nodes of one capsule each: a child of the same capsule replaces its parent in it.
                 unfolding.path.pop_back();
                 self(self, child);
@@ -351,6 +356,12 @@ void drawInside(EditorState& state, TreeFrame& frame, const capsule::CapsuleNode
         }
     };
     drawBelow(drawBelow, 0);
+}
+
+/// @return Whether the row of node @p index is the one selected, and not a node inside it.
+bool isRowSelected(const EditorState& state, const TreeFrame& frame, std::uint32_t index) {
+    return std::ranges::find(frame.selected, index) != frame.selected.end() &&
+           (!state.selectedInner || state.selectedInner->instance != index);
 }
 
 /// @brief Draws node @p index and its subtree, recording what the user asks for in @p frame.
@@ -372,8 +383,7 @@ void drawNode(EditorState& state, TreeFrame& frame, std::uint32_t index) {
     if (children.empty() && !unfolds) {
         flags |= ImGuiTreeNodeFlags_Leaf;
     }
-    if (std::ranges::find(frame.selected, index) != frame.selected.end() &&
-        !(state.selectedInner && state.selectedInner->instance == index)) {
+    if (isRowSelected(state, frame, index)) {
         flags |= ImGuiTreeNodeFlags_Selected;
     }
     frame.order.push_back(index);
@@ -491,7 +501,7 @@ void drawSceneTree(EditorState& state, capsule::CapsuleId id) {
     if (ImGui::SmallButton("Open in text editor")) {
         const std::filesystem::path file = state.assets / std::string{edited->getPath()};
         if (!shell::openInTextEditor(state.textEditor, file)) {
-            state.status = std::format("Could not run '{}'", state.textEditor);
+            state.refuse(std::format("Could not run '{}'", state.textEditor));
         }
     }
     ImGui::Separator();

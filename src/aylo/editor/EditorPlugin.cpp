@@ -37,6 +37,7 @@
 #include "editor/gui/GuiInput.hpp"
 #include "editor/gui/GuiMesh.hpp"
 #include "editor/panels/MaterialDrop.hpp"
+#include "editor/panels/MissingPlugins.hpp"
 #include "editor/panels/Panels.hpp"
 #include "editor/panels/ScenePreviews.hpp"
 #include "editor/play/OnlinePlay.hpp"
@@ -199,6 +200,7 @@ void runFrame(EditorState& state, contract::platform::IPlatform& platform, contr
     state.context->makeCurrent();
     if (std::exchange(state.restoreKept, false)) {  // a rebuild: open what the previous App's editor was editing
         panels::restoreEditor(state);
+        panels::finishAfterReload(state);
     } else if (!state.startScene.empty()) {  // the capsule files are read once every plugin is built: open it now
         const std::string start = std::exchange(state.startScene, {});
         if (std::filesystem::path{start}.extension() == ".scene") {
@@ -238,6 +240,8 @@ void runFrame(EditorState& state, contract::platform::IPlatform& platform, contr
     panels::drawExportPanel(state);
     panels::drawProjectSettingsPanel(state);
     panels::drawDialogs(state);
+    state.session->toasts.update();
+    state.session->toasts.draw();
     if (std::exchange(state.keepTabs, false)) {
         // Every panel took the focus as it appeared: the last one would be put in front, whatever the kept layout says.
         ImGui::SetWindowFocus(nullptr);
@@ -298,8 +302,10 @@ void EditorPlugin::build(ecs::App& app) {
         play::PlaySession::edit(app);
         // Rebuilt (a reload, back from an online Play): what was edited is opened again. Else the scene to start on.
         state->restoreKept = state->session->kept.has_value();
-        state->startScene =
-            state->session->reopenScene.empty() ? _options.scene : std::move(state->session->reopenScene);
+        if (!state->restoreKept) {
+            state->startScene =
+                state->session->reopenScene.empty() ? _options.scene : std::move(state->session->reopenScene);
+        }
         state->session->reopenScene.clear();
     }
     state->windowTitle =

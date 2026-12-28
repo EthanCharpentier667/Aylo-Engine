@@ -44,7 +44,7 @@ bool ensureMaterial(EditorState& state, const std::string& path) {
         static_cast<void>(plugins::shader::loadMaterialFile(path, *shaders, *materials, *textures));
         return true;
     } catch (const core::asset::exceptions::AssetLoadException& error) {
-        state.status = error.what();
+        state.refuse(error.what());
         return false;
     }
 }

@@ -164,7 +164,7 @@ void drawDialogs(EditorState& state) {
         if (confirmField(state, "The name of the scene:", "Create")) {
             if (const std::optional<std::string> failure = scene::createCapsuleFile(
                     *state.world, state.assets, state.dialogText.data(), state.sceneCamera.mode)) {
-                state.status = *failure;
+                state.refuse(*failure);
             } else {
                 openScene(state, state.dialogText.data());
             }

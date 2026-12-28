@@ -61,7 +61,7 @@ void drawEntry(EditorState& state, const behaviour::BehaviourEntry& entry) {
     gui::textDisabled(std::format("Hooks: {}", hookList(entry)));
     if (entry.file) {
         if (ImGui::SmallButton("Open script") && !shell::openInTextEditor(state.textEditor, *entry.file)) {
-            state.status = std::format("Could not run '{}'", state.textEditor);
+            state.refuse(std::format("Could not run '{}'", state.textEditor));
         }
         ImGui::SameLine();
         gui::textDisabled(entry.file->lexically_relative(state.assets.parent_path()).generic_string());

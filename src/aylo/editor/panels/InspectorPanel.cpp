@@ -16,6 +16,7 @@
 #include <cstring>
 #include <filesystem>
 #include <format>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <string>
@@ -74,9 +75,9 @@ bool isShown(const EditorState& state, const std::string& name, bool inScene) {
 void openBehaviourScript(EditorState& state, const std::string& name) {
     const auto file = behaviour::findBehaviourFile(behaviour::behavioursFolder(state.assets), name);
     if (!file) {
-        state.status = std::format("No file of scripts/behaviours/ declares '{}'", name);
+        state.refuse(std::format("No file of scripts/behaviours/ declares '{}'", name));
     } else if (!shell::openInTextEditor(state.textEditor, *file)) {
-        state.status = std::format("Could not run '{}'", state.textEditor);
+        state.refuse(std::format("Could not run '{}'", state.textEditor));
     }
 }
 
@@ -131,11 +132,11 @@ std::optional<ecs::ComponentId> pickComponent(EditorState& state, bool inScene, 
 
 /// @brief A component's header: what it says and offers besides its name.
 struct HeaderLook {
-    bool removable{true};     ///< Whether it has the button that removes the component.
-    bool editable{true};      ///< Whether it has a menu.
-    std::string_view note{};  ///< What follows its name, in the colour of a change; empty: nothing does.
-    std::string capsule{};    ///< The capsule its menu applies the component to, or reverts it to; empty: neither.
-    std::string refused{};    ///< Why it cannot be applied; empty: it can.
+    bool removable{true};   ///< Whether it has the button that removes the component.
+    bool editable{true};    ///< Whether it has a menu.
+    std::string_view note;  ///< What follows its name, in the colour of a change; empty: nothing does.
+    std::string capsule;    ///< The capsule its menu applies the component to, or reverts it to; empty: neither.
+    std::string refused;    ///< Why it cannot be applied; empty: it can.
 };
 
 /// @brief What the user asked of a component by its header.
@@ -222,8 +223,8 @@ bool editNameAndSide(EditorState& state, capsule::Capsule& edited, std::uint32_t
         if (scene::renameNode(edited, index, state.textField.data())) {
             changed = true;
         } else {
-            state.status = std::format("'{}' cannot name this node: a sibling has it, or it is empty or has a '/'",
-                                       state.textField.data());
+            state.refuse(std::format("'{}' cannot name this node: a sibling has it, or it is empty or has a '/'",
+                                     state.textField.data()));
         }
     }
     static constexpr std::array<const char*, 3> kSides{"server", "client", "both"};
@@ -264,9 +265,9 @@ struct InstanceAsk {
 };
 
 /// @brief Says what an instance is and what it changes of its capsule, with the buttons that apply or revert it all.
+/// @param path The path of its capsule.
 void drawInstance(EditorState& state, const capsule::Capsules& capsules, const capsule::CapsuleNode& node,
-                  InstanceAsk& asked) {
-    const std::string path = node.instance->path;
+                  const std::string& path, InstanceAsk& asked) {
     line(std::format("Instance of {}", path));
     ImGui::SameLine();
     if (ImGui::SmallButton("Open")) {
@@ -310,6 +311,32 @@ std::vector<ecs::ComponentId> componentsOf(const capsule::Capsules& capsules, co
     return ids;
 }
 
+/// @return The path of the capsule @p node instances, and which is there; "": none.
+std::string sourceOf(const capsule::Capsules& capsules, const capsule::CapsuleNode& node) {
+    return node.instance && scene::instancedBy(capsules, node) != nullptr ? node.instance->path : std::string{};
+}
+
+/// @return The value of component @p id of @p node: its own, else the one @p inherited from its capsule.
+std::span<const std::byte> valueOf(const capsule::CapsuleNode& node, ecs::ComponentId id,
+                                   std::optional<std::span<const std::byte>> inherited) {
+    return node.values.has(id) ? node.values.get(id) : inherited.value_or(std::span<const std::byte>{});
+}
+
+/// @return What the header of component @p id of node @p index says and offers.
+/// @param inherited Whether its capsule gives the node this component.
+HeaderLook lookOf(const capsule::Capsules& capsules, capsule::Capsule& edited, std::uint32_t index, ecs::ComponentId id,
+                  std::string_view name, bool inherited) {
+    const capsule::CapsuleNode& node = edited.editNode(index);
+    HeaderLook look{.removable = !inherited};
+    const std::string source = sourceOf(capsules, node);
+    if (!source.empty() && node.values.has(id) && !scene::isPlacement(name)) {
+        look.note = inherited ? "(changed)" : "(added)";
+        look.capsule = source;
+        look.refused = scene::whyNotApplied(edited, node, id).value_or("");
+    }
+    return look;
+}
+
 /// @brief Shows the components of node @p index of @p edited, changed and removed in place; those an instance gets from
 /// its capsule too, and a change of one is the node's own.
 /// @return Whether the user changed them.
@@ -317,9 +344,6 @@ bool editNodeComponents(EditorState& state, const capsule::Capsules& capsules, c
                         std::uint32_t index, InstanceAsk& asked) {
     const ecs::Components& components = state.world->getComponents();
     bool changed = false;
-    const std::string source = scene::instancedBy(capsules, edited.editNode(index)) != nullptr
-                                   ? edited.editNode(index).instance->path
-                                   : std::string{};
     // The ids first: changing a value while walking the values would move them.
     for (const ecs::ComponentId id : componentsOf(capsules, edited.editNode(index))) {
         const ecs::ComponentInfo* info = components.getRegistry().findById(id);
@@ -328,18 +352,13 @@ bool editNodeComponents(EditorState& state, const capsule::Capsules& capsules, c
         }
         capsule::ComponentValues& values = edited.editNode(index).values;
         const auto inherited = scene::inheritedValue(capsules, edited.editNode(index), id);
-        HeaderLook look{.removable = !inherited};
-        if (!source.empty() && values.has(id) && !scene::isPlacement(info->type.name)) {
-            look.note = inherited ? "(changed)" : "(added)";
-            look.capsule = source;
-            look.refused = scene::whyNotApplied(edited, edited.editNode(index), id).value_or("");
-        }
         HeaderAsk ask = HeaderAsk::kNone;
-        if (componentHeader(state, *info, look, ask)) {
-            ValueCopy copy{info->type, values.has(id) ? values.get(id) : *inherited};
+        if (componentHeader(state, *info, lookOf(capsules, edited, index, id, info->type.name, inherited.has_value()),
+                            ask)) {
+            ValueCopy copy{info->type, valueOf(edited.editNode(index), id, inherited)};
             ImGui::PushID(static_cast<int>(id));
             const DefaultValue added{info->type};
-            const std::span<const std::byte> base = inherited ? *inherited : added.getBytes();
+            const std::span<const std::byte> base = inherited.value_or(added.getBytes());
             if (editFields(*state.world, info->type, copy.getBytes(), &edited, base)) {
                 values.set(components, id, copy.getBytes());
                 changed = true;
@@ -382,8 +401,7 @@ void drawInner(EditorState& state, const capsule::Capsules& capsules, const scen
         }
         HeaderAsk ask = HeaderAsk::kNone;
         if (componentHeader(state, *info, {.removable = false, .editable = false}, ask)) {
-            ValueCopy copy{info->type,
-                           node.values.has(id) ? node.values.get(id) : *scene::inheritedValue(capsules, node, id)};
+            ValueCopy copy{info->type, valueOf(node, id, scene::inheritedValue(capsules, node, id))};
             ImGui::PushID(static_cast<int>(id));
             ImGui::BeginDisabled();
             static_cast<void>(editFields(*state.world, info->type, copy.getBytes(), inner.capsule));
@@ -454,7 +472,7 @@ void drawNode(EditorState& state, capsule::CapsuleId id, std::uint32_t index) {
     bool changed = index != 0 && editNameAndSide(state, edited, index);
     InstanceAsk asked;
     if (const capsule::CapsuleNode& node = edited.editNode(index); node.instance) {
-        drawInstance(state, *capsules, node, asked);
+        drawInstance(state, *capsules, node, node.instance->path, asked);
     }
     changed = editNodeActive(state, *capsules, edited, index) || changed;
     ImGui::Separator();
@@ -536,23 +554,31 @@ void drawEntity(EditorState& state, const ecs::Entity entity) {
     }
 }
 
-/// @return Whether the Inspector is locked on a node of another capsule than the one edited.
-bool lockedElsewhere(const EditorState& state) {
+/// @return The node the Inspector is locked on, when it is of another capsule than the one edited; null: it is not.
+const LockedNode* lockedElsewhere(const EditorState& state) {
     const auto* node = state.inspectorLock ? std::get_if<LockedNode>(&*state.inspectorLock) : nullptr;
-    return node != nullptr && !state.play.isPlaying() && state.getEdited() != node->capsule;
+    return node != nullptr && !state.play.isPlaying() && state.getEdited() != node->capsule ? node : nullptr;
+}
+
+/// @return Whether what the Inspector is locked on is no longer there to show: Play and Stop change what there is.
+bool isLockStale(const EditorState& state) {
+    if (!state.inspectorLock) {
+        return false;
+    }
+    if (std::holds_alternative<LockedNode>(*state.inspectorLock)) {
+        return state.play.isPlaying();
+    }
+    if (std::holds_alternative<ecs::Entity>(*state.inspectorLock)) {
+        return !state.play.isPlaying();
+    }
+    return state.inspectedAsset.empty();
 }
 
 /// @brief The padlock at the right of the first line: closed, the Inspector keeps showing the same thing while others
 /// are selected, so they can be dragged onto its fields.
 void drawLock(EditorState& state) {
-    const bool playing = state.play.isPlaying();
-    if (state.inspectorLock) {  // Play and Stop change what there is to show
-        const bool gone = std::holds_alternative<LockedNode>(*state.inspectorLock)    ? playing
-                          : std::holds_alternative<ecs::Entity>(*state.inspectorLock) ? !playing
-                                                                                      : state.inspectedAsset.empty();
-        if (gone) {
-            state.unlockInspector();
-        }
+    if (isLockStale(state)) {
+        state.unlockInspector();
     }
     const bool locked = state.inspectorLock.has_value();
     const std::string icon = toUtf8(locked ? U'\uf023' : U'\uf09c');
@@ -578,6 +604,47 @@ void drawLock(EditorState& state) {
     }
     ImGui::SetCursorPos(start);  // the first line of what is shown is beside it
 }
+
+/// @brief Says which node the Inspector is locked on, when its capsule is not the one edited.
+void drawAway(const EditorState& state, const LockedNode& away) {
+    const auto* capsules = state.world->getResources().get<capsule::Capsules>();
+    const capsule::Capsule* owner = capsules != nullptr ? capsules->find(away.capsule) : nullptr;
+    ImGui::PushTextWrapPos();
+    ImGui::TextUnformatted(std::format("Locked on '{}' of {}, which is not the one being edited.", away.path,
+                                       owner != nullptr ? owner->getPath() : std::string_view{"a capsule"})
+                               .c_str());
+    ImGui::PopTextWrapPos();
+}
+
+/// @brief Shows what is inspected: an asset, a node of the capsule edited, or an entity.
+void drawInspected(EditorState& state) {
+    const std::optional<plugins::capsule::CapsuleId> edited = state.getEdited();
+    const std::optional<std::uint32_t> node = state.resolveInspectedNode();
+    const auto* locked = state.inspectorLock ? std::get_if<ecs::Entity>(&*state.inspectorLock) : nullptr;
+    const ecs::Entity entity = locked != nullptr ? *locked : state.selected;
+    if (!state.inspectedAsset.empty()) {
+        drawAssetInspector(state);
+        dropOnMaterial(state);
+    } else if (!state.play.isPlaying() && edited && node) {
+        drawNode(state, *edited, *node);
+    } else if (const LockedNode* away = lockedElsewhere(state); away != nullptr) {
+        drawAway(state, *away);
+    } else if (!entity.isNull() && state.world->isAlive(entity)) {
+        // Online, the world is the server's copy: a client never writes it. Edit it from the Server panel.
+        const bool online = state.session->online.isActive();
+        if (online) {
+            gui::textDisabled("Online: read-only. Edit the server's world in the Server panel.");
+        }
+        ImGui::BeginDisabled(online);
+        drawEntity(state, entity);
+        ImGui::EndDisabled();
+    } else {
+        ImGui::PushTextWrapPos();
+        ImGui::TextUnformatted(edited ? "Select a node."
+                                      : "Open a scene or an actor in the Assets, or select an entity.");
+        ImGui::PopTextWrapPos();
+    }
+}
 }  // namespace
 
 void drawInspectorPanel(EditorState& state) {
@@ -585,40 +652,8 @@ void drawInspectorPanel(EditorState& state) {
         return;
     }
     if (ImGui::Begin("Inspector", &state.showInspector)) {
-        const std::optional<plugins::capsule::CapsuleId> edited = state.getEdited();
         drawLock(state);
-        const std::optional<std::uint32_t> node = state.resolveInspectedNode();
-        const auto* locked = state.inspectorLock ? std::get_if<ecs::Entity>(&*state.inspectorLock) : nullptr;
-        const ecs::Entity entity = locked != nullptr ? *locked : state.selected;
-        if (!state.inspectedAsset.empty()) {
-            drawAssetInspector(state);
-            dropOnMaterial(state);
-        } else if (!state.play.isPlaying() && edited && node) {
-            drawNode(state, *edited, *node);
-        } else if (lockedElsewhere(state)) {
-            const auto& away = std::get<LockedNode>(*state.inspectorLock);
-            const auto* capsules = state.world->getResources().get<capsule::Capsules>();
-            const capsule::Capsule* owner = capsules != nullptr ? capsules->find(away.capsule) : nullptr;
-            ImGui::PushTextWrapPos();
-            ImGui::TextUnformatted(std::format("Locked on '{}' of {}, which is not the one being edited.", away.path,
-                                               owner != nullptr ? owner->getPath() : std::string_view{"a capsule"})
-                                       .c_str());
-            ImGui::PopTextWrapPos();
-        } else if (!entity.isNull() && state.world->isAlive(entity)) {
-            // Online, the world is the server's copy: a client never writes it. Edit it from the Server panel.
-            const bool online = state.session->online.isActive();
-            if (online) {
-                gui::textDisabled("Online: read-only. Edit the server's world in the Server panel.");
-            }
-            ImGui::BeginDisabled(online);
-            drawEntity(state, entity);
-            ImGui::EndDisabled();
-        } else {
-            ImGui::PushTextWrapPos();
-            ImGui::TextUnformatted(edited ? "Select a node."
-                                          : "Open a scene or an actor in the Assets, or select an entity.");
-            ImGui::PopTextWrapPos();
-        }
+        drawInspected(state);
     }
     ImGui::End();
     if (!state.openNext.empty()) {  // once nothing of the capsule edited is being drawn

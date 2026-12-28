@@ -280,28 +280,64 @@ std::string_view componentOf(std::string_view line) {
     return line.starts_with('[') || end == std::string_view::npos ? std::string_view{} : line.substr(0, end);
 }
 
-/// @return What to add to the project for it to have @p component.
-std::string missingPlugin(std::string_view component) {
+/// @return The plugin that has @p component; "" if it is none of the engine's known here.
+std::string_view pluginOf(std::string_view component) {
     const std::span<const std::pair<std::string_view, std::string_view>> plugins{kPluginOf};
     const auto found = std::ranges::find(plugins, component, &std::pair<std::string_view, std::string_view>::first);
-    std::string_view plugin = component.starts_with("aylo.Ui") ? "aylo.Ui" : "that has it";
     if (found != plugins.end()) {
-        plugin = found->second;
+        return found->second;
     }
-    return std::format("{} needs the plugin {}: list it in engine.settings.plugins, in project.luau", component,
-                       plugin);
+    return component.starts_with("aylo.Ui") ? std::string_view{"aylo.Ui"} : std::string_view{};
 }
 
-/// @return Why a component of @p nodes, not one marked `?`, does not exist in @p components.
-std::optional<std::string> missingComponent(std::string_view nodes, const ecs::Components& components) {
+/// @return The components of @p nodes, not those marked `?`, that @p components has not.
+std::vector<std::string_view> missingComponents(std::string_view nodes, const ecs::Components& components) {
+    std::vector<std::string_view> missing;
     for (const auto part : std::views::split(nodes, '\n')) {
         const std::string_view line{part};
         const std::string_view component = componentOf(line);
         if (!component.empty() && !line.starts_with('?') && !components.find(component)) {
-            return missingPlugin(component);
+            missing.push_back(component);
         }
     }
-    return std::nullopt;
+    return missing;
+}
+
+/// @return Why a component of @p nodes, not one marked `?`, does not exist in @p components.
+std::optional<std::string> missingComponent(std::string_view nodes, const ecs::Components& components) {
+    const std::vector<std::string_view> missing = missingComponents(nodes, components);
+    if (missing.empty()) {
+        return std::nullopt;
+    }
+    const std::string_view plugin = pluginOf(missing.front());
+    return std::format("{} needs the plugin {}: list it in engine.settings.plugins, in project.luau", missing.front(),
+                       plugin.empty() ? "that has it" : plugin);
+}
+
+/// @return The plugins to add for @p nodes to exist, each once; none if one of them is not known here.
+std::vector<std::string> pluginsFor(std::string_view nodes, const ecs::Components& components) {
+    std::vector<std::string> plugins;
+    for (const std::string_view component : missingComponents(nodes, components)) {
+        const std::string_view plugin = pluginOf(component);
+        if (plugin.empty()) {
+            return {};
+        }
+        if (std::ranges::find(plugins, plugin) == plugins.end()) {
+            plugins.emplace_back(plugin);
+        }
+    }
+    return plugins;
+}
+
+/// @return What a file of the kind @p kind becomes when it is dropped in @p where; null: nothing.
+const AssetTemplate* templateOf(AssetKind kind, ObjectWorld where) {
+    const AssetTemplate* chosen = nullptr;
+    for (const AssetTemplate& candidate : kAssetObjects) {
+        if (candidate.kind == kind && (chosen == nullptr || candidate.world == where)) {
+            chosen = &candidate;
+        }
+    }
+    return chosen;
 }
 
 /// @return @p text as a string of a capsule file.
@@ -391,17 +427,31 @@ ObjectAssets findObjectAssets(const std::filesystem::path& assets) {
     return found;
 }
 
-std::optional<std::string> whyUnavailable(const ObjectTemplate& object, const ecs::Components& components,
-                                          const ObjectAssets& assets) {
-    if (std::optional<std::string> missing = missingComponent(object.nodes, components)) {
-        return missing;
-    }
+std::vector<std::string> findMissingPlugins(const ObjectTemplate& object, const ecs::Components& components) {
+    return pluginsFor(object.nodes, components);
+}
+
+std::vector<std::string> findMissingPlugins(std::string_view path, const ecs::Components& components,
+                                            ObjectWorld where) {
+    const AssetTemplate* made = templateOf(panels::kindOf(path, false), where);
+    return made == nullptr ? std::vector<std::string>{} : pluginsFor(made->nodes, components);
+}
+
+std::optional<std::string> whyNoAsset(const ObjectTemplate& object, const ObjectAssets& assets) {
     for (const Placeholder& placeholder : kPlaceholders) {
         if (object.nodes.contains(placeholder.mark) && (assets.*placeholder.file).empty()) {
             return std::string{placeholder.missing};
         }
     }
     return std::nullopt;
+}
+
+std::optional<std::string> whyUnavailable(const ObjectTemplate& object, const ecs::Components& components,
+                                          const ObjectAssets& assets) {
+    if (std::optional<std::string> missing = missingComponent(object.nodes, components)) {
+        return missing;
+    }
+    return whyNoAsset(object, assets);
 }
 
 capsule::Capsule makeObject(const ObjectTemplate& object, const ecs::Components& components,
@@ -419,12 +469,7 @@ capsule::Capsule makeObject(const ObjectTemplate& object, const ecs::Components&
 std::expected<AssetObject, std::string> makeAssetObject(std::string_view path, const ecs::Components& components,
                                                         capsule::Capsules& capsules, ObjectWorld where) {
     const AssetKind kind = panels::kindOf(path, false);
-    const AssetTemplate* chosen = nullptr;
-    for (const AssetTemplate& candidate : kAssetObjects) {
-        if (candidate.kind == kind && (chosen == nullptr || candidate.world == where)) {
-            chosen = &candidate;
-        }
-    }
+    const AssetTemplate* chosen = templateOf(kind, where);
     const std::string file{path};
     if (kind == AssetKind::kMaterial) {
         return std::unexpected{std::format("Drop '{}' on a node with a model: a material is not an object", file)};

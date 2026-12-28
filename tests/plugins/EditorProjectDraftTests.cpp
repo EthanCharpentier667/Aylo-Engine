@@ -52,7 +52,9 @@ class EditorProjectDraft : public testing::Test {
     }
 
   private:
-    std::filesystem::path _folder{std::filesystem::temp_directory_path() / "aylo_project_draft"};
+    std::filesystem::path _folder{
+        std::filesystem::temp_directory_path() /
+        (std::string{"aylo-project-draft-"} + ::testing::UnitTest::GetInstance()->current_test_info()->name())};
     std::filesystem::file_time_type _written{std::filesystem::file_time_type::clock::now()};
 
   protected:

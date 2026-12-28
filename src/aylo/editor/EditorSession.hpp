@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -16,6 +17,7 @@
 #include "editor/console/ConsoleLog.hpp"
 #include "editor/console/OutputCapture.hpp"
 #include "editor/console/ScriptPrompt.hpp"
+#include "editor/gui/Toasts.hpp"
 #include "editor/play/OnlinePlay.hpp"
 #include "editor/process/ClientLauncher.hpp"
 #include "editor/project/ProjectPanelState.hpp"
@@ -25,6 +27,7 @@
 #include "editor/shipping/GameExport.hpp"
 
 namespace aylo::editor {
+struct EditorState;
 
 /// @brief What the editor keeps from one App to the next.
 ///
@@ -54,6 +57,9 @@ struct AYLO_EDITOR_API EditorSession {
     shipping::Exporter exporter;             ///< Exports the game (File > Export...); set by the program, may be empty.
     shipping::ExportPanelState exportPanel;  ///< What the Export panel remembers.
     project::ProjectPanelState projectPanel;  ///< What the Project settings window remembers.
+    gui::Toasts toasts;                       ///< The messages over the panels, which a reload does not take away.
+    /// What to do once the game has reloaded with the plugins it needs (panels::addPlugins()); empty: nothing.
+    std::function<void(EditorState&)> afterReload;
     /// What was being edited, kept at the end of each frame spent editing; the next App's editor opens it again.
     std::optional<scene::KeptEditor> kept;
     /// Where the editor's window is, for the window of the next App; none before the first one opened.
