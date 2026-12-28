@@ -19,7 +19,6 @@
 #include "editor/console/ConsoleLog.hpp"
 #include "editor/console/OutputCapture.hpp"
 #include "editor/console/ScriptPrompt.hpp"
-#include "editor/shell/TextEditor.hpp"
 
 namespace {
 namespace console = aylo::editor::console;
@@ -80,31 +79,6 @@ TEST(EditorConsole, CapturesWhatTheProgramWritesWithCAndCpp) {
     EXPECT_NE(std::ranges::find(texts, "captured by printf"), texts.end());
     EXPECT_NE(std::ranges::find(texts, "captured by cerr"), texts.end());
     EXPECT_NE(std::ranges::find(texts, "captured by cout"), texts.end());
-}
-
-TEST(EditorTextEditor, RunsTheEditorOnTheFileInTheBackground) {
-#ifdef _WIN32
-    EXPECT_EQ(aylo::editor::shell::buildOpenCommand("code", "C:/game/a b.actor"),
-              "start \"\" code \"C:/game/a b.actor\" >NUL 2>&1");
-#else
-    EXPECT_EQ(aylo::editor::shell::buildOpenCommand("code", "/game/a b.actor"),
-              "code '/game/a b.actor' >/dev/null 2>&1 &");
-    EXPECT_EQ(aylo::editor::shell::buildOpenCommand("vim", "/game/it's.actor"),
-              "vim '/game/it'\\''s.actor' >/dev/null 2>&1 &");
-#endif
-}
-
-TEST(EditorTextEditor, DefaultsToAnEditorThatCanRun) {
-    const std::string editor = aylo::editor::shell::defaultTextEditor();
-    EXPECT_TRUE(editor.contains("ode") || editor == "codium" || editor == "xdg-open") << editor;
-}
-
-TEST(EditorTextEditor, RefusesACommandThatDoesNotExist) {
-#ifndef _WIN32
-    EXPECT_FALSE(aylo::editor::shell::isCommandAvailable("no-such-editor-for-the-tests"));
-    EXPECT_FALSE(aylo::editor::shell::openInTextEditor("no-such-editor-for-the-tests", "/game/a.actor"));
-    EXPECT_TRUE(aylo::editor::shell::isCommandAvailable("sh -c"));
-#endif
 }
 
 namespace {

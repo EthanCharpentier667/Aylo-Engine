@@ -30,4 +30,7 @@ namespace aylo::editor::panels {
 /// @p assets that are shaders, sorted. A file of functions other shaders include is not one.
 [[nodiscard]] AYLO_EDITOR_API std::vector<std::string> findShaderChoices(const std::filesystem::path& assets);
 
+/// @return The `.scene` files of the folder @p assets, by path in it, sorted.
+[[nodiscard]] AYLO_EDITOR_API std::vector<std::string> findScenes(const std::filesystem::path& assets);
+
 }  // namespace aylo::editor::panels

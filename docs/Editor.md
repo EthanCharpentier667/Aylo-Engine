@@ -50,7 +50,8 @@ A program of its own, not a feature of a game and not a mode of the runtime. Gam
 | `scene/` | `SceneEdit`: the capsule changes (copy a tree with nodes removed or moved, add, rename), commit, open, save, new files; `NodeCopy`: nodes copied, pasted, duplicated, taken out as a capsule; `ObjectTemplates`: what the Create menu and a dropped asset make; `CameraCheck`: whether a camera shows the game; `Isolation`: a capsule shown alone (prefab mode); `Extent`: how big an entity is, to frame it; `Timeline` / `KeyedHistory`: undo and redo of any document by whole copies, and `History`, the capsules' |
 | `console/` | `ConsoleLog` (the last lines, from any thread), `OutputCapture` (the process's output into it) |
 | `fonts/` | JetBrains Mono Nerd Font, Regular (the text) and Bold (`gui::pushEmphasisFont()`: dark text on a filled button or chip, where thin strokes look faded), with its OFL license. Embedded in the program by `utils.bin2c`, so the editor needs no file at run time; the Nerd Font icons (Font Awesome in the Play controls) come with it |
-| `shell/` | `TextEditor`: a file opened in an external text editor |
+| `project/` | `ProjectText`: a `project.luau` read and changed in its text; `ProjectDraft`: its changes until they are applied; `SettingsCatalog`: what the window shows. See [Project settings](#project-settings) |
+| `shell/` | `TextEditor`: a file opened in an external text editor; `WindowFile`: where the window was |
 | `graph/` | `NodeGraph`: a node graph's view, selection and gestures, and its geometry (arrows between node borders, hit tests), for the Animator panel |
 | `anim/` | `AnimationPreview`: a model or a capsule shown alone at `kPreviewOrigin` and its clips played, for the Animation panel |
 | `preview/` | What an asset looks like: `ModelFile` (a model read by any thread, its images shrunk), `Subject` (what a picture shows of a material, a capsule or a model, and the `Picture` framed on it), `Thumbnails` (the Assets panel's) and `AssetPreview` (the Inspector's). See [Pictures of the assets](#pictures-of-the-assets) |
@@ -462,8 +463,8 @@ reads: the thread writes everything to the terminal as before, and the lines to 
 Console panel shows, its errors and warnings in colour (a line that says "error" or "warning"). It catches everything:
 the C library's output (Luau's `print`), C++ streams, the libraries' messages (the Vulkan loader). Standard output is
 made line buffered while captured. It is the process's own output, so there is one capture, owned by the editor, and the
-descriptors are put back when it goes. A process the editor starts (the text editor) is started with its output thrown
-away, so it never holds the pipe. `EditorOptions::captureOutput` turns it off (the tests do).
+descriptors are put back when it goes. The text editor is started with its output thrown away, so it never holds
+the pipe. `EditorOptions::captureOutput` turns it off (the tests do).
 
 ### The input line
 
@@ -492,17 +493,47 @@ The `__keys` pseudo-field lists the component and field names for the completion
 
 ## Opening a file in a text editor
 
-"Open in text editor" (the Assets' menu, the Hierarchy's header) runs the `editor.textEditor` command on the file, in the
-background (`shell::buildOpenCommand()`): Visual Studio Code by default, through `open -a "Visual Studio Code"` on macOS
-(it needs no `code` command installed) and `code` elsewhere, else `codium`, else `xdg-open`, whichever is on the PATH.
-A command not on the PATH is refused (`shell::isCommandAvailable()`) with a message in the status line, as run in the
-background it would fail out of sight.
+"Open in text editor" (the Assets' menu, the Hierarchy's header) starts the program `editor.textEditor` names on the
+file (`shell::openInTextEditor()`). A name of `shell::getTextEditors()` (`vscode`, `cursor`, `zed`, `system`...) is found
+where that program is installed on the system the editor runs on, so one `project.luau` suits a team on several systems;
+anything else is a command, its arguments included, whose program is on the PATH or is a path. With none, the first one
+installed. `findTextEditor()` gives nothing for one that is not installed, and the status line says so.
+
+No shell reads the command, and nobody waits for the program (`process::launchDetached()`). On Windows this is what
+makes it fast: `code` is a script there (`code.cmd`), which starts Node.js to start `Code.exe`; the editor starts
+`Code.exe` itself, from the folders programs are installed in, or from the `bin` the script is in.
+
+## Project settings
+
+**File > Project settings...** (`panels/ProjectSettingsPanel.cpp`) shows the plugins and the settings listed in
+`project/SettingsCatalog.cpp`: a path, a label, a kind of field, the engine's default and a sentence of help each. To
+show one more, add it there.
+
+`project.luau` is a program, so its values are not read from what it gives when it runs, but found in its text.
+`project::ProjectText` reads just enough Luau for that (`readTokens()`, then `engine.settings.<path> = <value>`, fields
+of a table included) and changes a value where it is written; the comments, the branches and the layout stay.
+
+| `ValueSource` | Example | In the window |
+|---|---|---|
+| `kAbsent` | | The engine's default; a change adds a line after the settings of the same section |
+| `kWritten` | `= 4242` | Edited |
+| `kFallback` | `= engine.args.port or 4242` | Edited, after the `or` |
+| `kComputed` | `= WIDTH * 2` | Shown, greyed out |
+| `kSeveral` | two values, one per branch of an `if` | Greyed out |
+
+A plugin is added to, and removed from, **each** list the file has: a list in `if engine.args.headless` and another in
+`else` are one list per way to run the game. A list the file computes is left alone.
+
+The changes stay in a `project::ProjectDraft` until **Apply** writes them, so the game reloads once. It is in the
+`EditorSession`, as that reload rebuilds the App. A file changed outside meanwhile is never written over. A plugin is
+not removed while a scene is not saved: the scene is read again after the reload, and one that names a component nobody
+has cannot be.
 
 ## The panels
 
 | Panel | File | What it does |
 |---|---|---|
-| Toolbar | `panels/ToolbarPanel.cpp` | One padded row (`gui::beginToolbar()`): on the left File (New scene, Open scene, Save, Ctrl+S; Quit, through `IPlatform::close()`), Edit (Undo, Ctrl+Z; Redo, Ctrl+Shift+Z or Ctrl+Y: `panels/EditHistory.cpp`; Cut, Copy, Paste, Rename, Duplicate and Delete of the selected nodes: `panels/SceneActions.cpp`), Create (`panels/CreateMenu.cpp`). The shortcuts use `ImGuiMod_Ctrl`, which Dear ImGui turns into Cmd on macOS (`ImGuiIO::ConfigMacOSXBehaviors`); the menus and buttons name them with `gui::shortcutText()` (`gui/Shortcut.hpp`), so they read Cmd+Z there and Ctrl+Z elsewhere and View (panels, Reset layout), as flat buttons opening popups; in the center the mode chip and the last message; on the right the Standalone / Online choice and Play / Pause / Step / Stop. The three groups are placed by `gui::beginToolbarGroup()` |
+| Toolbar | `panels/ToolbarPanel.cpp` | One padded row (`gui::beginToolbar()`): on the left File (New scene, Open scene, Save, Ctrl+S; Project settings; Export; Quit, through `IPlatform::close()`), Edit (Undo, Ctrl+Z; Redo, Ctrl+Shift+Z or Ctrl+Y: `panels/EditHistory.cpp`; Cut, Copy, Paste, Rename, Duplicate and Delete of the selected nodes: `panels/SceneActions.cpp`), Create (`panels/CreateMenu.cpp`). The shortcuts use `ImGuiMod_Ctrl`, which Dear ImGui turns into Cmd on macOS (`ImGuiIO::ConfigMacOSXBehaviors`); the menus and buttons name them with `gui::shortcutText()` (`gui/Shortcut.hpp`), so they read Cmd+Z there and Ctrl+Z elsewhere and View (panels, Reset layout), as flat buttons opening popups; in the center the mode chip and the last message; on the right the Standalone / Online choice and Play / Pause / Step / Stop. The three groups are placed by `gui::beginToolbarGroup()` |
 | Actor | `panels/ActorPanel.cpp` | One tab per capsule opened alone (`EditorState::actors`), docked with the Game panel; the one in front is the Scene panel's view of it, from a camera of its own; a tab's cross closes it |
 | Game | `panels/GamePanel.cpp` | Asks for a scene texture as big as its content, draws it as an image, tells the input bridge where it is (`GameViewport`); says when no camera shows the game (`scene::checkCamera()`) |
 | Scene | `panels/ScenePanel.cpp` | The world from the editor's camera (`scene::SceneCamera`, in `EditorState::sceneCamera`) through the renderer's preview, with a grid (the preview's own `lines`) in 3D; Unity's controls; click to pick (`scene::pick3D`, `pick2D`), F to frame; the W/E/R gizmo (`scene::Gizmo`) drawn over the picture with ImGui. See [The Scene panel](#the-scene-panel) |
@@ -577,7 +608,7 @@ particles run in PostUpdate and Render, they play while editing.
 | Key | Default | Meaning |
 |---|---|---|
 | `editor.scene` | none | The capsule file, in the assets, opened at start: a `.scene` as the level, anything else alone |
-| `editor.textEditor` | Visual Studio Code | The command that opens a file, its arguments included: `"code"`, `"subl"`, `"open -a TextEdit"` |
+| `editor.textEditor` | the first one installed | The text editor that opens a file: a name (`"vscode"`), or a command, its arguments included (`"subl -n"`) |
 
 The section is read when the editor is built (`readEditorOptions()`), and an unknown key in it is an error.
 
