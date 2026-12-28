@@ -252,6 +252,10 @@ An object is a start: a node with components, as if you had added them one by on
 On the Scene view, it goes at the point under the mouse: in 3D on the ground, `y = 0`. On a row of the Hierarchy, it goes
 at the origin of that node, `(0, 0, 0)`. An instance of a capsule keeps the capsule's own rotation and scale.
 
+When your game does not have the plugin a file needs (`aylo.Mesh` for a model), the editor adds it to
+[`project.luau`](#project-settings), says so at the top of the window, and places the file once the game has reloaded.
+**Create** does the same: hover an object to see the plugin it adds. If it cannot, the message says what to change.
+
 ### Rename a file
 
 Right-click a file or a folder in **Assets**, **Rename**. You type the name only: the file keeps its extension.
