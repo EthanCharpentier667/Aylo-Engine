@@ -26,6 +26,8 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+
+#include "editor/process/CommandLine.hpp"
 #else
 #include <fcntl.h>
 #include <spawn.h>
@@ -65,32 +67,6 @@ constexpr auto kPollDelay = std::chrono::milliseconds{5};
 }  // namespace
 
 #ifdef _WIN32
-
-namespace {
-/// @return @p text quoted as one argument of a Windows command line.
-std::string quoteArgument(const std::string& text) {
-    if (!text.empty() && text.find_first_of(" \t\n\v\"") == std::string::npos) {
-        return text;
-    }
-    std::string quoted = "\"";
-    std::size_t backslashes = 0;
-    for (const char c : text) {
-        if (c == '\\') {
-            ++backslashes;
-            continue;
-        }
-        if (c == '"') {
-            quoted.append(backslashes * 2 + 1, '\\');
-        } else {
-            quoted.append(backslashes, '\\');
-        }
-        backslashes = 0;
-        quoted += c;
-    }
-    quoted.append(backslashes * 2, '\\');
-    return quoted + "\"";
-}
-}  // namespace
 
 class ChildProcess::Impl {
   public:
@@ -163,9 +139,9 @@ class ChildProcess::Impl {
         }
         SetHandleInformation(readEnd, HANDLE_FLAG_INHERIT, 0);
 
-        std::string commandLine = quoteArgument(spec.program.string());
+        std::string commandLine = quoteForWindows(spec.program.string());
         for (const std::string& arg : spec.args) {
-            commandLine += ' ' + quoteArgument(arg);
+            commandLine += ' ' + quoteForWindows(arg);
         }
         STARTUPINFOA startup{};
         startup.cb = sizeof(startup);
