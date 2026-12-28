@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstring>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -179,7 +180,7 @@ TEST(ShaderAssets, RefusesAPathThatLeavesItsDirectory) {
     EXPECT_TRUE(shaders.getEntry(id)->error.contains("outside the assets directory"));
 }
 
-TEST(ShaderAssets, LoadsTheEnginesScreenShaders) {
+TEST(ShaderAssets, LoadsEveryShaderOfTheEngine) {
     ShaderAssets shaders;
     // Every shader the engine gives, the standard effects and their passes too.
     const std::string names = aylo::plugins::shader::listBuiltinShaders();
@@ -189,17 +190,33 @@ TEST(ShaderAssets, LoadsTheEnginesScreenShaders) {
         all.emplace_back(names.substr(start, end - start));
         start = end + 2;
     }
-    EXPECT_GE(all.size(), 18U);
+    EXPECT_GE(all.size(), 20U);
+    const auto models = aylo::plugins::shader::getModelShaderNames();
     for (const std::string& name : all) {
         const AssetId id = shaders.load(name);
         ASSERT_NE(shaders.get(id), nullptr) << name << ": " << shaders.getEntry(id)->error;
         ASSERT_EQ(shaders.get(id)->variants.size(), 1U);
-        EXPECT_EQ(shaders.get(id)->variants.front().target, aylo::contract::renderer::ShaderTarget::kScreen);
+        const bool model = std::ranges::find(models, name) != models.end();
+        EXPECT_EQ(shaders.get(id)->variants.front().target, model ? aylo::contract::renderer::ShaderTarget::kMesh
+                                                                  : aylo::contract::renderer::ShaderTarget::kScreen)
+            << name;
     }
     const AssetId bloom = AssetId::fromPath("@aylo/bloom.glsl");
     const auto& values = shaders.get(bloom)->materialValues;
     EXPECT_EQ(values.size(), 4U);
     EXPECT_EQ(values.front().name, "threshold");
+}
+
+TEST(ShaderAssets, TheLitShaderStartsGreyAndTakesTextures) {
+    ShaderAssets shaders;
+    const auto* lit = shaders.get(shaders.load(std::string{aylo::plugins::shader::kDefaultModelShader}));
+    ASSERT_NE(lit, nullptr);
+    ASSERT_FALSE(lit->materialValues.empty());
+    EXPECT_EQ(lit->materialValues.front().name, "color");
+    float red = 0.0F;
+    std::memcpy(&red, &lit->materialDefaults.at(lit->materialValues.front().offset), sizeof(red));
+    EXPECT_FLOAT_EQ(red, 0.8F);
+    EXPECT_EQ(lit->textures.size(), 3U);
 }
 
 TEST(ShaderAssets, RecordsAnEngineShaderThatDoesNotExist) {
