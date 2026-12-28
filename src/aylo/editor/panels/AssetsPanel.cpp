@@ -84,7 +84,7 @@ bool isLuau(AssetKind kind) {
 /// @brief Opens @p file in the text editor; why not goes to the status line.
 void openText(EditorState& state, const std::filesystem::path& file) {
     if (!shell::openInTextEditor(state.textEditor, file)) {
-        state.status = std::format("Could not run '{}'", state.textEditor);
+        state.refuse(std::format("Could not run '{}'", state.textEditor));
     }
 }
 
@@ -118,14 +118,14 @@ void forget(EditorState& state, capsule::CapsuleId id) {
 bool ensureLoaded(EditorState& state, const std::string& path) {
     const auto* capsules = state.world->getResources().get<capsule::Capsules>();
     if (capsules == nullptr) {
-        state.status = "The game has no capsules: list aylo.Capsule in its plugins";
+        state.refuse("The game has no capsules: list aylo.Capsule in its plugins");
         return false;
     }
     if (capsules->find(capsule::CapsuleId::fromPath(path)) != nullptr) {
         return true;
     }
     if (const std::vector<std::string> errors = scene::readFiles(*state.world, std::span{&path, 1}); !errors.empty()) {
-        state.status = errors.front();
+        state.refuse(errors.front());
         return false;
     }
     return true;
@@ -576,7 +576,7 @@ void drawExplorer(EditorState& state) {
 void newScript(EditorState& state, const std::filesystem::path& base, const std::string& text) {
     const std::string path = join(state.assetTarget, text.ends_with(".luau") ? text : text + ".luau");
     if (std::filesystem::exists(base / path)) {
-        state.status = std::format("scripts/{} exists already", path);
+        state.refuse(std::format("scripts/{} exists already", path));
         return;
     }
     std::error_code error;
@@ -593,7 +593,7 @@ void newMaterial(EditorState& state, const std::string& text) {
     const std::string_view extension = plugins::shader::kMaterialExtension;
     const std::string path = join(state.assetTarget, text.ends_with(extension) ? text : text + std::string{extension});
     if (std::filesystem::exists(state.assets / path)) {
-        state.status = std::format("{} exists already", path);
+        state.refuse(std::format("{} exists already", path));
         return;
     }
     std::ofstream{state.assets / path}
@@ -606,14 +606,14 @@ void newBehaviour(EditorState& state, const std::string& text) {
     std::filesystem::path file;
     if (std::string failure = behaviour::createBehaviour(behaviour::behavioursFolder(state.assets), text, file);
         !failure.empty()) {
-        state.status = std::move(failure);
+        state.refuse(std::move(failure));
         return;
     }
     const std::string name = file.stem().string();
     state.status = std::format("Wrote scripts/behaviours/{}.luau: game.{} is in Add component once the game reloads it",
                                name, name);
     if (!shell::openInTextEditor(state.textEditor, file)) {
-        state.status = std::format("Wrote {}, but could not run '{}'", file.generic_string(), state.textEditor);
+        state.refuse(std::format("Wrote {}, but could not run '{}'", file.generic_string(), state.textEditor));
     }
 }
 
@@ -622,7 +622,7 @@ void newCapsule(EditorState& state, const std::string& text) {
     const std::string_view extension = state.assetAction == AssetAction::kNewScene ? ".scene" : ".actor";
     const std::string path = join(state.assetTarget, text.ends_with(extension) ? text : text + std::string{extension});
     if (const auto failure = scene::createCapsuleFile(*state.world, state.assets, path, state.sceneCamera.mode)) {
-        state.status = *failure;
+        state.refuse(*failure);
         return;
     }
     if (state.assetAction == AssetAction::kNewScene) {
@@ -668,7 +668,10 @@ void runAction(EditorState& state) {
         case AssetAction::kNone:
             return;
     }
-    state.status = error ? std::format("'{}': {}", state.assetTarget, error.message()) : std::string{};
+    state.status.clear();
+    if (error) {
+        state.refuse(std::format("'{}': {}", state.assetTarget, error.message()));
+    }
 }
 
 /// @return What the popup asks to type for its action.
@@ -725,7 +728,7 @@ void drawPopup(EditorState& state) {
 
 void openScene(EditorState& state, const std::string& path) {
     if (state.play.isPlaying()) {
-        state.status = "Stop the game before opening a scene";
+        state.refuse("Stop the game before opening a scene");
         return;
     }
     if (!ensureLoaded(state, path)) {
@@ -734,7 +737,7 @@ void openScene(EditorState& state, const std::string& path) {
     closePrefab(state);
     const capsule::CapsuleId id = capsule::CapsuleId::fromPath(path);
     if (const auto error = scene::open(*state.world, id)) {
-        state.status = *error;
+        state.refuse(*error);
         return;
     }
     state.scene = id;
@@ -745,7 +748,7 @@ void openScene(EditorState& state, const std::string& path) {
 
 void openPrefab(EditorState& state, const std::string& path) {
     if (state.play.isPlaying()) {
-        state.status = "Stop the game before opening a capsule";
+        state.refuse("Stop the game before opening a capsule");
         return;
     }
     if (!ensureLoaded(state, path)) {
@@ -761,7 +764,7 @@ void openPrefab(EditorState& state, const std::string& path) {
         std::string error;
         auto isolation = scene::isolate(*state.world, id, error);
         if (!isolation) {
-            state.status = error;
+            state.refuse(error);
             if (known) {
                 std::erase(state.actors, id);
             }

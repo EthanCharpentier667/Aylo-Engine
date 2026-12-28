@@ -11,6 +11,8 @@
 #include <filesystem>
 #include <format>
 #include <optional>
+#include <string>
+#include <string_view>
 #include <system_error>
 #include <unordered_map>
 #include <utility>
@@ -20,8 +22,10 @@
 #include "aylo/ecs/resource/Resources.hpp"
 #include "aylo/ecs/world/World.hpp"
 #include "core/asset/AssetId.hpp"
-#include "editor/console/ConsoleLog.hpp"
+#include "editor/EditorState.hpp"
+#include "editor/panels/AssetKind.hpp"
 #include "editor/refactor/AssetRename.hpp"
+#include "editor/scene/Isolation.hpp"
 #include "editor/scene/KeptEditor.hpp"
 #include "editor/scene/SceneEdit.hpp"
 #include "plugins/capsule/Capsule.hpp"
@@ -104,6 +108,7 @@ void readCapsules(EditorState& state, const std::vector<std::string>& paths,
                   const std::vector<scene::KeptCapsule>& unsaved) {
     std::vector<std::string> read;
     std::vector<capsule::CapsuleId> kept;
+    kept.reserve(unsaved.size());
     for (const scene::KeptCapsule& one : unsaved) {
         kept.push_back(capsule::CapsuleId::fromPath(one.path));
     }
@@ -193,18 +198,6 @@ void followInEditor(EditorState& state, const refactor::AssetRename& rename, con
     }
 }
 
-/// @return Which document other than a scene has changes that are not saved: a rename writes the files again, and they
-/// would be lost; "": none.
-std::string_view unsavedDocument(const EditorState& state) {
-    if (state.materialUnsaved) {
-        return "the material in the Inspector";
-    }
-    if (!state.unsavedEffects.empty()) {
-        return "the particle effect in the Particles panel";
-    }
-    return state.unsavedGraphs.empty() ? std::string_view{} : "the graph in the Animator panel";
-}
-
 /// @return Why @p text cannot be the name of what is at @p from, to be at @p to; "": it can.
 std::string whyNot(const EditorState& state, const std::filesystem::path& from, const std::filesystem::path& to,
                    std::string_view text) {
@@ -219,7 +212,7 @@ std::string whyNot(const EditorState& state, const std::filesystem::path& from, 
     if (state.play.isPlaying()) {
         return "Stop the game before renaming a file";
     }
-    if (const std::string_view unsaved = unsavedDocument(state); !unsaved.empty()) {
+    if (const std::string_view unsaved = state.getUnsavedDocument(); !unsaved.empty()) {
         return std::format("Save {} first: a rename writes the files that name this one", unsaved);
     }
     return {};
@@ -267,13 +260,13 @@ bool renameAsset(EditorState& state, AssetRoot root, const std::string& relative
         return false;
     }
     if (std::string problem = whyNot(state, from, to, text); !problem.empty()) {
-        state.status = std::move(problem);
+        state.refuse(std::move(problem));
         return false;
     }
     keepEditor(state);
     std::filesystem::rename(from, to, error);
     if (error) {
-        state.status = std::format("'{}': {}", relative, error.message());
+        state.refuse(std::format("'{}': {}", relative, error.message()));
         return false;
     }
     const refactor::AssetRename rename{

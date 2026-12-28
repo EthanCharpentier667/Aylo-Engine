@@ -74,9 +74,9 @@ bool isShown(const EditorState& state, const std::string& name, bool inScene) {
 void openBehaviourScript(EditorState& state, const std::string& name) {
     const auto file = behaviour::findBehaviourFile(behaviour::behavioursFolder(state.assets), name);
     if (!file) {
-        state.status = std::format("No file of scripts/behaviours/ declares '{}'", name);
+        state.refuse(std::format("No file of scripts/behaviours/ declares '{}'", name));
     } else if (!shell::openInTextEditor(state.textEditor, *file)) {
-        state.status = std::format("Could not run '{}'", state.textEditor);
+        state.refuse(std::format("Could not run '{}'", state.textEditor));
     }
 }
 
@@ -222,8 +222,8 @@ bool editNameAndSide(EditorState& state, capsule::Capsule& edited, std::uint32_t
         if (scene::renameNode(edited, index, state.textField.data())) {
             changed = true;
         } else {
-            state.status = std::format("'{}' cannot name this node: a sibling has it, or it is empty or has a '/'",
-                                       state.textField.data());
+            state.refuse(std::format("'{}' cannot name this node: a sibling has it, or it is empty or has a '/'",
+                                     state.textField.data()));
         }
     }
     static constexpr std::array<const char*, 3> kSides{"server", "client", "both"};

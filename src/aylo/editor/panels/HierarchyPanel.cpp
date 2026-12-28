@@ -491,7 +491,7 @@ void drawSceneTree(EditorState& state, capsule::CapsuleId id) {
     if (ImGui::SmallButton("Open in text editor")) {
         const std::filesystem::path file = state.assets / std::string{edited->getPath()};
         if (!shell::openInTextEditor(state.textEditor, file)) {
-            state.status = std::format("Could not run '{}'", state.textEditor);
+            state.refuse(std::format("Could not run '{}'", state.textEditor));
         }
     }
     ImGui::Separator();

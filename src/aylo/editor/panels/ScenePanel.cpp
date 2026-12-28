@@ -558,7 +558,7 @@ void acceptAssetDrop(EditorState& state, const scene::SceneCamera& camera, const
         return;
     }
     if (panels::editedCapsule(std::as_const(state)) == nullptr) {
-        state.status = "Open a scene first: a file is placed in one";
+        state.refuse("Open a scene first: a file is placed in one");
         return;
     }
     const std::string path = core::asset::normalizePath(std::filesystem::path{dropped});
@@ -567,7 +567,7 @@ void acceptAssetDrop(EditorState& state, const scene::SceneCamera& camera, const
         settleMaterial(state, true);  // the scene changes, and what it shows follows
         select(state, picture.view3D ? scene::pick3D(*state.world, *picture.view3D, pixels) : std::nullopt);
         if (!state.selectedNode) {
-            state.status = "Drop a material on a model";
+            state.refuse("Drop a material on a model");
             return;
         }
         placeAsset(state, path, {.parent = *state.selectedNode});

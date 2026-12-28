@@ -238,6 +238,8 @@ void runFrame(EditorState& state, contract::platform::IPlatform& platform, contr
     panels::drawExportPanel(state);
     panels::drawProjectSettingsPanel(state);
     panels::drawDialogs(state);
+    state.session->toasts.update();
+    state.session->toasts.draw();
     if (std::exchange(state.keepTabs, false)) {
         // Every panel took the focus as it appeared: the last one would be put in front, whatever the kept layout says.
         ImGui::SetWindowFocus(nullptr);
