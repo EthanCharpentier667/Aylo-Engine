@@ -7,6 +7,9 @@
 **An unknown key is an error**, not ignored, so a typo fails at start with the key's name. A wrong value type is an error
 too.
 
+You can write the file yourself, as this page explains, or change most of it in the editor: **File**,
+[**Project settings...**](editor.md#project-settings).
+
 ## Game
 
 | Key | Default | Meaning |
@@ -214,7 +217,7 @@ Read when the game runs in the [editor](editor.md) (`aylo-editor`), ignored othe
 | Key | Meaning |
 |---|---|
 | `scene` | The capsule file, in the assets, the editor opens at start: `"scenes/level.scene"`, or an actor, which opens alone |
-| `textEditor` | The command that opens a file from the editor (Visual Studio Code by default): `"subl"`, `"code"` |
+| `textEditor` | What opens a file from the editor: `"vscode"`, `"vscodium"`, `"cursor"`, `"zed"`, `"sublime"`, `"notepad++"`, `"system"` (your system's own), or a command such as `"subl -n"`. By default, the first of them that is installed |
 
 ## Window, renderer and audio (client)
 

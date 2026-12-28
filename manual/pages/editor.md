@@ -58,7 +58,7 @@ The window opens where you left it, at the size you gave it, also when your proj
 
 Drag a panel by its tab to dock it elsewhere. The editor remembers where they are, and **View**, **Reset layout** docks
 them as they were the first time. **File**, **New scene** and **Open scene** make and open a scene, **Save** (Ctrl+S)
-saves it, **Quit** closes the editor.
+saves it, [**Project settings**](#project-settings) changes `project.luau`, **Quit** closes the editor.
 **Edit**, **Undo** (Ctrl+Z) and **Redo** (Ctrl+Shift+Z or Ctrl+Y) go back and forth through your changes to the scene or
 actor you are editing, the material, the particle effect and the animation graph; **Edit**, **Cut**, **Copy**, **Paste**, **Rename**, **Duplicate** and **Delete** act on the selected nodes, and **Create**
 adds [an object](#create-objects). On macOS, press Cmd
@@ -105,6 +105,30 @@ The **View** button chooses what the picture shows besides the scene:
 The handles follow the world's axes and change the entity's own `Transform3D` (or `Transform2D`): for a child of a
 turned parent, the move is along the parent's axes. A 3D entity is picked by a sphere as big as its scale, a 2D one
 by its origin.
+
+## Project settings
+
+**File**, **Project settings...** changes [`project.luau`](project-settings.md) for you: tick a plugin, name the window,
+choose the port, the gravity or the text editor, then click **Apply**. The game reloads, and your scene stays open.
+
+| Page | Holds |
+|---|---|
+| **Plugins** | Every plugin of the engine and of your game, with what it is for. **Brought by** another one means it is there without being ticked. An exported game holds only what is ticked, and what that needs |
+| **Game** | The scene the editor opens first, the background colour |
+| **Window** | The title, the size, full screen, the cursor |
+| **Network** | The port, the server a player joins |
+| **Physics**, **Audio** | The gravity, the volumes... Read only when the game has the plugin, as the page says |
+| **Editor** | The [text editor](#open-the-file) that opens your scripts |
+
+The window writes each value where your file has it, and leaves your comments and your code alone. Hover a name to see
+the setting it is. A value your file computes (`engine.settings.window.size = { WIDTH, HEIGHT }`), or gives in several
+branches of an `if`, is greyed out: change it in the file, with **Open project.luau**.
+
+!!! note "A file with two lists of plugins"
+    A `project.luau` may set `engine.settings.plugins` twice, once in `if engine.args.headless then` and once in `else`:
+    the games made with the engine 0.2.1 or older do. The game uses one list or the other, so a plugin belongs in both.
+    Ticking it here adds it to each. If such a game also runs with `--headless`, give that branch
+    `engine.settings.platform = "null"` and `engine.settings.renderer = "null"`: a plugin that draws needs them.
 
 ## Export your game
 
@@ -318,11 +342,11 @@ What your scripts add to an entity in `PostUpdate` shows there too: give the loo
 ### Open the file
 
 **Open in text editor**, at the top of the Hierarchy or in the menu of a file in the Assets (right-click), opens the file
-in Visual Studio Code (or VSCodium, or your system's default program, when `code` is not installed). If the command
-cannot be found, the status line says so. Name another editor in `project.luau`:
+in the first of these that is installed: Visual Studio Code, VSCodium, Cursor, Zed, Sublime Text, Notepad++, else your
+system's own. Choose another one in **File**, **Project settings...**, **Editor**, or in `project.luau`:
 
 ```luau
-engine.settings.editor.textEditor = "subl"  -- any command: it gets the file's path
+engine.settings.editor.textEditor = "zed"  -- or a command: "subl -n"; it gets the file's path
 ```
 
 ### Scripts
