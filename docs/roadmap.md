@@ -8,6 +8,7 @@ milestone is an alpha release; each epic has an issue in this repository, its ta
 |---|---|---|
 | `0.2.0-alpha` | [Skeletal animation](animation/design.md) (#227, all but ANIM-16) | Animated 3D characters driven by a state machine, edited in the editor |
 | `0.2.2-alpha` | Editor authoring (ED) | A first scene made in the editor alone: create, drag, preview |
+| `0.2.4-alpha` | Editor authoring (ED), second pass | Actors, materials and settings of a game, without a text editor |
 | `0.3.0-alpha` | 3D physics for levels (PHY3), rendering at scale (RND), ANIM-16 ragdoll | 3D levels made of meshes, linked bodies, scenes with many objects |
 | `0.4.0-alpha` | Gameplay services (GPL) | Pathfinding, translated games, local multiplayer with gamepads, rebinding |
 | `0.5.0-alpha` | Robustness and tooling (TOOL), renderer internals (GPU) | Fewer crashes, measured performance, rendering tests in CI |
@@ -109,3 +110,30 @@ done.
 | ED-18 (#372) | A 3D capsule opened alone is shown in 3D | | |
 | ED-19 (#373) | Thumbnails of the images, materials, shaders, models and capsules in the Assets panel | | |
 | ED-20 (#374) | A preview of the selected asset in the Inspector | ED-19 | |
+
+### A second game, `0.2.4-alpha`
+
+Epic #387.
+
+Found on 2026-12-28 by making a second game from A to Z.
+
+| Id | Task | Blocked by | Was |
+|---|---|---|---|
+| ED-21 (#388) | An actor opened alone shows in the scene |  | |
+| ED-22 (#389) | An instance hides the components of its actor | ED-21 | |
+| ED-23 (#390) | Unfold an instance in the Hierarchy | ED-22 | |
+| ED-24 (#391) | Inspector: lock, reset, search in any case |  | |
+| ED-25 (#392) | Changing the shader of a material breaks it |  | |
+| ED-26 (#393) | Lit and Unlit shaders, and a new material that shows |  | |
+| ED-27 (#394) | See a material on a mesh before dropping it | ED-26 | |
+| ED-28 (#395) | An editor light for scenes without one |  | |
+| ED-29 (#396) | See what the selected camera films | ED-28 | |
+| ED-30 (#397) | The Scene view flickers when a camera moves | ED-28 | |
+| ED-31 (#398) | Show the colliders in the scene |  | |
+| ED-32 (#399) | Assets: names without their extension, scenes with their icon |  | |
+| ED-33 (#400) | Renaming a file breaks what uses it | ED-32 | |
+| ED-34 (#401) | Project settings |  | |
+| ED-35 (#402) | Add the plugin a drop needs | ED-34 | |
+| ED-36 (#403) | Opening a file in the text editor is slow on Windows |  | |
+| ED-37 (#404) | Open the editor on the scene it was closed on |  | |
+| ED-38 (#405) | Say which launcher a version of the engine needs |  | |

@@ -212,8 +212,8 @@ An object is a start: a node with components, as if you had added them one by on
 | A particle effect (`.particles`) | A node with a `ParticleEmitter` |
 | A material (`.material`) | No new node: the model under the mouse, or the row you drop it on, takes it |
 
-On the Scene view, it goes at the point under the mouse: in 3D on the ground, `y = 0`. An instance of a capsule keeps the
-capsule's own rotation and scale.
+On the Scene view, it goes at the point under the mouse: in 3D on the ground, `y = 0`. On a row of the Hierarchy, it goes
+at the origin of that node, `(0, 0, 0)`. An instance of a capsule keeps the capsule's own rotation and scale.
 
 ### See what a file holds
 
@@ -254,7 +254,8 @@ Double-click an `.actor` (or a `.capsule`) in the Assets: it opens **alone**, in
 with nothing of your game around it, while the Game tab goes on showing your game. Open several actors and each gets a
 tab of its own (opening one again brings its tab back). The tab works as [the Scene panel](#the-scene-panel) does, in 2D
 or in 3D: its camera starts in front of the actor, and you move, turn, scale, create and drop things the same way. The
-actor is lit by the lights and the sky of the scene that is open.
+actor stays at the center of its tab: the position of its root is only where an instance goes when nothing places it, so
+changing it moves nothing there, and the Move tool has no handle on the root. The actor is lit by the lights and the sky of the scene that is open.
 The Hierarchy shows its nodes, the Inspector its components, and you edit and save it as a scene. Every instance of it in
 the scene follows your changes. **< Back**, at the top of the Hierarchy, or the window's cross, closes the
 actor's tab and returns to the scene. Drag a tab where you like, the editor remembers. A `.scene` you double-click opens as

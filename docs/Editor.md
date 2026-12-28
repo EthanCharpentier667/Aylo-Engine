@@ -211,16 +211,25 @@ for a float to place it to a hundredth of a unit. The anchor holds the offset, s
 its file, and a respawn after an edit keeps it isolated (a reload keeps the root's other components, its `Parent`
 included).
 
+The system `aylo.editor.HoldActor` (PreUpdate, `scene::addHoldActorSystem()`) keeps the root on its anchor: it gives the
+root *entity* the `Transform2D` and `Transform3D` it lacks, since a child is placed by its parent only if the parent has a
+transform of its family (without them, the nodes of an actor with a bare root would be at the world's origin, in the
+scene), and puts its position at 0. The position a capsule gives its root is only where an instance goes when nothing
+places it, so it does not move the actor in its tab; its rotation and scale do show. The gizmo does not move that root,
+and turning or scaling it writes back its rotation and scale, not its position.
+
 Each capsule opened has its own tab (`closeActor()` closes one); opening one already open brings its tab to the
 front. Only the tab in front is spawned and edited: clicking another tab swaps the isolation. The tab is the Scene panel's
 view (`panels::drawSceneView()`: 2D or 3D, the grid, the gizmos, the drops) from a camera of its own, kept per actor in
 `EditorState::actorViews`. `scene::frameActor()` puts it in front of the actor when the tab opens: in 2D on its root, in 3D
 far enough to see it whole (`scene::extentOf()`, from the boxes of its models, so it waits for them to load). An actor with
-a `Transform3D` anywhere is a 3D one. The game's camera is untouched.
+a `Transform3D` anywhere is a 3D one; an empty one opens in the world the Scene panel shows. The game's camera is
+untouched.
 
 In 3D the anchor is at `kIsolatedOrigin3D` (20000, 0, 20000): a unit is a metre there, and a float still places a model to two
 millimetres. `panels::placeInRoot()` takes a point of the picture back to the axes of the capsule's root, so what is
-created or dropped goes where the tab shows it. The actor is lit by the lights and the sky of the game's world.
+created or dropped goes where the tab shows it. A drop near the horizon stays within reach (`scene::groundUnder()`), and a
+drop on a row of the Hierarchy is at the origin of that parent, the root included. The actor is lit by the lights and the sky of the game's world.
 
 The Hierarchy and the Inspector edit the capsule (`EditorState::getEdited()`), Save writes it, and its instances in the scene
 respawn with it. **Back**, the window's cross, opening a scene or Play end it (`scene::endIsolation()`). A `.scene` opens
