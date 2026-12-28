@@ -110,6 +110,11 @@ if command -v jq >/dev/null 2>&1; then
     present=$(find "$root" \( -type f -o -type l \) ! -name manifest.json | wc -l | tr -d ' ')
     [ "$listed" -eq "$present" ] || fail "manifest lists $listed files, the zip holds $present"
     [ "$bad" -eq 0 ] && [ "$listed" -eq "$present" ] && ok "manifest: $listed files match their hash"
+    contract=$(jq -r '.launcher_contract // empty' "$root/manifest.json")
+    case $contract in
+        ''|*[!0-9]*) fail "the manifest has no launcher_contract (a number): '$contract'" ;;
+        *) ok "the manifest says launcher contract $contract" ;;
+    esac
 else
     warn "jq is not installed: the hashes of the manifest are not checked"
 fi

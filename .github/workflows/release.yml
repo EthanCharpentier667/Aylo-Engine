@@ -341,6 +341,10 @@ jobs:
           ls -l
           sha256sum -- *.zip | tee SHA256SUMS
 
+      # A file whose name tells the launcher whether it can install this version (docs/release/package.md).
+      - name: Name the launcher contract
+        run: bash .github/scripts/launcher-contract.sh dist
+
       # Release notes group the pull requests by label: .github/release.yml.
       - name: Make a draft release
         if: env.KIND == 'release'
@@ -354,7 +358,7 @@ jobs:
             prerelease=(--prerelease)
           fi
           gh release create "$TAG" --draft --verify-tag --title "$TAG" --generate-notes "${prerelease[@]}" \
-            dist/*.zip dist/SHA256SUMS
+            dist/*.zip dist/SHA256SUMS dist/launcher-contract-*.txt
 
       - name: Replace the nightly
         if: env.KIND == 'nightly'
@@ -385,4 +389,4 @@ jobs:
           else
             gh release create nightly --verify-tag --title "Nightly ${SHA:0:7}" --notes-file notes.md --prerelease --latest=false
           fi
-          gh release upload nightly dist/*.zip dist/SHA256SUMS --clobber
+          gh release upload nightly dist/*.zip dist/SHA256SUMS dist/launcher-contract-*.txt --clobber
