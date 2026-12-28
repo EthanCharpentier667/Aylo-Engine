@@ -29,10 +29,12 @@
 #include <type_traits>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include "AssetChoices.hpp"
 #include "AssetKind.hpp"
 #include "FieldEditor.hpp"
+#include "MissingPlugins.hpp"
 #include "Panels.hpp"
 #include "aylo/contract/renderer/shaders/CompiledShader.hpp"
 #include "aylo/ecs/resource/Resources.hpp"
@@ -49,6 +51,7 @@
 #include "plugins/shader/MaterialFile.hpp"
 #include "plugins/shader/RenderStateNames.hpp"
 #include "plugins/shader/ShaderAssets.hpp"
+#include "plugins/shader/ShaderPlugin.hpp"
 
 namespace aylo::editor::panels {
 
@@ -386,7 +389,7 @@ void drawNextPass(EditorState& state, const MaterialResources& resources, core::
                 state.markMaterialChanged("Set the next pass");
             }
         } catch (const core::asset::exceptions::AssetLoadException& error) {
-            state.status = error.what();
+            state.refuse(error.what());
         }
     }
     if (next != nullptr) {
@@ -404,7 +407,13 @@ void drawMaterialInspector(EditorState& state) {
     const MaterialResources resources = resourcesOf(state);
     if (!resources.complete()) {
         ImGui::TextWrapped(  // NOLINT(cppcoreguidelines-pro-type-vararg): a constant format.
-            "The game has no aylo.Shader plugin: add it to engine.settings.plugins to edit materials.");
+            "Your game has no materials yet: they come with the plugin aylo.Shader.");
+        if (ImGui::Button("Add aylo.Shader")) {
+            const std::vector<std::string> plugins{std::string{shader::ShaderPlugin::kName}};
+            addPlugins(state, plugins, "a material", [path = state.inspectedMaterial](EditorState& next) {
+                next.inspectAsset(path, AssetKind::kMaterial);
+            });
+        }
         return;
     }
     const std::optional<core::asset::AssetId> id = loadShown(state, resources);
@@ -469,11 +478,11 @@ void saveMaterial(EditorState& state) {
         std::ofstream out{state.assets / state.inspectedMaterial, std::ios::binary | std::ios::trunc};
         out << file.write();
         if (!out) {
-            state.status = std::format("Could not write {}", state.inspectedMaterial);
+            state.refuse(std::format("Could not write {}", state.inspectedMaterial));
             return;
         }
     } catch (const core::asset::exceptions::AssetLoadException& error) {
-        state.status = error.what();
+        state.refuse(error.what());
         return;
     }
     state.materialUnsaved = false;

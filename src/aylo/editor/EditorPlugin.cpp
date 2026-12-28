@@ -37,6 +37,7 @@
 #include "editor/gui/GuiInput.hpp"
 #include "editor/gui/GuiMesh.hpp"
 #include "editor/panels/MaterialDrop.hpp"
+#include "editor/panels/MissingPlugins.hpp"
 #include "editor/panels/Panels.hpp"
 #include "editor/panels/ScenePreviews.hpp"
 #include "editor/play/OnlinePlay.hpp"
@@ -199,6 +200,7 @@ void runFrame(EditorState& state, contract::platform::IPlatform& platform, contr
     state.context->makeCurrent();
     if (std::exchange(state.restoreKept, false)) {  // a rebuild: open what the previous App's editor was editing
         panels::restoreEditor(state);
+        panels::finishAfterReload(state);
     } else if (!state.startScene.empty()) {  // the capsule files are read once every plugin is built: open it now
         const std::string start = std::exchange(state.startScene, {});
         if (std::filesystem::path{start}.extension() == ".scene") {

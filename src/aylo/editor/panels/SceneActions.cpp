@@ -22,6 +22,7 @@
 #include <utility>
 #include <vector>
 
+#include "MissingPlugins.hpp"
 #include "Panels.hpp"
 #include "aylo/ecs/change/Mut.hpp"
 #include "aylo/ecs/component/Components.hpp"
@@ -165,7 +166,7 @@ bool changeScene(EditorState& state, const std::string& label,
         state.markEditedUnsaved(label);
         return true;
     } catch (const capsule::exceptions::CapsuleException& error) {
-        state.status = error.what();
+        state.refuse(error.what());
         return false;
     }
 }
@@ -195,7 +196,22 @@ void createEmpty(EditorState& state, std::uint32_t parent) {
 
 void createObject(EditorState& state, const scene::ObjectTemplate& object, std::uint32_t parent) {
     auto capsules = capsulesOf(state);
-    if (!capsules) {
+    const capsule::Capsule* current = editedCapsule(state);
+    if (!capsules || current == nullptr) {
+        return;
+    }
+    if (const std::vector<std::string> plugins = scene::findMissingPlugins(object, state.world->getComponents());
+        !plugins.empty()) {
+        addPlugins(state, plugins, object.name,
+                   [capsule = std::string{current->getPath()}, path = current->getNodePath(parent),
+                    // The templates are the program's own: they outlive any App.
+                    made = &object](EditorState& next) {
+                       if (const capsule::Capsule* opened = editedCapsule(next);
+                           opened != nullptr && opened->getPath() == capsule) {
+                           next.objectAssets = scene::findObjectAssets(next.assets);
+                           createObject(next, *made, opened->findNode(path).value_or(0));
+                       }
+                   });
         return;
     }
     renameMade(state,
@@ -226,7 +242,7 @@ void placeAsset(EditorState& state, const std::string& path, const TreePlace& pl
     const scene::Placement at = where.at2D || where.at3D || place.parent != 0 ? where : cameraPlace(state);
     if (capsule::format::isCapsuleFile(path)) {
         if (path == current->getPath()) {
-            state.status = std::format("'{}' cannot hold an instance of itself", path);
+            state.refuse(std::format("'{}' cannot hold an instance of itself", path));
             return;
         }
         changeScene(state, std::format("Place '{}'", name), [&](capsule::Capsule& copy) -> Selected {
@@ -247,10 +263,10 @@ void placeAsset(EditorState& state, const std::string& path, const TreePlace& pl
                             }
                         }
                         if (!scene::setMaterial(model, components, *capsules, path)) {
-                            state.status = std::format(
-                                "'{}' is not a model: drop a material on a node with an "
-                                "aylo.MeshRenderer",
-                                nameOf(copy, place.parent));
+                            state.refuse(
+                                std::format("'{}' is not a model: drop a material on a node with an "
+                                            "aylo.MeshRenderer",
+                                            nameOf(copy, place.parent)));
                             return std::nullopt;
                         }
                         return std::vector{place.parent};
@@ -261,13 +277,30 @@ void placeAsset(EditorState& state, const std::string& path, const TreePlace& pl
     if (scene::isUiNode(nodeAt(*current, place.parent), components)) {
         world = scene::ObjectWorld::kUi;
     }
+    if (const std::vector<std::string> plugins = scene::findMissingPlugins(path, components, world); !plugins.empty()) {
+        // By their paths: the reload reads the capsule again.
+        const auto pathAt = [&](std::uint32_t node) { return current->getNodePath(node); };
+        addPlugins(state, plugins, std::filesystem::path{path}.filename().string(),
+                   [capsule = std::string{current->getPath()}, parent = pathAt(place.parent),
+                    before = place.before ? std::optional{pathAt(*place.before)} : std::nullopt, path, where,
+                    world](EditorState& next) {
+                       const capsule::Capsule* opened = editedCapsule(next);
+                       if (opened == nullptr || opened->getPath() != capsule) {
+                           return;
+                       }
+                       const TreePlace again{.parent = opened->findNode(parent).value_or(0),
+                                             .before = before ? opened->findNode(*before) : std::nullopt};
+                       placeAsset(next, path, again, where, world);
+                   });
+        return;
+    }
     std::expected<scene::AssetObject, std::string> made = scene::makeAssetObject(path, components, *capsules, world);
     if (!made) {
-        state.status = std::move(made.error());
+        state.refuse(std::move(made.error()));
         return;
     }
     if (world == scene::ObjectWorld::k3D && made->world == scene::ObjectWorld::k2D) {
-        state.status = std::format("'{}' is drawn in the 2D world: switch the Scene panel to 2D to place it", path);
+        state.refuse(std::format("'{}' is drawn in the 2D world: switch the Scene panel to 2D to place it", path));
         return;
     }
     changeScene(state, std::format("Place '{}'", name), [&](capsule::Capsule& copy) -> Selected {
@@ -295,13 +328,13 @@ void renameNode(EditorState& state, std::uint32_t node, const std::string& name)
         return;
     }
     if (!scene::isValidNodeName(name)) {
-        state.status = std::format("'{}' cannot name a node: a name is not empty and has no '/'", name);
+        state.refuse(std::format("'{}' cannot name a node: a name is not empty and has no '/'", name));
         return;
     }
     const std::string before = nodeAt(*current, node).name;
     changeScene(state, std::format("Rename '{}' to '{}'", before, name), [&](capsule::Capsule& copy) -> Selected {
         if (!scene::renameNode(copy, node, name)) {
-            state.status = std::format("Another node next to '{}' is named '{}'", before, name);
+            state.refuse(std::format("Another node next to '{}' is named '{}'", before, name));
             return std::nullopt;
         }
         return std::vector{node};
@@ -320,7 +353,7 @@ void moveNodes(EditorState& state, const std::vector<std::uint32_t>& nodes, cons
     }
     if (std::ranges::any_of(moved,
                             [&](std::uint32_t node) { return scene::isInSubtree(*current, place.parent, node); })) {
-        state.status = "A node cannot move inside itself";
+        state.refuse("A node cannot move inside itself");
         return;
     }
     const std::string label =
@@ -417,11 +450,11 @@ bool saveAsCapsule(EditorState& state, std::uint32_t node, const std::string& pa
         return false;
     }
     if (!capsule::format::isCapsuleFile(path)) {
-        state.status = std::format("'{}' is not a capsule file: name it .scene, .actor or .capsule", path);
+        state.refuse(std::format("'{}' is not a capsule file: name it .scene, .actor or .capsule", path));
         return false;
     }
     if (path == current->getPath()) {
-        state.status = std::format("'{}' cannot hold an instance of itself", path);
+        state.refuse(std::format("'{}' cannot hold an instance of itself", path));
         return false;
     }
     const std::string label = std::format("Save '{}' as '{}'", nameOf(*current, node), path);
@@ -433,7 +466,7 @@ bool saveAsCapsule(EditorState& state, std::uint32_t node, const std::string& pa
         std::filesystem::create_directories((state.assets / path).parent_path(), error);
         scene::commit(*state.world, std::move(extracted.file));  // what instances the file replaced follows
         if (std::optional<std::string> failure = scene::save(*state.world, id, state.assets)) {
-            state.status = std::move(*failure);
+            state.refuse(std::move(*failure));
             return std::nullopt;
         }
         state.history.forget(id);  // the undo of what the file was before would not be of this capsule
@@ -476,7 +509,7 @@ void applyToCapsule(EditorState& state, std::uint32_t node, const std::vector<ec
         }
     }
     if (applied.empty()) {
-        state.status = refused;
+        state.refuse(refused);
         return;
     }
     const ecs::Components& registered = state.world->getComponents();
@@ -503,9 +536,9 @@ void applyToCapsule(EditorState& state, std::uint32_t node, const std::vector<ec
     }
     revertToCapsule(state, node, applied);
     if (failure) {
-        state.status = *failure;
+        state.refuse(*failure);
     } else if (!refused.empty()) {
-        state.status = refused;
+        state.refuse(refused);
     } else {
         state.status = std::format("Applied to {}{}", path, waiting ? " (not saved)" : "");
     }

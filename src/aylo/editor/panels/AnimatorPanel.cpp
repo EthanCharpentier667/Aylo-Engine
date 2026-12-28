@@ -31,6 +31,7 @@
 #include <vector>
 
 #include "GraphEditor.hpp"
+#include "MissingPlugins.hpp"
 #include "Panels.hpp"
 #include "aylo/ecs/resource/Resources.hpp"
 #include "aylo/ecs/world/World.hpp"
@@ -45,6 +46,7 @@
 #include "editor/gui/Theme.hpp"
 #include "plugins/animation/AnimGraph.hpp"
 #include "plugins/animation/AnimGraphAssets.hpp"
+#include "plugins/animation/AnimationPlugin.hpp"
 #include "plugins/animation/Animator.hpp"
 #include "plugins/animation/StateMachine.hpp"
 
@@ -137,7 +139,7 @@ void drawNewGraphPopup(EditorState& state) {
         }
         const AnimGraph graph = animation::readAnimGraph(R"([state name="idle" clip="Idle"])", path);
         if (const auto error = writeGraph(state, graph, path)) {
-            state.status = *error;
+            state.refuse(*error);
         } else {
             openAnimGraph(state, path);
         }
@@ -1002,7 +1004,7 @@ std::optional<std::string> graphTextField(EditorState& state, const char* label,
 void saveGraph(const GraphEditor& editor, const std::string& path) {
     EditorState& state = *editor.state;
     if (const auto error = writeGraph(state, *editor.current, path)) {
-        state.status = *error;
+        state.refuse(*error);
         return;
     }
     std::erase(state.unsavedGraphs, editor.id);
@@ -1079,7 +1081,8 @@ void drawAnimatorPanel(EditorState& state) {
 void openAnimGraph(EditorState& state, const std::string& path) {
     auto graphs = state.world->getResources().getMut<animation::AnimGraphAssets>();
     if (!graphs) {
-        state.status = "The game has no animation: list aylo.Animation in its plugins";
+        const std::vector<std::string> plugins{std::string{animation::AnimationPlugin::kName}};
+        addPlugins(state, plugins, path, [path = path](EditorState& next) { openAnimGraph(next, path); });
         return;
     }
     const core::asset::AssetId id = graphs->load(path);
@@ -1088,7 +1091,7 @@ void openAnimGraph(EditorState& state, const std::string& path) {
         try {
             static_cast<void>(graphs->reload(path));
         } catch (const std::exception& error) {
-            state.status = error.what();
+            state.refuse(error.what());
         }
     }
     if (state.selectedGraph != id) {
