@@ -41,6 +41,7 @@
 #include "editor/EditorState.hpp"
 #include "editor/behaviour/BehaviourFiles.hpp"
 #include "editor/gui/Text.hpp"
+#include "editor/scene/ColliderOutline.hpp"
 #include "editor/scene/Instance.hpp"
 #include "editor/scene/SceneEdit.hpp"
 #include "editor/shell/TextEditor.hpp"
@@ -197,6 +198,12 @@ bool componentHeader(EditorState& state, const ecs::ComponentInfo& info, const H
     }
     if (!kept) {
         ask = HeaderAsk::kRemove;
+    }
+    if (open && kept && scene::isCollider(info.type.name)) {
+        ImGui::Checkbox("Show in the Scene", &state.showColliders);
+        if (ImGui::IsItemHovered()) {
+            gui::tooltip("Outlines the colliders of what is selected, in the Scene panel and the Actor tabs");
+        }
     }
     return open && kept;
 }

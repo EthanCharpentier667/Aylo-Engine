@@ -786,9 +786,21 @@ void closeActor(EditorState& state, capsule::CapsuleId id) {
         state.focusActor.reset();
     }
     if (state.prefab && state.prefab->capsule == id) {
-        scene::endIsolation(*state.world, *state.prefab);
-        state.prefab.reset();
-        state.selectedNode = state.scene ? std::optional<std::uint32_t>{0} : std::nullopt;
+        editScene(state);
+    }
+}
+
+void editScene(EditorState& state) {
+    if (!state.prefab) {
+        return;
+    }
+    scene::endIsolation(*state.world, *state.prefab);
+    state.prefab.reset();
+    state.selectedNode = state.scene ? std::optional<std::uint32_t>{0} : std::nullopt;
+    const auto* capsules = std::as_const(*state.world).getResources().get<capsule::Capsules>();
+    const auto* scene = state.scene && capsules != nullptr ? capsules->find(*state.scene) : nullptr;
+    if (scene != nullptr) {
+        state.status = std::format("Editing {}", scene->getPath());
     }
 }
 
@@ -796,12 +808,7 @@ void closePrefab(EditorState& state) {
     state.actors.clear();
     state.actorViews.clear();
     state.focusActor.reset();
-    if (!state.prefab) {
-        return;
-    }
-    scene::endIsolation(*state.world, *state.prefab);
-    state.prefab.reset();
-    state.selectedNode = state.scene ? std::optional<std::uint32_t>{0} : std::nullopt;
+    editScene(state);
 }
 
 void drawAssetsPanel(EditorState& state) {

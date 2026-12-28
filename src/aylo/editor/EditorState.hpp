@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "aylo/contract/platform/IPlatform.hpp"
+#include "aylo/contract/renderer/view/ScenePreview.hpp"
 #include "aylo/ecs/entity/Entity.hpp"
 #include "core/asset/AssetId.hpp"
 #include "editor/EditorSession.hpp"
@@ -38,6 +39,7 @@
 #include "editor/preview/AssetPreview.hpp"
 #include "editor/preview/Thumbnails.hpp"
 #include "editor/process/ClientLauncher.hpp"
+#include "editor/scene/EditorLight.hpp"
 #include "editor/scene/Gizmo.hpp"
 #include "editor/scene/History.hpp"
 #include "editor/scene/Isolation.hpp"
@@ -286,7 +288,13 @@ struct AYLO_EDITOR_API EditorState {
     scene::GizmoTool gizmoTool{scene::GizmoTool::kMove};  ///< The Scene panel's tool (W, E, R).
     scene::GizmoPivot gizmoPivot{scene::GizmoPivot::kPivot};  ///< Around what it turns several nodes (Pivot / Center).
     std::optional<SceneDrag> sceneDrag;                       ///< The gizmo handle being dragged; none: none is.
-    bool previewUsed{false};  ///< Whether a panel set the renderer's preview this frame; reset each frame.
+    scene::EditorLight editorLight;                           ///< What lights the panels of the editor, not the game.
+    bool showGrid{true};           ///< Whether the Scene panel and the Actor tabs show the grid of the 3D world.
+    bool showCameraInset{true};    ///< Whether they show what the selected camera does, in a corner.
+    bool showColliders{true};      ///< Whether they outline the colliders of what is selected.
+    bool showAllColliders{false};  ///< Whether they outline every collider.
+    /// The renderer's previews a panel asked for this frame, by panels::PreviewSlot.
+    std::array<bool, contract::renderer::kMaxScenePreviews> previewsUsed{};
 
     double lastTime{0.0};       ///< The platform's time at the previous frame, in seconds.
     bool buildLayout{true};     ///< Whether the first frame docks the panels as by default, if no layout was kept.

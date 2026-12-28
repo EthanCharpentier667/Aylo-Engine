@@ -25,6 +25,7 @@
 #include "FieldEditor.hpp"
 #include "GraphEditor.hpp"
 #include "Panels.hpp"
+#include "ScenePreviews.hpp"
 #include "aylo/contract/renderer/IRenderer.hpp"
 #include "aylo/contract/renderer/drawing/Lines3D.hpp"
 #include "aylo/contract/renderer/drawing/Texture.hpp"
@@ -34,6 +35,7 @@
 #include "editor/anim/AnimationPreview.hpp"
 #include "editor/gui/GuiMesh.hpp"
 #include "editor/gui/Text.hpp"
+#include "editor/scene/EditorLight.hpp"
 #include "editor/scene/SceneCamera.hpp"
 #include "plugins/capsule/format/CapsuleText.hpp"
 
@@ -182,25 +184,24 @@ void drawPicture(EditorState& state, contract::renderer::IRenderer& renderer) {
     if (available.x < 1.0F || available.y < 1.0F) {
         return;
     }
-    if (state.previewUsed) {
-        gui::textDisabled("The preview shows an Actor tab: put this panel in front of it.");
-        return;
-    }
     if (!renderer.supports3D()) {
         gui::textDisabled("This renderer draws no 3D world.");
         return;
     }
     const ImVec2 scale = ImGui::GetIO().DisplayFramebufferScale;
     const glm::uvec2 size{toPixels(available.x, scale.x), toPixels(available.y, scale.y)};
-    renderer.setScenePreview(0, contract::renderer::ScenePreview{
-                                    .view = state.animationCamera.view2D(scale.x),
-                                    .size = size,
-                                    .view3D = state.animationCamera.view3D(),
-                                    .lines = groundGrid(),
-                                    .world2D = false,
-                                });
-    state.previewUsed = true;
-    const contract::renderer::TextureId texture = renderer.getPreviewTexture(0);
+    // Alone: what lights the scene does not reach it.
+    const contract::renderer::TextureId texture = showPreview(
+        state, renderer, PreviewSlot::kAnimation,
+        contract::renderer::ScenePreview{
+            .view = state.animationCamera.view2D(scale.x),
+            .size = size,
+            .view3D = state.animationCamera.view3D(),
+            .lines = groundGrid(),
+            .world2D = false,
+            .lighting = scene::lightingOf(state.editorLight, *state.world,
+                                          state.animationPreview ? state.animationPreview->anchor : ecs::Entity{}),
+        });
     if (texture == contract::renderer::TextureId{}) {
         ImGui::Dummy(available);
         return;
