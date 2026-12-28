@@ -236,6 +236,7 @@ void runFrame(EditorState& state, contract::platform::IPlatform& platform, contr
     panels::drawPluginsPanel(state);
     panels::drawBehavioursPanel(state);
     panels::drawExportPanel(state);
+    panels::drawProjectSettingsPanel(state);
     panels::drawDialogs(state);
     if (std::exchange(state.keepTabs, false)) {
         // Every panel took the focus as it appeared: the last one would be put in front, whatever the kept layout says.

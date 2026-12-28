@@ -194,6 +194,10 @@ void drawFileMenuItems(EditorState& state, contract::platform::IPlatform& platfo
                         state.getEdited().has_value() || state.materialUnsaved)) {
         saveShown(state);
     }
+    ImGui::Separator();
+    if (ImGui::MenuItem("Project settings...", nullptr, false, !state.assets.empty())) {
+        state.session->projectPanel.isOpen = true;
+    }
     if (ImGui::MenuItem("Export...", nullptr, false, state.session && state.session->exporter)) {
         state.showExport = true;
     }

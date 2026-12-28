@@ -81,6 +81,12 @@ AYLO_EDITOR_API void endEditStep(EditorState& state);
 /// @brief The Export panel (File > Export...): exports the game as a player gets it, with only the plugins it needs
 /// and its files in one pack, the same as `aylo-export`, then shows what was kept and why.
 AYLO_EDITOR_API void drawExportPanel(EditorState& state);
+
+/// @brief The Project settings window (File > Project settings...): the plugins of the game and the settings of
+/// `project.luau` (project/SettingsCatalog.hpp), changed in the text of the file where they are written, all at once
+/// when applied. What the file computes is shown, and left to it.
+AYLO_EDITOR_API void drawProjectSettingsPanel(EditorState& state);
+
 /// @brief The Game panel: shows the scene the renderer draws into a texture, as big as the panel, and tells the input
 /// bridge where it is so the mouse and the keyboard reach the game only when they should.
 AYLO_EDITOR_API void drawGamePanel(EditorState& state, contract::renderer::IRenderer& renderer);

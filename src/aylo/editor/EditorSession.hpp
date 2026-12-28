@@ -18,6 +18,7 @@
 #include "editor/console/ScriptPrompt.hpp"
 #include "editor/play/OnlinePlay.hpp"
 #include "editor/process/ClientLauncher.hpp"
+#include "editor/project/ProjectPanelState.hpp"
 #include "editor/scene/KeptEditor.hpp"
 #include "editor/server/ServerPanelState.hpp"
 #include "editor/server/ServerSupervisor.hpp"
@@ -52,6 +53,7 @@ struct AYLO_EDITOR_API EditorSession {
     std::string reopenScene;  ///< The scene to open again once the editor is standalone again; consumed by the build.
     shipping::Exporter exporter;             ///< Exports the game (File > Export...); set by the program, may be empty.
     shipping::ExportPanelState exportPanel;  ///< What the Export panel remembers.
+    project::ProjectPanelState projectPanel;  ///< What the Project settings window remembers.
     /// What was being edited, kept at the end of each frame spent editing; the next App's editor opens it again.
     std::optional<scene::KeptEditor> kept;
     /// Where the editor's window is, for the window of the next App; none before the first one opened.
