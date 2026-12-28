@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <iterator>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -43,8 +44,9 @@ constexpr auto kFields = std::to_array<std::pair<std::string_view, AssetKind>>({
 
 /// @return The kind of file @p field holds, if it holds one.
 std::optional<AssetKind> kindOfField(std::string_view field) noexcept {
-    const auto* const found = std::ranges::find(kFields, field, &std::pair<std::string_view, AssetKind>::first);
-    return found != kFields.end() ? std::optional{found->second} : std::nullopt;
+    const std::span<const std::pair<std::string_view, AssetKind>> fields{kFields};
+    const auto found = std::ranges::find(fields, field, &std::pair<std::string_view, AssetKind>::first);
+    return found != fields.end() ? std::optional{found->second} : std::nullopt;
 }
 }  // namespace
 

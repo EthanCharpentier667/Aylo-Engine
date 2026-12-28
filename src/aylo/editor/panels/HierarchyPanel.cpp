@@ -38,6 +38,7 @@
 #include "editor/gui/Shortcut.hpp"
 #include "editor/gui/Text.hpp"
 #include "editor/gui/Theme.hpp"
+#include "editor/scene/ObjectTemplates.hpp"
 #include "editor/scene/SceneEdit.hpp"
 #include "editor/shell/TextEditor.hpp"
 #include "plugins/capsule/Capsule.hpp"
@@ -238,10 +239,9 @@ void nodeMenu(EditorState& state, TreeFrame& frame, std::uint32_t index) {
     }
 }
 
-/// @brief The field that renames node @p index in place of its label: Enter, or a click elsewhere, gives the name;
-/// Escape keeps the old one.
-void drawRename(EditorState& state, TreeFrame& frame, std::uint32_t index) {
-    NodeRename& rename = *state.renaming;
+/// @brief The field of @p rename, which names node @p index in place of its label: Enter, or a click elsewhere, gives
+/// the name; Escape keeps the old one.
+void drawRename(EditorState& state, NodeRename& rename, TreeFrame& frame, std::uint32_t index) {
     ImGui::SameLine();
     ImGui::SetNextItemWidth(-FLT_MIN);
     if (!rename.started) {
@@ -269,8 +269,8 @@ void drawNode(EditorState& state, TreeFrame& frame, std::uint32_t index) {
     const std::vector<std::uint32_t> children = scene::childrenOf(capsule, index);
     ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_OpenOnDoubleClick |
                                ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth;
-    const bool renamed = state.renaming && state.renaming->node == index;
-    if (renamed) {
+    NodeRename* const rename = state.renaming && state.renaming->node == index ? &*state.renaming : nullptr;
+    if (rename != nullptr) {
         flags |= ImGuiTreeNodeFlags_AllowOverlap;
     }
     if (children.empty()) {
@@ -285,7 +285,7 @@ void drawNode(EditorState& state, TreeFrame& frame, std::uint32_t index) {
     const std::string label = node.instance ? std::format("{}  [{}]", name, node.instance->path) : name;
     ImGui::PushID(static_cast<int>(index));
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg): a constant format.
-    const bool open = ImGui::TreeNodeEx("##node", flags, "%s", renamed ? "" : label.c_str());
+    const bool open = ImGui::TreeNodeEx("##node", flags, "%s", rename != nullptr ? "" : label.c_str());
     if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) {
         clickNode(state, frame, index);
         state.inspectedMaterial.clear();
@@ -301,8 +301,8 @@ void drawNode(EditorState& state, TreeFrame& frame, std::uint32_t index) {
         nodeMenu(state, frame, index);
         ImGui::EndPopup();
     }
-    if (renamed) {
-        drawRename(state, frame, index);
+    if (rename != nullptr) {
+        drawRename(state, *rename, frame, index);
     }
     if (open) {
         for (const std::uint32_t child : children) {
