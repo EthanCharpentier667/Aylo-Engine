@@ -36,6 +36,7 @@
 #include "plugins/AssetDirectory.hpp"
 #include "plugins/capsule/CapsulePlugin.hpp"
 #include "plugins/capsule/Capsules.hpp"
+#include "plugins/graphics/Light.hpp"
 #include "plugins/graphics/PlatformEventFilter.hpp"
 #include "plugins/graphics/ToolFrame.hpp"
 #include "plugins/graphics/WindowEvents.hpp"  // IWYU pragma: keep
@@ -230,6 +231,20 @@ TEST(EditorPlugin, AsksForTheSceneToBeDrawnAsBigAsItsGamePanel) {
     EXPECT_GT(request->y, 100U);
     EXPECT_LT(request->x, 800U);
     EXPECT_LT(request->y, 600U);
+}
+
+TEST(EditorPlugin, LightsTheScenePanelWithItsOwnLightWhileTheWorldHasNone) {
+    EditorApp editor;
+    editor.state().draws3D = true;
+    runFrames(editor, 12);                          // the Scene panel comes in front of a default layout
+    ASSERT_EQ(editor.state().previews.size(), 1U);  // the panels behind it ask for nothing
+    const aylo::contract::renderer::ScenePreview& scene = editor.state().previews.begin()->second;
+    EXPECT_TRUE(scene.view3D);
+    EXPECT_FALSE(scene.lines.empty());  // the grid
+    EXPECT_TRUE(scene.lighting);
+    editor.app().getWorld().spawn(aylo::plugins::graphics::Light3D{});
+    runFrames(editor, 1);
+    EXPECT_FALSE(editor.state().previews.begin()->second.lighting);
 }
 
 TEST(EditorPlugin, GivesTheGameTheMouseOverItsPanelInTheScenePixels) {

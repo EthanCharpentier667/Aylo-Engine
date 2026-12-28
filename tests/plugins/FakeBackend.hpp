@@ -12,6 +12,7 @@
 #include <glm/ext/matrix_float4x4.hpp>
 #include <glm/ext/vector_float2.hpp>
 #include <glm/ext/vector_uint2.hpp>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -36,6 +37,7 @@
 #include "aylo/contract/renderer/shaders/CompiledShader.hpp"
 #include "aylo/contract/renderer/shaders/ScreenEffect.hpp"
 #include "aylo/contract/renderer/view/Picture.hpp"
+#include "aylo/contract/renderer/view/ScenePreview.hpp"
 #include "aylo/contract/renderer/view/View.hpp"
 #include "aylo/ecs/app/App.hpp"
 #include "core/config/Settings.hpp"
@@ -54,6 +56,7 @@
 namespace aylo::test::plugins {
 /// @brief What the fake platform and renderer do and record, shared with the test that drives them.
 struct FakeBackendState {
+    std::map<std::size_t, aylo::contract::renderer::ScenePreview> previews;  ///< The previews asked for, by slot.
     std::vector<std::vector<aylo::contract::platform::Event>> frames;  ///< The events each poll returns, in order.
     glm::uvec2 framebufferSize{800, 600};                              ///< 0x0 while minimized.
     glm::vec2 contentScale{1.0F, 1.0F};             ///< What getContentScale() returns: 2 for a screen set to 200%.
@@ -194,6 +197,14 @@ class FakeRenderer : public aylo::contract::renderer::IRenderer {
     void setView(const aylo::contract::renderer::View& view) override { _state->views.push_back(view); }
     [[nodiscard]] bool supports3D() const noexcept override { return _state->draws3D; }
     void setView3D(const aylo::contract::renderer::View3D& view) override { _state->views3D.push_back(view); }
+    void setScenePreview(std::size_t slot,
+                         const std::optional<aylo::contract::renderer::ScenePreview>& preview) override {
+        if (preview) {
+            _state->previews.insert_or_assign(slot, *preview);
+        } else {
+            _state->previews.erase(slot);
+        }
+    }
     [[nodiscard]] bool supportsLights3D() const noexcept override { return _state->lights3D; }
     void setLights3D(std::span<const aylo::contract::renderer::Light3D> lights,
                      const aylo::contract::renderer::Environment3D& environment) override {

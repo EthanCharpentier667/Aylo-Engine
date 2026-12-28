@@ -242,6 +242,19 @@ TEST_F(EditorObjectTest, AnObjectMadeInAnActorShownAloneGoesWhereItsTabLooks) {
     EXPECT_EQ(node("Cube").values.get<Transform3D>(components())->position, (glm::vec3{0.0F, 2.0F, 1.0F}));
 }
 
+TEST_F(EditorObjectTest, GoingBackToTheSceneKeepsTheTabOfTheActor) {
+    ASSERT_EQ(scene::createCapsuleFile(app->getWorld(), assets(), "lamp.actor"), std::nullopt);
+    panels::openPrefab(*editor, "lamp.actor");
+    ASSERT_TRUE(editor->prefab) << editor->status;
+    panels::editScene(*editor);
+    EXPECT_FALSE(editor->prefab);
+    EXPECT_EQ(level().getPath(), "level.scene");
+    EXPECT_EQ(editor->actors.size(), 1U);
+    EXPECT_EQ(editor->status, "Editing level.scene");
+    panels::editScene(*editor);  // it is the scene already: nothing to do
+    EXPECT_EQ(level().getPath(), "level.scene");
+}
+
 TEST_F(EditorObjectTest, ANewCapsuleIsInTheWorldTheSceneShows) {
     ASSERT_EQ(scene::createCapsuleFile(app->getWorld(), assets(), "a.actor", scene::SceneMode::k3D), std::nullopt);
     ASSERT_EQ(scene::createCapsuleFile(app->getWorld(), assets(), "b.actor", scene::SceneMode::k2D), std::nullopt);
