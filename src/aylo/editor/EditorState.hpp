@@ -249,7 +249,9 @@ struct AYLO_EDITOR_API EditorState {
     preview::Thumbnails thumbnails;              ///< The pictures of the files in the Assets panel.
     preview::AssetPreview assetPreview;          ///< The picture of inspectedAsset, in the Inspector.
     float previewHeight{240.0F};                 ///< How high the Inspector draws it, in pixels.
-    std::array<char, 256> textField{};           ///< The text the popups and the rename fields edit.
+    std::array<char, 256> textField{};           ///< The text the rename fields of the Inspector and the Animator edit.
+    std::array<char, 256> assetName{};           ///< The name the popup of the Assets panel asks for: its own, as the
+                                                 ///< Inspector fills textField with the name of what is selected.
     std::array<char, 64> filter{};               ///< What the Hierarchy keeps while playing: a component name.
     std::array<char, 64> componentFilter{};      ///< What the Inspector's "Add component" list keeps.
     std::string status;                          ///< The last thing that happened, shown in the menu bar.
