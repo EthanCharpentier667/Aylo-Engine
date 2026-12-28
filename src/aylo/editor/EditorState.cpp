@@ -27,6 +27,7 @@
 #include "editor/EditorSession.hpp"
 #include "editor/gui/GuiContext.hpp"
 #include "editor/gui/GuiInput.hpp"
+#include "editor/scene/SceneCamera.hpp"
 #include "plugins/AssetDirectory.hpp"
 #include "plugins/capsule/Capsule.hpp"
 #include "plugins/capsule/Capsules.hpp"

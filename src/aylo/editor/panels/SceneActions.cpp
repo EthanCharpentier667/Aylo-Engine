@@ -25,6 +25,7 @@
 #include "Panels.hpp"
 #include "aylo/ecs/change/Mut.hpp"
 #include "aylo/ecs/component/Components.hpp"
+#include "aylo/ecs/entity/Entity.hpp"
 #include "aylo/ecs/resource/Resources.hpp"
 #include "aylo/ecs/system/Side.hpp"
 #include "aylo/ecs/world/World.hpp"
