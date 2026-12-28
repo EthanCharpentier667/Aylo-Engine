@@ -282,10 +282,10 @@ std::string_view componentOf(std::string_view line) {
 
 /// @return What to add to the project for it to have @p component.
 std::string missingPlugin(std::string_view component) {
-    const auto* const found =
-        std::ranges::find(kPluginOf, component, &std::pair<std::string_view, std::string_view>::first);
+    const std::span<const std::pair<std::string_view, std::string_view>> plugins{kPluginOf};
+    const auto found = std::ranges::find(plugins, component, &std::pair<std::string_view, std::string_view>::first);
     std::string_view plugin = component.starts_with("aylo.Ui") ? "aylo.Ui" : "that has it";
-    if (found != kPluginOf.end()) {
+    if (found != plugins.end()) {
         plugin = found->second;
     }
     return std::format("{} needs the plugin {}: list it in engine.settings.plugins, in project.luau", component,
