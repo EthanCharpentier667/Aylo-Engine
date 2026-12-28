@@ -24,6 +24,7 @@
 #include "SceneActions.hpp"
 #include "editor/EditorState.hpp"
 #include "editor/gui/Text.hpp"
+#include "editor/panels/AssetChoices.hpp"
 #include "editor/scene/SceneEdit.hpp"
 #include "plugins/capsule/Capsule.hpp"
 #include "plugins/capsule/format/CapsuleText.hpp"
@@ -57,20 +58,6 @@ void ask(EditorState& state, Dialog dialog, const std::string& text) {
     state.dialog = dialog;
     setText(state, text);
     state.openDialog = true;
-}
-
-/// @return The `.scene` files of the folder @p assets, by path in it.
-std::vector<std::string> listScenes(const std::filesystem::path& assets) {
-    std::vector<std::string> scenes;
-    std::error_code error;
-    for (std::filesystem::recursive_directory_iterator entry{assets, error}, end; !error && entry != end;
-         entry.increment(error)) {
-        if (entry->path().extension() == ".scene") {
-            scenes.push_back(entry->path().lexically_relative(assets).generic_string());
-        }
-    }
-    std::ranges::sort(scenes);
-    return scenes;
 }
 
 /// @return @p path with @p extension, unless it has a capsule file's.
@@ -113,7 +100,7 @@ bool confirmField(EditorState& state, const char* label, const char* action) {
 /// @brief The scenes of the assets, to click.
 /// @return Whether one was picked.
 bool pickScene(EditorState& state) {
-    const std::vector<std::string> scenes = listScenes(state.assets);
+    const std::vector<std::string> scenes = findScenes(state.assets);
     if (scenes.empty()) {
         gui::textDisabled("The assets have no .scene file yet.");
     }

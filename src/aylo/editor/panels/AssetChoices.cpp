@@ -11,6 +11,7 @@
 #include <array>
 #include <filesystem>
 #include <fstream>
+#include <ios>
 #include <iterator>
 #include <optional>
 #include <span>
@@ -104,6 +105,19 @@ std::vector<std::string> findShaderChoices(const std::filesystem::path& assets) 
     });
     choices.insert(choices.end(), std::make_move_iterator(files.begin()), std::make_move_iterator(files.end()));
     return choices;
+}
+
+std::vector<std::string> findScenes(const std::filesystem::path& assets) {
+    std::vector<std::string> scenes;
+    std::error_code error;
+    for (std::filesystem::recursive_directory_iterator entry{assets, error}, end; !error && entry != end;
+         entry.increment(error)) {
+        if (entry->path().extension() == ".scene") {
+            scenes.push_back(entry->path().lexically_relative(assets).generic_string());
+        }
+    }
+    std::ranges::sort(scenes);
+    return scenes;
 }
 
 }  // namespace aylo::editor::panels
