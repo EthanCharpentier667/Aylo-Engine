@@ -92,6 +92,16 @@ the tools chooses around what, as in Unity:
 | **Pivot** (crosshairs) | on the first node you picked | each node around its own origin |
 | **Center** (dot in a circle) | at the center of the selected nodes | the selection as one, around that center |
 
+The **View** button chooses what the picture shows besides the scene:
+
+| Choice | What you see |
+|---|---|
+| **Grid** | The grid on the ground |
+| **What the selected camera shows** | Select a `Camera3D` or a `Camera2D`: its picture is in the bottom right corner, with the lights of the game. "The scene has no light" there means that the game would be dark too |
+| **Colliders of the selection** | The outline of the `Collider3D` or `Collider` of what you select, and of what is inside an instance: green, or yellow for a sensor. The same choice is in the Inspector, under the collider: **Show in the Scene** |
+| **Every collider** | All of them. An outline does not follow the scale of the node: the body has none, so set the size of the collider |
+| **Editor light** | A sun and an ambient light that only the editor has. **Auto** uses them while the scene has no light of its own, so you see your models before you light them; **Always** uses them instead of your lights; **Never** shows the light of the game. Set where the sun is, its colour, its intensity and the ambient light |
+
 The handles follow the world's axes and change the entity's own `Transform3D` (or `Transform2D`): for a child of a
 turned parent, the move is along the parent's axes. A 3D entity is picked by a sphere as big as its scale, a 2D one
 by its origin.
@@ -277,10 +287,12 @@ with nothing of your game around it, while the Game tab goes on showing your gam
 tab of its own (opening one again brings its tab back). The tab works as [the Scene panel](#the-scene-panel) does, in 2D
 or in 3D: its camera starts in front of the actor, and you move, turn, scale, create and drop things the same way. The
 actor stays at the center of its tab: the position of its root is only where an instance goes when nothing places it, so
-changing it moves nothing there, and the Move tool has no handle on the root. The actor is lit by the lights and the sky of the scene that is open.
+changing it moves nothing there, and the Move tool has no handle on the root. The actor is lit by the sun and the sky of the scene that is open, by its own lights, or by the
+editor's light when it has none of them.
 The Hierarchy shows its nodes, the Inspector its components, and you edit and save it as a scene. Every instance of it in
 the scene follows your changes. **< Back**, at the top of the Hierarchy, or the window's cross, closes the
-actor's tab and returns to the scene. Drag a tab where you like, the editor remembers. A `.scene` you double-click opens as
+actor's tab and returns to the scene. A click on the **Scene** tab returns to it too, and the actor keeps its tab: click
+it to edit the actor again. Drag a tab where you like, the editor remembers. A `.scene` you double-click opens as
 the level.
 
 What your scripts add to an entity in `PostUpdate` shows there too: give the look of an actor (its sprite) in
@@ -582,8 +594,8 @@ hand are not kept.
   cannot hold the shear.
 - The editor draws through the renderer you named. It needs one that can draw into a texture, which `vulkan` does. The
   pictures of the files need it too: with another one, only the images have theirs.
-- The Scene panel, the Animation panel and an Actor tab share one picture: when several are in front, the Actor tab
-  keeps it, then the Animation panel. Dock them together so one is in front at a time.
+- Your game has no light, and the Scene panel does: this is the editor's light (**View**, **Editor light**). Press Play,
+  or select the camera, to see the game's.
 - Leave the editor out of what you ship: `aylo-runtime` has no editor, and `aylo-editor` is not part of what you ship.
 
 ## See also

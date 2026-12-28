@@ -66,7 +66,7 @@ use:
 | Need | Where |
 |---|---|
 | Draw triangles over the frame | `IRenderer::drawMesh(const Mesh&)`: indexed triangles in framebuffer pixels, a texture and a clip per command (`contract/renderer/drawing/Mesh.hpp`) |
-| A second picture of the world | `IRenderer::setScenePreview(preview)` draws the world again from another view into a texture of its own; `getPreviewTexture()` gives it |
+| A second picture of the world | `IRenderer::setScenePreview(slot, preview)` draws the world again from another view into a texture of its own, up to `kMaxScenePreviews` of them; `getPreviewTexture(slot)` gives it |
 | A picture of one asset | `IRenderer::drawPicture(picture, texture)` draws a few models, sprites and shapes with lights of their own into a texture that is kept (`contract/renderer/view/Picture.hpp`) |
 | Show the game inside a panel | `IRenderer::setSceneSize(size)` draws the scene into a texture of that size instead of the window; `getSceneTexture()` gives it, `getSceneSize()` is the window the game sees |
 | Read what the frame drew | `IRenderer::getFrameStats()` (`contract/renderer/stats/FrameStats.hpp`) |
@@ -261,8 +261,24 @@ game's camera). Its parts are plain code the tests drive without a window:
 The panel asks for the renderer's preview (`ScenePreview`) with the camera's `view3D` and the grid as the preview's own
 `lines` (3D, `world2D` false), or its `view2D` (2D). A drag changes the entity's `Transform3D`/`Transform2D` as it goes
 (`EditorState::sceneDrag`); when it ends, while editing, the value is written to the node and the scene respawns
-(`scene::respawn()`), marked unsaved. The preview is one per frame: the Actor tabs are drawn first and keep it
-(`EditorState::previewUsed`), and the frame clears it when no panel asked.
+(`scene::respawn()`), marked unsaved. Each panel has a preview of its own (`panels::PreviewSlot`: the Scene panel, the
+Actor tab, the Animation panel, the selected camera), asked for with `showPreview()`; `endPreviews()` stops those no
+panel asked for this frame. Clicking the Scene panel while an actor is edited alone edits the scene again
+(`editScene()`), and the actor keeps its tab.
+
+What the picture shows besides the world is chosen in the **View** button of the tool row (`panels/ScenePreviews`):
+
+- `scene/EditorLight`: a sun and an ambient light given as the preview's `lighting`, so the game never sees them. In
+  `kAuto`, only while nothing lights what the panel shows (`isLit()`): a lit material is black without a light.
+- `scene/ColliderOutline`: the segments of the `Collider` and `Collider3D` of the selection, or of all, from the
+  components alone (the editor does not link the physics plugin). They are drawn with ImGui over the picture: a collider
+  as big as its model would be hidden by it with the depth test. The scale of the transform is not in them, as it is not
+  in the body.
+- The camera inset: what the selected `Camera2D` or `Camera3D` shows (`graphics::toView()`, as the graphics plugin does),
+  in the proportions of the game's picture and with the game's lights.
+
+The grid is drawn a little farther from the camera than it is, along the rays of the camera, so it is where it should be
+on the screen and a floor at `y = 0` covers it: at the same depth, the two took turns as the camera moved.
 
 The picture is also a drop target of the Assets panel, while editing: a file dropped on it is placed
 (`panels::placeAsset()`) under the root of the edited capsule, at the world point under the mouse (2D: the view's
