@@ -128,22 +128,23 @@ DecodedImage shrink(DecodedImage image, std::uint32_t maxSide) {
         const std::uint64_t wanted = side <= maxSide ? length : std::uint64_t{length} * maxSide / side;
         return static_cast<std::uint32_t>(std::max<std::uint64_t>(wanted, 1));
     };
-    DecodedImage small{.size = {scaled(image.size.x), scaled(image.size.y)}, .pixels = {}, .hdr = false};
-    small.pixels.reserve(static_cast<std::size_t>(small.size.x) * small.size.y * kChannels);
+    DecodedImage smaller{.size = {scaled(image.size.x), scaled(image.size.y)}, .pixels = {}, .hdr = false};
+    smaller.pixels.reserve(static_cast<std::size_t>(smaller.size.x) * smaller.size.y * kChannels);
     const auto edge = [](std::uint32_t index, std::uint32_t count, std::uint32_t from) {
         return static_cast<std::uint32_t>(std::uint64_t{index} * from / count);
     };
-    for (std::uint32_t y = 0; y < small.size.y; ++y) {
-        for (std::uint32_t x = 0; x < small.size.x; ++x) {
-            const glm::uvec2 from{edge(x, small.size.x, image.size.x), edge(y, small.size.y, image.size.y)};
-            const glm::uvec2 until{edge(x + 1, small.size.x, image.size.x), edge(y + 1, small.size.y, image.size.y)};
+    for (std::uint32_t y = 0; y < smaller.size.y; ++y) {
+        for (std::uint32_t x = 0; x < smaller.size.x; ++x) {
+            const glm::uvec2 from{edge(x, smaller.size.x, image.size.x), edge(y, smaller.size.y, image.size.y)};
+            const glm::uvec2 until{edge(x + 1, smaller.size.x, image.size.x),
+                                   edge(y + 1, smaller.size.y, image.size.y)};
             const glm::vec4 color = averageOf(image, from, until);
             for (const float channel : {color.x, color.y, color.z, color.w}) {
-                small.pixels.push_back(static_cast<std::byte>(std::lround(std::clamp(channel, 0.0F, 1.0F) * kByte)));
+                smaller.pixels.push_back(static_cast<std::byte>(std::lround(std::clamp(channel, 0.0F, 1.0F) * kByte)));
             }
         }
     }
-    return small;
+    return smaller;
 }
 
 ModelFile readModelFile(const std::string& path, const core::vfs::FileSource& source, std::uint32_t maxSide) {
