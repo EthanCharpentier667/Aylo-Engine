@@ -27,6 +27,7 @@
 #include "editor/EditorSession.hpp"
 #include "editor/gui/GuiContext.hpp"
 #include "editor/gui/GuiInput.hpp"
+#include "editor/panels/AssetKind.hpp"
 #include "editor/scene/SceneCamera.hpp"
 #include "plugins/AssetDirectory.hpp"
 #include "plugins/capsule/Capsule.hpp"
@@ -106,6 +107,22 @@ void EditorState::markEditedUnsaved(const std::string_view label) {
         history.changed(*edited, label, ++editClock);
     }
     markEditedRestored();
+}
+
+void EditorState::inspectAsset(const std::string& path, panels::AssetKind kind) {
+    if (inspectedAsset == path && inspectedKind == kind) {
+        return;
+    }
+    inspectedAsset = path;
+    inspectedKind = kind;
+    inspectedMaterial = kind == panels::AssetKind::kMaterial ? path : std::string{};
+    materialUnsaved = false;
+    materialError.clear();
+}
+
+void EditorState::inspectNoAsset() {
+    inspectedAsset.clear();
+    inspectedMaterial.clear();
 }
 
 void EditorState::markMaterialChanged(const std::string_view label) {

@@ -45,6 +45,7 @@
 #include "core/asset/exceptions/AssetExceptions.hpp"
 #include "core/vfs/DirectorySource.hpp"
 #include "editor/panels/AssetKind.hpp"
+#include "editor/preview/AssetPreview.hpp"
 #include "editor/preview/ModelFile.hpp"
 #include "editor/preview/Subject.hpp"
 #include "editor/preview/Thumbnails.hpp"
@@ -127,12 +128,19 @@ class EditorPreviewTest : public ::testing::Test {
         return found;
     }
 
+    /// @brief Shows @p path in the preview for one frame.
+    void showAsset(const std::string& path, AssetKind kind) {
+        shown.show(path, kind, written, {300, 200});
+        shown.update(world(), assets.root(), renderer);
+    }
+
     const aylo::test::plugins::AssetsFolder assets;
     const std::shared_ptr<aylo::test::plugins::FakeBackendState> state{
         std::make_shared<aylo::test::plugins::FakeBackendState>()};
     aylo::ecs::App app{aylo::ecs::RunMode::kStandalone};
     aylo::test::plugins::FakeRenderer renderer{state};
     preview::Thumbnails thumbnails;
+    preview::AssetPreview shown;
     std::filesystem::file_time_type written;  ///< When the files say they were written.
 };
 }  // namespace
@@ -348,6 +356,9 @@ TEST_F(EditorPreviewTest, AMaterialOrAShaderThatCannotBeReadSaysWhy) {
     const preview::Thumbnails::Thumbnail thumbnail = makeThumbnail("broken.glsl", AssetKind::kShader);
     EXPECT_EQ(thumbnail.texture, cr::TextureId{});
     EXPECT_NE(thumbnail.error.find("nope"), std::string::npos);
+    showAsset("broken.glsl", AssetKind::kShader);
+    EXPECT_EQ(shown.getTexture(), cr::TextureId{});
+    EXPECT_NE(shown.getError().find("nope"), std::string::npos);
 }
 
 TEST_F(EditorPreviewTest, OnlyWhatCanBeSeenHasAThumbnail) {
@@ -488,4 +499,58 @@ TEST_F(EditorPreviewTest, WithoutPicturesOnlyTheImagesHaveOne) {
             thumbnails.update(world(), assets.root(), renderer);
         },
         [&] { return image.texture != cr::TextureId{}; });
+    showAsset("models/tri.gltf", AssetKind::kModel);
+    EXPECT_EQ(shown.getTexture(), cr::TextureId{});
+}
+
+TEST_F(EditorPreviewTest, TheInspectorTurnsAModelAndSaysWhatItIs) {
+    assets.writeTriangle();
+    runUntil([&] { showAsset("models/tri.gltf", AssetKind::kModel); },
+             [&] { return shown.getTexture() != cr::TextureId{}; });
+    EXPECT_TRUE(shown.isIn3D());
+    EXPECT_FALSE(shown.isLoading());
+    EXPECT_EQ(shown.getSize(), glm::uvec2(300, 200));
+    ASSERT_TRUE(shown.getFacts());
+    EXPECT_EQ(shown.getFacts()->triangles, 1U);
+    EXPECT_EQ(shown.getFacts()->vertices, 3U);
+
+    const glm::vec3 before = state->pictures.back().view3D.position;
+    const cr::TextureId texture = shown.getTexture();
+    shown.turn({100.0F, 0.0F});
+    showAsset("models/tri.gltf", AssetKind::kModel);
+    EXPECT_NE(state->pictures.back().view3D.position, before);
+    EXPECT_EQ(shown.getTexture(), texture);  // drawn over
+    shown.turn({0.0F, 100000.0F});
+    EXPECT_GT(shown.getOrbit().pitch, -1.58F);  // never over the top
+    shown.zoom(1000.0F);
+    EXPECT_LT(shown.getOrbit().zoom, 100.0F);
+
+    // Another file is seen from the front again; none, and everything is freed.
+    shown.show("models/tex.png", AssetKind::kImage, written, {300, 200});
+    EXPECT_FLOAT_EQ(shown.getOrbit().zoom, 1.0F);
+    shown.update(world(), assets.root(), renderer);
+    EXPECT_EQ(state->destroyedStaticMeshes.size(), 1U);
+    runUntil([&] { showAsset("models/tex.png", AssetKind::kImage); },
+             [&] { return shown.getTexture() != cr::TextureId{}; });
+    EXPECT_FALSE(shown.isIn3D());
+    EXPECT_EQ(shown.getFacts()->imageSize, glm::uvec2(2, 1));
+    const cr::TextureId image = shown.getTexture();
+    shown.update(world(), assets.root(), renderer);
+    EXPECT_EQ(shown.getTexture(), cr::TextureId{});
+    EXPECT_EQ(state->destroyedTextures.back(), image);
+}
+
+TEST_F(EditorPreviewTest, TheInspectorShowsAMaterialOnTheShapeChosen) {
+    assets.write("solid.glsl", kMeshShader);
+    assets.write("solid.material", R"({"shader": "solid.glsl"})");
+    runUntil([&] { showAsset("solid.material", AssetKind::kMaterial); },
+             [&] { return shown.getTexture() != cr::TextureId{}; });
+    const cr::StaticMeshId sphere = state->pictures.back().models.at(0).draw.mesh;
+    shown.setShape(preview::MaterialShape::kPlane);
+    const auto isOther = [&] { return state->pictures.back().models.at(0).draw.mesh != sphere; };
+    runUntil([&] { showAsset("solid.material", AssetKind::kMaterial); }, isOther);
+    // Drawn every frame: an edited value is seen at once.
+    const std::size_t drawn = state->pictures.size();
+    showAsset("solid.material", AssetKind::kMaterial);
+    EXPECT_EQ(state->pictures.size(), drawn + 1);
 }

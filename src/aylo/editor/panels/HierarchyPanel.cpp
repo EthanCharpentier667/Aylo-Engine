@@ -288,7 +288,7 @@ void drawNode(EditorState& state, TreeFrame& frame, std::uint32_t index) {
     const bool open = ImGui::TreeNodeEx("##node", flags, "%s", rename != nullptr ? "" : label.c_str());
     if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) {
         clickNode(state, frame, index);
-        state.inspectedMaterial.clear();
+        state.inspectNoAsset();
     }
     if (index != 0 && ImGui::BeginDragDropSource()) {
         ImGui::SetDragDropPayload(kNodePayload, &index, sizeof(index));
@@ -321,7 +321,7 @@ void drawEmptySpace(EditorState& state, TreeFrame& frame) {
     ImGui::InvisibleButton("##empty", {std::max(left.x, 1.0F), std::max(left.y, kLeast)});
     if (ImGui::IsItemClicked()) {
         state.selectNodes(std::array{0U});
-        state.inspectedMaterial.clear();
+        state.inspectNoAsset();
     }
     if (ImGui::BeginDragDropTarget()) {
         if (const ImGuiPayload* payload = heldPayload()) {
@@ -450,7 +450,7 @@ void drawEntityTree(EditorState& state, ecs::Entity entity) {
     const bool open = ImGui::TreeNodeEx("##entity", flags, "%s", label.c_str());
     if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) {
         state.selected = entity;
-        state.inspectedMaterial.clear();
+        state.inspectNoAsset();
     }
     if (open) {
         if (children != nullptr) {
@@ -480,7 +480,7 @@ void drawWorldTree(EditorState& state) {
             ImGui::PushID(static_cast<int>(entity.getIndex()));
             if (ImGui::Selectable(label.c_str(), entity == state.selected)) {
                 state.selected = entity;
-                state.inspectedMaterial.clear();
+                state.inspectNoAsset();
             }
             ImGui::PopID();
         }

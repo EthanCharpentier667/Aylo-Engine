@@ -31,6 +31,7 @@
 #include "aylo/ecs/world/World.hpp"
 #include "editor/EditorSession.hpp"
 #include "editor/EditorState.hpp"
+#include "editor/panels/AssetKind.hpp"
 #include "editor/panels/Panels.hpp"
 #include "editor/panels/SceneActions.hpp"
 #include "editor/scene/CameraCheck.hpp"
@@ -353,3 +354,20 @@ TEST_F(EditorObjectTest, TellsWhenNoCameraShowsTheWorld) {
     static_cast<void>(shape);
 }
 }  // namespace
+
+TEST_F(EditorObjectTest, TheInspectorShowsAFileUntilANodeOrASceneIsOpened) {
+    editor->inspectAsset("hero.png", panels::AssetKind::kImage);
+    EXPECT_EQ(editor->inspectedAsset, "hero.png");
+    EXPECT_TRUE(editor->inspectedMaterial.empty());
+    editor->materialUnsaved = true;
+    editor->inspectAsset("paint.material", panels::AssetKind::kMaterial);
+    EXPECT_EQ(editor->inspectedMaterial, "paint.material");  // edited there
+    EXPECT_FALSE(editor->materialUnsaved);
+    editor->materialUnsaved = true;
+    editor->inspectAsset("paint.material", panels::AssetKind::kMaterial);
+    EXPECT_TRUE(editor->materialUnsaved);  // the same one: nothing changes
+
+    panels::openScene(*editor, "level.scene");
+    EXPECT_TRUE(editor->inspectedAsset.empty());
+    EXPECT_TRUE(editor->inspectedMaterial.empty());
+}

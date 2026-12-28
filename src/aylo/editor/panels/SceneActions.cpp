@@ -158,7 +158,7 @@ bool changeScene(EditorState& state, const std::string& label,
         }
         scene::commit(*state.world, std::move(ordered.capsule));
         state.selectNodes(nodes);  // after the commit: the selection belongs to the new version
-        state.inspectedMaterial.clear();
+        state.inspectNoAsset();
         state.markEditedUnsaved(label);
         return true;
     } catch (const capsule::exceptions::CapsuleException& error) {

@@ -108,6 +108,9 @@ AYLO_EDITOR_API void drawInspectorPanel(EditorState& state);
 /// change it), the shader's uniforms by type, starting from its defaults, and its textures (drop an image), applied at
 /// once to every drawing using it; Save writes the file.
 AYLO_EDITOR_API void drawMaterialInspector(EditorState& state);
+/// @brief The Inspector's view of a file of the assets (EditorState::inspectedAsset): what it is, the material edited
+/// if it is one, and at the bottom, in a part whose height can be dragged, its picture (preview::AssetPreview).
+AYLO_EDITOR_API void drawAssetInspector(EditorState& state);
 /// @brief Writes the material the Inspector shows to its file.
 AYLO_EDITOR_API void saveMaterial(EditorState& state);
 /// @brief The Assets panel: the files of the game's assets, to open a scene, make new scenes, actors and folders,
