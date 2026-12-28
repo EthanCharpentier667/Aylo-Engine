@@ -12,6 +12,7 @@
 #include <string_view>
 #include <vector>
 
+#include "aylo/ecs/type/Field.hpp"
 #include "aylo/ecs/type/TypeInfo.hpp"
 #include "editor/Export.hpp"
 
@@ -75,6 +76,11 @@ class AYLO_EDITOR_API ValueCopy {
 AYLO_EDITOR_API void assignValue(const ecs::TypeInfo& type, std::span<std::byte> target,
                                  std::span<const std::byte> source);
 
+/// @brief Gives @p field of the live value @p target what it is in @p source, another live value of the same type: what
+/// "Reset" in the menu of a field does.
+AYLO_EDITOR_API void copyField(const ecs::FieldInfo& field, std::span<std::byte> target,
+                               std::span<const std::byte> source);
+
 /// @return Whether @p name is a component the editor never shows, adds or removes: the hierarchy (Parent, Children,
 /// set by the tree), what a capsule's spawn sets (CapsuleInstance) and, in a scene, what the node itself gives
 /// (Name, its name) or the engine computes (GlobalTransform2D).
@@ -89,8 +95,10 @@ AYLO_EDITOR_API void assignValue(const ecs::TypeInfo& type, std::span<std::byte>
 /// node dropped from the Hierarchy, and "(missing)" when it names a node the capsule no longer has.
 /// @param capsule The capsule whose node @p value belongs to; null for a value of the world (an entity field is then
 /// shown, not edited).
+/// @param base A live value of the same type each field can be reset to, by its menu (a right-click); empty: no menu.
 /// @return Whether a field changed.
 AYLO_EDITOR_API bool editFields(ecs::World& world, const ecs::TypeInfo& type, std::span<std::byte> value,
-                                const plugins::capsule::Capsule* capsule = nullptr);
+                                const plugins::capsule::Capsule* capsule = nullptr,
+                                std::span<const std::byte> base = {});
 
 }  // namespace aylo::editor::panels

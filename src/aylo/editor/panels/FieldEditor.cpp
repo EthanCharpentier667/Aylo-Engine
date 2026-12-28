@@ -341,19 +341,41 @@ bool editText(const ecs::FieldInfo& field, std::span<std::byte> value) {
     return true;
 }
 
+/// @brief The menu of the field shown last, that resets it to what it is in @p base; none if @p base is empty.
+/// @return Whether the user reset it.
+bool resetMenu(const ecs::FieldInfo& field, std::span<std::byte> value, std::span<const std::byte> base) {
+    if (base.empty() || !ImGui::BeginPopupContextItem("##field")) {
+        return false;
+    }
+    const bool reset = ImGui::MenuItem(std::format("Reset {}", field.name).c_str());
+    if (reset) {
+        copyField(field, value, base);
+    }
+    ImGui::EndPopup();
+    return reset;
+}
+
 /// @brief Shows a list field: each item with the widget of its type, with buttons to move it up or down or remove it,
 /// and one to add an item at the end (the type's zero value: 0, false, "", none).
 bool editList(ecs::World& world, const ecs::FieldInfo& field, std::span<std::byte> value,
-              const plugins::capsule::Capsule* capsule) {
+              const plugins::capsule::Capsule* capsule, std::span<const std::byte> base) {
     if (field.type == ecs::FieldType::kText) {
-        return editText(field, value);
+        const bool edited = editText(field, value);
+        return resetMenu(field, value, base) || edited;
     }
     void* list = value.subspan(field.offset).data();
     const std::size_t size = ecs::getFieldLayout(field.type).size;
     const std::span<const std::byte> elements = field.list->elements(list);
     std::vector<std::byte> items{elements.begin(), elements.end()};
     const std::size_t count = items.size() / size;
-    if (!ImGui::TreeNode(std::format("{} [{}]###{}", field.name, count, field.name).c_str())) {
+    const bool open = ImGui::TreeNode(std::format("{} [{}]###{}", field.name, count, field.name).c_str());
+    if (resetMenu(field, value, base)) {
+        if (open) {
+            ImGui::TreePop();
+        }
+        return true;
+    }
+    if (!open) {
         return false;
     }
     bool changed = false;
@@ -423,6 +445,16 @@ std::span<const std::byte> DefaultValue::getBytes() const noexcept {
     return std::as_bytes(std::span{_storage}).first(_type->size);
 }
 
+void copyField(const ecs::FieldInfo& field, std::span<std::byte> target, std::span<const std::byte> source) {
+    if (field.list != nullptr) {
+        const std::span<const std::byte> elements = field.list->elements(source.subspan(field.offset).data());
+        field.list->assign(target.subspan(field.offset).data(), elements);
+        return;
+    }
+    const std::size_t size = static_cast<std::size_t>(ecs::getFieldLayout(field.type).size) * field.count;
+    std::ranges::copy(source.subspan(field.offset, size), target.subspan(field.offset, size).begin());
+}
+
 bool isHiddenComponent(std::string_view name, bool inScene) noexcept {
     if (name == "aylo.Parent" || name == "aylo.Children" || name == "aylo.CapsuleInstance" || name == "aylo.Disabled") {
         return true;
@@ -467,12 +499,12 @@ void assignValue(const ecs::TypeInfo& type, std::span<std::byte> target, std::sp
 }
 
 bool editFields(ecs::World& world, const ecs::TypeInfo& type, std::span<std::byte> value,
-                const plugins::capsule::Capsule* capsule) {
+                const plugins::capsule::Capsule* capsule, std::span<const std::byte> base) {
     bool changed = false;
     for (const ecs::FieldInfo& field : type.fields) {
         if (field.list != nullptr) {
             ImGui::PushID(field.name.c_str());
-            changed = editList(world, field, value, capsule) || changed;
+            changed = editList(world, field, value, capsule, base) || changed;
             ImGui::PopID();
             continue;
         }
@@ -488,6 +520,7 @@ bool editFields(ecs::World& world, const ecs::TypeInfo& type, std::span<std::byt
                 std::memcpy(value.subspan(offset, size).data(), scratch.data(), size);
                 changed = true;
             }
+            changed = resetMenu(field, value, base) || changed;
             ImGui::PopID();
         }
     }
