@@ -8,9 +8,11 @@
 #pragma once
 
 #include <glm/ext/vector_uint2.hpp>
+#include <optional>
 #include <string>
 
 #include "aylo/contract/platform/Export.hpp"
+#include "aylo/contract/platform/WindowPlacement.hpp"
 #include "core/config/Settings.hpp"
 
 namespace aylo::contract::platform {
@@ -29,6 +31,10 @@ struct AYLO_CONTRACT_PLATFORM_API WindowConfig {
     /// @brief The window system, on Linux: "auto" (Wayland in a Wayland session, X11 otherwise or if Wayland fails),
     /// "x11" or "wayland". Elsewhere there is only one, and this is not read.
     std::string system = "auto";
+    /// @brief Where a tool wants its window (the editor, back where it was): it replaces `size`, and the window is then
+    /// neither fullscreen nor of a fixed size, whatever the game asks for its own. No setting gives it. A position on
+    /// no screen (one unplugged since) is ignored.
+    std::optional<WindowPlacement> placement;
 
     /// @brief Reads the keys `size` ({width, height}), `title`, `resizable`, `fullscreen`, `system` and
     /// `captureCursor`; the missing ones keep their default.

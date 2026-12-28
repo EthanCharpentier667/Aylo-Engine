@@ -51,6 +51,9 @@ An `.actor` named there opens alone (see below).
 | **Plugins** | The plugins your game loaded, in build order, each with its kind (engine or game), the plugins it needs and those that need it; a filter; and the plugins available but not loaded |
 | **Export** | Opened by **File**, **Export...**: exports your game as a player gets it, as `tools/aylo-export` does (see [Shipping your game](shipping.md)) |
 
+The window opens where you left it, at the size you gave it, also when your project is loaded again: `window.size` and
+`window.fullscreen` are for your players, not for the editor.
+
 Drag a panel by its tab to dock it elsewhere. The editor remembers where they are, and **View**, **Reset layout** docks
 them as they were the first time. **File**, **Save scene** (Ctrl+S) saves the scene; **File**, **Quit** closes the editor.
 **Edit**, **Undo** (Ctrl+Z) and **Redo** (Ctrl+Shift+Z or Ctrl+Y) go back and forth through your changes to the scene or

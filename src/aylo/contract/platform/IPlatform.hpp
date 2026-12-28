@@ -9,11 +9,13 @@
 
 #include <glm/ext/vector_float2.hpp>
 #include <glm/ext/vector_uint2.hpp>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "aylo/contract/platform/WindowConfig.hpp"
+#include "aylo/contract/platform/WindowPlacement.hpp"
 #include "aylo/contract/platform/event/Event.hpp"
 #include "core/Export.hpp"
 
@@ -61,6 +63,10 @@ class AYLO_HEADER_ONLY_API IPlatform {
 
     /// @brief Changes the window size, in screen coordinates.
     virtual void setSize(glm::uvec2 size) = 0;
+
+    /// @return Where the window is, to open another one there (WindowConfig::placement); nothing from a platform that
+    /// cannot tell, or before init().
+    [[nodiscard]] virtual std::optional<WindowPlacement> getPlacement() const { return std::nullopt; }
 
     /// @brief Creates the window. Called once by the engine, after initLoader().
     virtual void init(const WindowConfig& config) = 0;

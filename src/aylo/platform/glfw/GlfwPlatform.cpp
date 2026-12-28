@@ -10,10 +10,14 @@
 #define GLFW_INCLUDE_VULKAN
 #include <GLFW/glfw3.h>
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <glm/ext/vector_double2.hpp>
 #include <glm/ext/vector_float2.hpp>
+#include <glm/ext/vector_int2.hpp>
 #include <glm/ext/vector_uint2.hpp>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -21,6 +25,7 @@
 #include <vector>
 
 #include "aylo/contract/platform/WindowConfig.hpp"
+#include "aylo/contract/platform/WindowPlacement.hpp"
 #include "aylo/contract/platform/event/Event.hpp"
 #include "exceptions/WindowExceptions.hpp"
 
@@ -70,6 +75,49 @@ void GlfwPlatform::setSize(glm::uvec2 size) {
     glfwSetWindowSize(_window, static_cast<int>(size.x), static_cast<int>(size.y));
 }
 
+std::optional<contract::platform::WindowPlacement> GlfwPlatform::getPlacement() const {
+    if (_window == nullptr) {
+        return std::nullopt;
+    }
+    contract::platform::WindowPlacement placement{
+        .size = getWindowSize(),
+        .position = std::nullopt,
+        .maximized = glfwGetWindowAttrib(_window, GLFW_MAXIMIZED) == GLFW_TRUE};
+    if (glfwGetPlatform() != GLFW_PLATFORM_WAYLAND) {
+        glm::ivec2 position{0};
+        glfwGetWindowPos(_window, &position.x, &position.y);
+        placement.position = position;
+    }
+    return placement;
+}
+
+namespace {
+/// @return Whether a window whose top left corner is at @p position can be reached: some screen shows that corner.
+bool isOnAScreen(glm::ivec2 position) {
+    int count = 0;
+    GLFWmonitor** monitors = glfwGetMonitors(&count);
+    if (monitors == nullptr) {
+        return false;
+    }
+    return std::ranges::any_of(std::span{monitors, static_cast<std::size_t>(count)}, [position](GLFWmonitor* monitor) {
+        glm::ivec2 corner{0};
+        glm::ivec2 size{0};
+        glfwGetMonitorWorkarea(monitor, &corner.x, &corner.y, &size.x, &size.y);
+        return position.x >= corner.x && position.y >= corner.y && position.x < corner.x + size.x &&
+               position.y < corner.y + size.y;
+    });
+}
+
+/// @brief Sets the hints that open the next window at @p placement.
+void hintPlacement(const contract::platform::WindowPlacement& placement) {
+    glfwWindowHint(GLFW_MAXIMIZED, placement.maximized ? GLFW_TRUE : GLFW_FALSE);
+    if (placement.position && isOnAScreen(*placement.position)) {
+        glfwWindowHint(GLFW_POSITION_X, placement.position->x);
+        glfwWindowHint(GLFW_POSITION_Y, placement.position->y);
+    }
+}
+}  // namespace
+
 #ifdef __linux__
 namespace {
 /// @return The GLFW_PLATFORM hint for a WindowConfig::system: any for "auto".
@@ -107,11 +155,14 @@ void GlfwPlatform::init(const contract::platform::WindowConfig& config) {
     _title = config.title;
 
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
-    glfwWindowHint(GLFW_RESIZABLE, config.resizable ? GLFW_TRUE : GLFW_FALSE);
+    glfwWindowHint(GLFW_RESIZABLE, config.resizable || config.placement ? GLFW_TRUE : GLFW_FALSE);
 
     GLFWmonitor* monitor = nullptr;
     glm::uvec2 size = config.size;
-    if (config.fullscreen) {
+    if (config.placement) {
+        size = config.placement->size;
+        hintPlacement(*config.placement);
+    } else if (config.fullscreen) {
         monitor = glfwGetPrimaryMonitor();
         if (const GLFWvidmode* mode = glfwGetVideoMode(monitor); mode != nullptr) {
             size = {static_cast<unsigned int>(mode->width), static_cast<unsigned int>(mode->height)};

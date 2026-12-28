@@ -7,6 +7,7 @@ milestone is an alpha release; each epic has an issue in this repository, its ta
 | Milestone | Epics | Gives a game |
 |---|---|---|
 | `0.2.0-alpha` | [Skeletal animation](animation/design.md) (#227, all but ANIM-16) | Animated 3D characters driven by a state machine, edited in the editor |
+| `0.2.2-alpha` | Editor authoring (ED) | A first scene made in the editor alone: create, drag, preview |
 | `0.3.0-alpha` | 3D physics for levels (PHY3), rendering at scale (RND), ANIM-16 ragdoll | 3D levels made of meshes, linked bodies, scenes with many objects |
 | `0.4.0-alpha` | Gameplay services (GPL) | Pathfinding, translated games, local multiplayer with gamepads, rebinding |
 | `0.5.0-alpha` | Robustness and tooling (TOOL), renderer internals (GPU) | Fewer crashes, measured performance, rendering tests in CI |
@@ -83,3 +84,28 @@ Done only when a measurement asks for it (TOOL-02).
 | GPU-04 (#282) | Bindless textures (descriptor indexing): sprites of several atlases in one draw | GPU-02 | rtype#53 |
 | GPU-05 (#283) | Indexed indirect draws and buffer device addresses, for GPU-driven culling | RND-02, GPU-02 | rtype#51 |
 | GPU-06 (#284) | Multithreaded command recording, if recording is the bottleneck | GPU-02 | rtype#59 |
+
+## Editor authoring (ED), `0.2.2-alpha`
+
+Epic #359.
+
+Found on 2026-12-27 by making a game from an empty project with the launcher and the editor. ED-01 to ED-05 (#190) are
+done.
+
+| Id | Task | Blocked by | Was |
+|---|---|---|---|
+| ED-06 (#360) | `aylo-init <name>`: a new game from a template, which bears its name | | |
+| ED-07 (#361) | The empty game opens in the editor on an empty scene, which the game loads too | | |
+| ED-08 (#362) | The editor's window keeps its size and place when `project.luau` is saved | | |
+| ED-09 (#363) | The Scene panel says that no scene is open, and offers to open or make one | | |
+| ED-10 (#364) | The Game panel says that no camera draws the scene | | |
+| ED-11 (#365) | Hierarchy: create from the empty space, rename in place, cut, copy and paste | | |
+| ED-12 (#366) | Hierarchy: reorder siblings by dragging, and drag several nodes | | |
+| ED-13 (#367) | A node dragged from the Hierarchy to the Assets becomes a capsule | | |
+| ED-14 (#368) | A model, an image or another asset dropped in the scene becomes a node that shows it | | |
+| ED-15 (#369) | Built-in meshes: cube, sphere, plane, cylinder, capsule | | |
+| ED-16 (#370) | Hierarchy: a Create menu of 3D objects, 2D objects, lights, cameras and UI | ED-11, ED-15 | |
+| ED-17 (#371), `0.3.0-alpha` | Terrain: a height map drawn as a mesh, with its collider, from the Create menu | ED-16, PHY3-01 | |
+| ED-18 (#372) | A 3D capsule opened alone is shown in 3D | | |
+| ED-19 (#373) | Thumbnails of the images, materials, shaders, models and capsules in the Assets panel | | |
+| ED-20 (#374) | A preview of the selected asset in the Inspector | ED-19 | |

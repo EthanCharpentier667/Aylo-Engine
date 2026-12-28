@@ -21,6 +21,7 @@
 
 #include "aylo/contract/platform/IPlatform.hpp"
 #include "aylo/contract/platform/WindowConfig.hpp"
+#include "aylo/contract/platform/WindowPlacement.hpp"
 #include "aylo/contract/platform/event/Event.hpp"
 #include "aylo/contract/platform/exceptions/PlatformExceptions.hpp"
 #include "aylo/contract/renderer/IRenderer.hpp"
@@ -54,25 +55,27 @@ namespace aylo::test::plugins {
 struct FakeBackendState {
     std::vector<std::vector<aylo::contract::platform::Event>> frames;  ///< The events each poll returns, in order.
     glm::uvec2 framebufferSize{800, 600};                              ///< 0x0 while minimized.
-    glm::vec2 contentScale{1.0F, 1.0F};                ///< What getContentScale() returns: 2 for a screen set to 200%.
-    bool open{true};                                   ///< Cleared to close the window.
-    int closeAfterPolls{-1};                           ///< Closes the window after this many polls (-1: never).
-    int initCount{0};                                  ///< platform.init() calls.
-    int polls{0};                                      ///< pollEvents() calls.
-    int waits{0};                                      ///< waitEvents() calls.
-    int beginFrames{0};                                ///< renderer.beginFrame() calls.
-    int endFrames{0};                                  ///< renderer.endFrame() calls.
-    std::vector<bool> cursorLocks;                     ///< Every platform.setCursorLocked() call.
-    aylo::contract::renderer::Color clearColor{0.0F};  ///< The last clear colour.
-    std::vector<glm::uvec2> resizes;                   ///< Every renderer.resize() call.
-    std::vector<aylo::contract::renderer::TextureDesc> createdTextures;         ///< Every createTexture() desc.
-    std::vector<std::vector<std::byte>> createdPixels;                          ///< Every createTexture() pixels.
-    std::vector<aylo::contract::renderer::TextureId> destroyedTextures;         ///< Every destroy() call.
-    std::vector<aylo::contract::renderer::View> views;                          ///< Every setView() call.
-    std::vector<aylo::contract::renderer::View3D> views3D;                      ///< Every setView3D() call.
-    std::vector<aylo::contract::renderer::Lines3D> lines3D;                     ///< Every drawLines3D() call.
-    bool draws3D{true};                                                         ///< What supports3D() returns.
-    bool lights3D{true};                                                        ///< What supportsLights3D() returns.
+    glm::vec2 contentScale{1.0F, 1.0F};             ///< What getContentScale() returns: 2 for a screen set to 200%.
+    bool open{true};                                ///< Cleared to close the window.
+    int closeAfterPolls{-1};                        ///< Closes the window after this many polls (-1: never).
+    int initCount{0};                               ///< platform.init() calls.
+    aylo::contract::platform::WindowConfig window;  ///< The last platform.init() config.
+    std::optional<aylo::contract::platform::WindowPlacement> placement;  ///< What getPlacement() returns.
+    int polls{0};                                                        ///< pollEvents() calls.
+    int waits{0};                                                        ///< waitEvents() calls.
+    int beginFrames{0};                                                  ///< renderer.beginFrame() calls.
+    int endFrames{0};                                                    ///< renderer.endFrame() calls.
+    std::vector<bool> cursorLocks;                                       ///< Every platform.setCursorLocked() call.
+    aylo::contract::renderer::Color clearColor{0.0F};                    ///< The last clear colour.
+    std::vector<glm::uvec2> resizes;                                     ///< Every renderer.resize() call.
+    std::vector<aylo::contract::renderer::TextureDesc> createdTextures;  ///< Every createTexture() desc.
+    std::vector<std::vector<std::byte>> createdPixels;                   ///< Every createTexture() pixels.
+    std::vector<aylo::contract::renderer::TextureId> destroyedTextures;  ///< Every destroy() call.
+    std::vector<aylo::contract::renderer::View> views;                   ///< Every setView() call.
+    std::vector<aylo::contract::renderer::View3D> views3D;               ///< Every setView3D() call.
+    std::vector<aylo::contract::renderer::Lines3D> lines3D;              ///< Every drawLines3D() call.
+    bool draws3D{true};                                                  ///< What supports3D() returns.
+    bool lights3D{true};                                                 ///< What supportsLights3D() returns.
     std::vector<std::vector<aylo::contract::renderer::Light3D>> lightFrames;    ///< Every setLights3D() call's lights.
     std::vector<aylo::contract::renderer::Environment3D> environments;          ///< Every setLights3D() call's ambient.
     std::vector<aylo::contract::renderer::StaticMeshDesc> createdStaticMeshes;  ///< Every createStaticMesh() call.
@@ -124,6 +127,10 @@ class FakePlatform : public aylo::contract::platform::IPlatform {
     void init(const aylo::contract::platform::WindowConfig& config) override {
         _title = config.title;
         ++_state->initCount;
+        _state->window = config;
+    }
+    [[nodiscard]] std::optional<aylo::contract::platform::WindowPlacement> getPlacement() const override {
+        return _state->placement;
     }
     [[nodiscard]] std::vector<aylo::contract::platform::Event> pollEvents() override {
         ++_state->polls;

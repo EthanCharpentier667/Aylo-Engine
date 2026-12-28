@@ -23,6 +23,7 @@
 
 #include "EditorState.hpp"
 #include "aylo/contract/platform/IPlatform.hpp"
+#include "aylo/contract/platform/WindowPlacement.hpp"
 #include "aylo/contract/platform/event/Event.hpp"
 #include "aylo/contract/renderer/IRenderer.hpp"
 #include "aylo/ecs/app/App.hpp"
@@ -40,6 +41,7 @@
 #include "editor/play/PlaySession.hpp"
 #include "editor/scene/Isolation.hpp"
 #include "editor/shell/TextEditor.hpp"
+#include "editor/shell/WindowFile.hpp"
 #include "plugins/capsule/CapsulePlugin.hpp"
 #include "plugins/graphics/CursorCapture.hpp"
 #include "plugins/graphics/GraphicsPlugin.hpp"
@@ -54,7 +56,8 @@ constexpr float kRightShare = 0.25F;   ///< Share of what is left the Inspector 
 constexpr float kBottomShare = 0.25F;  ///< Share of what is left the Assets and the Stats take.
 constexpr int kLayoutVersion =
     10;  ///< Raised when the panels change, so a kept layout is not read with the wrong ones.
-constexpr float kFallbackFrame = 1.0F / 60.0F;  ///< The duration of the first frame, which has no previous one.
+constexpr const char* kWindowFile = "window.txt";  ///< Where the window's placement is kept, next to the layout.
+constexpr float kFallbackFrame = 1.0F / 60.0F;     ///< The duration of the first frame, which has no previous one.
 
 /// @return Where the layout of the panels is kept: the user's cache, as the editor is a tool and not a game's data.
 std::filesystem::path layoutFilePath() {
@@ -134,6 +137,37 @@ void beginFrameIo(EditorState& state, contract::platform::IPlatform& platform) {
     state.frameCursor = (state.frameCursor + 1) % state.frameTimes.size();
 }
 
+/// @brief Keeps where the window is, for the next App (a rebuild makes a new window) and, when it moved or changed
+/// size, for the next run.
+void keepWindow(EditorState& state, const contract::platform::IPlatform& platform) {
+    const std::optional<contract::platform::WindowPlacement> current = platform.getPlacement();
+    if (!current) {
+        return;
+    }
+    std::optional<contract::platform::WindowPlacement>& kept = state.session->window;
+    const contract::platform::WindowPlacement next = shell::keepPlacement(kept.value_or(shell::kFirstWindow), *current);
+    if (kept == next) {
+        return;
+    }
+    kept = next;
+    state.windowChanged = true;
+}
+
+/// @brief Writes the kept placement once the window is still: not at every pixel of a drag.
+void writeWindow(EditorState& state) {
+    constexpr double kStillFor = 0.5;  // seconds
+    if (std::exchange(state.windowChanged, false)) {
+        state.windowMovedAt = state.lastTime;
+        state.windowUnwritten = true;
+    }
+    if (state.windowUnwritten && state.lastTime - state.windowMovedAt >= kStillFor) {
+        state.windowUnwritten = false;
+        if (!state.windowFile.empty() && state.session->window) {
+            shell::writeWindowFile(state.windowFile, *state.session->window);
+        }
+    }
+}
+
 /// @brief The tool frame: builds the panels of the editor and hands their mesh to the renderer, over the window.
 /// @brief Lends the cursor to the game only in its Game panel: while it plays, the panel has the focus and Escape did
 /// not free it; tells the input bridge whether the game holds it captured, and the user how to get it back.
@@ -170,6 +204,8 @@ void runFrame(EditorState& state, contract::platform::IPlatform& platform, contr
         platform.setTitle(std::exchange(state.windowTitle, {}));
     }
     beginFrameIo(state, platform);
+    keepWindow(state, platform);
+    writeWindow(state);
     ImGui::NewFrame();
     panels::drawToolbar(state, platform);
     drawDockspace(state);
@@ -217,8 +253,11 @@ void EditorPlugin::build(ecs::App& app) {
     if (!_options.session) {
         _options.session = std::make_shared<EditorSession>(_options.captureOutput);
     }
-    const auto state =
-        std::make_shared<EditorState>(app, _options.layoutFile.value_or(layoutFilePath()), _options.session);
+    const std::filesystem::path layoutFile = _options.layoutFile.value_or(layoutFilePath());
+    const auto state = std::make_shared<EditorState>(app, layoutFile, _options.session);
+    if (!layoutFile.empty()) {
+        state->windowFile = layoutFile.parent_path() / kWindowFile;
+    }
     state->session->prompt.forget();  // the modules are new: what was kept for completion is not theirs
     play::OnlinePlay& online = state->session->online;
     if (online.isActive() && app.getSchedules().getRunMode() == ecs::RunMode::kClient) {
@@ -247,6 +286,11 @@ void EditorPlugin::build(ecs::App& app) {
     // The graphics plugin, which this one requires, inserted both hooks; they live and die with this App.
     resources.getMut<plugins::graphics::PlatformEventFilter>()->filter =
         [input = state->input](contract::platform::Event& event) { return input->filter(event); };
+    // The window is the editor's, not the game's: where the previous App's was, else where the last run left it.
+    if (!state->session->window) {
+        state->session->window = shell::readWindowFile(state->windowFile).value_or(shell::kFirstWindow);
+    }
+    resources.getMut<plugins::graphics::ToolFrame>()->window = state->session->window;
     resources.getMut<plugins::graphics::ToolFrame>()->draw = [state](contract::platform::IPlatform& platform,
                                                                      contract::renderer::IRenderer& renderer) {
         runFrame(*state, platform, renderer);

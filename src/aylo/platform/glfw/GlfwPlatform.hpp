@@ -11,12 +11,14 @@
 #include <cstddef>
 #include <glm/ext/vector_float2.hpp>
 #include <glm/ext/vector_uint2.hpp>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "aylo/contract/platform/IPlatform.hpp"
 #include "aylo/contract/platform/WindowConfig.hpp"
+#include "aylo/contract/platform/WindowPlacement.hpp"
 #include "aylo/contract/platform/event/Event.hpp"
 #include "aylo/contract/platform/input/Key.hpp"
 #include "aylo/platform/glfw/Export.hpp"
@@ -54,6 +56,8 @@ class AYLO_PLATFORM_GLFW_API GlfwPlatform final : public contract::platform::IPl
     [[nodiscard]] const std::string& getTitle() const override;
     void setTitle(const std::string& title) override;
     void setSize(glm::uvec2 size) override;
+    /// @return Where the window is (no position under Wayland, which does not tell it); nothing before init().
+    [[nodiscard]] std::optional<contract::platform::WindowPlacement> getPlacement() const override;
 
     /// @throws GLFWWindowException If GLFW or the window cannot be initialized, or init() was already called.
     void init(const contract::platform::WindowConfig& config) override;

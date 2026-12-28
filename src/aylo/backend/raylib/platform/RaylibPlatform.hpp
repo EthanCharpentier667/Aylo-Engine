@@ -10,12 +10,14 @@
 #include <array>
 #include <cstddef>
 #include <glm/ext/vector_uint2.hpp>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "aylo/contract/platform/IPlatform.hpp"
 #include "aylo/contract/platform/WindowConfig.hpp"
+#include "aylo/contract/platform/WindowPlacement.hpp"
 #include "aylo/contract/platform/event/Event.hpp"
 #include "aylo/contract/platform/input/Key.hpp"
 #include "backend/raylib/Export.hpp"
@@ -42,6 +44,8 @@ class AYLO_BACKEND_RAYLIB_API RaylibPlatform final : public contract::platform::
     [[nodiscard]] const std::string& getTitle() const override;
     void setTitle(const std::string& title) override;
     void setSize(glm::uvec2 size) override;
+    /// @return Where the window is (as raylib tells it); nothing before init().
+    [[nodiscard]] std::optional<contract::platform::WindowPlacement> getPlacement() const override;
     /// @throws std::runtime_error If called twice, or if raylib cannot open the window.
     void init(const contract::platform::WindowConfig& config) override;
     [[nodiscard]] std::vector<contract::platform::Event> pollEvents() override;

@@ -11,6 +11,7 @@
 #include <optional>
 #include <string>
 
+#include "aylo/contract/platform/WindowPlacement.hpp"
 #include "editor/Export.hpp"
 #include "editor/console/ConsoleLog.hpp"
 #include "editor/console/OutputCapture.hpp"
@@ -53,6 +54,8 @@ struct AYLO_EDITOR_API EditorSession {
     shipping::ExportPanelState exportPanel;  ///< What the Export panel remembers.
     /// What was being edited, kept at the end of each frame spent editing; the next App's editor opens it again.
     std::optional<scene::KeptEditor> kept;
+    /// Where the editor's window is, for the window of the next App; none before the first one opened.
+    std::optional<contract::platform::WindowPlacement> window;
 };
 
 }  // namespace aylo::editor
