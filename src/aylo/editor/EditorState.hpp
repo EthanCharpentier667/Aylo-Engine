@@ -19,6 +19,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <variant>
 #include <vector>
 
 #include "aylo/contract/platform/IPlatform.hpp"
@@ -115,6 +116,20 @@ struct InnerSelection {
     std::uint32_t instance{0};            ///< The node of it that is the instance.
     std::vector<std::uint32_t> path;      ///< The way to the node from there (scene::findInner()).
 };
+
+/// @brief A node the Inspector is locked on: found again by its path once the tree of its capsule changed.
+struct LockedNode {
+    plugins::capsule::CapsuleId capsule;  ///< The capsule that has it.
+    std::uint32_t node{0};                ///< Its index, in that version of the capsule.
+    std::uint32_t version{0};             ///< The version of the capsule the index is of.
+    std::string path;                     ///< The path of the node in the capsule ("Boss/Turret"); ".": the root.
+};
+
+/// @brief The Inspector is locked on the file it shows (EditorState::inspectedAsset).
+struct LockedAsset {};
+
+/// @brief What the Inspector keeps showing whatever is selected: a node, a file, or an entity while playing.
+using InspectorLock = std::variant<LockedNode, LockedAsset, ecs::Entity>;
 
 /// @brief A node being renamed in place in the Hierarchy.
 struct NodeRename {
@@ -214,6 +229,7 @@ struct AYLO_EDITOR_API EditorState {
     std::string assetSelected;                      ///< The file or folder selected in the Assets panel; "": none.
     std::string inspectedAsset;  ///< The file the Inspector shows, in the assets; "": none (a node or an entity).
     panels::AssetKind inspectedKind{panels::AssetKind::kOther};  ///< What that file is.
+    std::optional<InspectorLock> inspectorLock;  ///< What the Inspector is locked on; none: it shows what is selected.
     std::string inspectedMaterial;           ///< The same file, when it is a `.material`, edited there; "": it is not.
     bool materialUnsaved{false};             ///< Whether it changed since it was read or saved.
     std::string materialError;               ///< Why it could not be read; "": it could.
@@ -329,11 +345,24 @@ struct AYLO_EDITOR_API EditorState {
     /// named @p label ("Move 'ship'") if it starts one.
     void markEditedUnsaved(std::string_view label = {});
 
-    /// @brief Has the Inspector show the file @p path of the assets, of @p kind, in place of the node or the entity.
+    /// @brief Has the Inspector show the file @p path of the assets, of @p kind, in place of the node or the entity;
+    /// nothing while it is locked.
     void inspectAsset(const std::string& path, panels::AssetKind kind);
 
-    /// @brief Has the Inspector go back to the node or the entity selected.
+    /// @brief Has the Inspector go back to the node or the entity selected; nothing while it is locked.
     void inspectNoAsset();
+
+    /// @brief Locks the Inspector on what it shows: the file, the node selected, or the entity selected while playing.
+    /// Selecting something else then leaves it there, until unlockInspector().
+    void lockInspector();
+
+    /// @brief Has the Inspector show what is selected again.
+    void unlockInspector();
+
+    /// @return The node of the edited capsule the Inspector shows: the one it is locked on, else the one selected;
+    /// nothing if none is, or if it is locked on something else.
+    /// @details Unlocks it when the node it was locked on is gone. A node renamed or moved in the tree is followed.
+    [[nodiscard]] std::optional<std::uint32_t> resolveInspectedNode();
 
     /// @brief Notes that the material the Inspector shows changed: it is not saved, and the change can be undone.
     void markMaterialChanged(std::string_view label);

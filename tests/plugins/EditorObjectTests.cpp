@@ -17,6 +17,7 @@
 #include <iterator>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -32,10 +33,13 @@
 #include "aylo/ecs/resource/Resources.hpp"
 #include "aylo/ecs/schedule/RunMode.hpp"
 #include "aylo/ecs/system/Side.hpp"
+#include "aylo/ecs/type/Field.hpp"
 #include "aylo/ecs/world/World.hpp"
+#include "core/asset/AssetId.hpp"
 #include "editor/EditorSession.hpp"
 #include "editor/EditorState.hpp"
 #include "editor/panels/AssetKind.hpp"
+#include "editor/panels/FieldEditor.hpp"
 #include "editor/panels/Panels.hpp"
 #include "editor/panels/SceneActions.hpp"
 #include "editor/scene/CameraCheck.hpp"
@@ -512,4 +516,71 @@ TEST_F(EditorInstanceTest, SelectingANodeLeavesTheOneInsideAnInstance) {
     EXPECT_EQ(editor->selectedNode, first);
     editor->selectNodes(std::array{first});
     EXPECT_FALSE(editor->selectedInner);
+}
+
+TEST_F(EditorInstanceTest, ALockedInspectorKeepsItsNode) {
+    const std::uint32_t first = *level().findNode("crate");
+    const std::uint32_t second = *level().findNode("crate2");
+    editor->selectNodes(std::array{first});
+    editor->lockInspector();
+    editor->selectNodes(std::array{second});
+    EXPECT_EQ(editor->resolveInspectedNode(), first);
+    editor->inspectAsset("actors/crate.actor", panels::AssetKind::kActor);
+    EXPECT_TRUE(editor->inspectedAsset.empty());
+    // Renamed, then with a node added before it: still the same node.
+    editor->selectNodes(std::array{first});
+    panels::renameNode(*editor, first, "Box");
+    EXPECT_EQ(editor->resolveInspectedNode(), level().findNode("Box"));
+    ASSERT_TRUE(panels::changeScene(*editor, "Delete", [&](capsule::Capsule& copy) {
+        copy = scene::copyCapsule(copy, components(), {.removed = {*copy.findNode("crate2")}});
+        return std::optional{std::vector{0U}};
+    }));
+    EXPECT_EQ(editor->resolveInspectedNode(), level().findNode("Box"));
+    editor->unlockInspector();
+    EXPECT_EQ(editor->resolveInspectedNode(), 0U);
+}
+
+TEST_F(EditorInstanceTest, TheInspectorUnlocksWhenItsNodeIsDeleted) {
+    editor->selectNodes(std::array{*level().findNode("crate")});
+    editor->lockInspector();
+    ASSERT_TRUE(panels::changeScene(*editor, "Delete", [&](capsule::Capsule& copy) {
+        copy = scene::copyCapsule(copy, components(), {.removed = {*copy.findNode("crate")}});
+        return std::optional{std::vector{0U}};
+    }));
+    EXPECT_EQ(editor->resolveInspectedNode(), 0U);
+    EXPECT_FALSE(editor->inspectorLock);
+}
+
+TEST_F(EditorInstanceTest, ALockedInspectorKeepsItsFile) {
+    editor->inspectAsset("actors/crate.actor", panels::AssetKind::kActor);
+    editor->lockInspector();
+    editor->selectNodes(std::array{*level().findNode("crate")});
+    editor->inspectNoAsset();
+    EXPECT_EQ(editor->inspectedAsset, "actors/crate.actor");
+    EXPECT_FALSE(editor->resolveInspectedNode());
+    editor->unlockInspector();  // the node selected meanwhile
+    EXPECT_TRUE(editor->inspectedAsset.empty());
+}
+
+TEST_F(EditorInstanceTest, AFieldGoesBackToAnotherValueAlone) {
+    const aylo::ecs::ComponentInfo& info = *components().getRegistry().findById(rigidBody());
+    RigidBody body{.mass = 7.0F, .linearDamping = 3.0F};
+    const RigidBody base{.mass = 2.0F};
+    const auto mass = std::ranges::find(info.type.fields, "mass", &aylo::ecs::FieldInfo::name);
+    ASSERT_NE(mass, info.type.fields.end());
+    panels::copyField(*mass, std::as_writable_bytes(std::span{&body, 1}), std::as_bytes(std::span{&base, 1}));
+    EXPECT_EQ(body.mass, 2.0F);
+    EXPECT_EQ(body.linearDamping, 3.0F);
+}
+
+TEST_F(EditorInstanceTest, AListFieldGoesBackToAnotherValueAlone) {
+    const auto id = *components().find("aylo.MeshRenderer");
+    const aylo::ecs::ComponentInfo& info = *components().getRegistry().findById(id);
+    const auto list = std::ranges::find(info.type.fields, "materials", &aylo::ecs::FieldInfo::name);
+    ASSERT_NE(list, info.type.fields.end());
+    MeshRenderer shown;
+    MeshRenderer base;
+    base.materials.push_back(aylo::core::asset::AssetId::fromPath("a.material"));
+    panels::copyField(*list, std::as_writable_bytes(std::span{&shown, 1}), std::as_bytes(std::span{&base, 1}));
+    EXPECT_EQ(shown.materials, base.materials);
 }

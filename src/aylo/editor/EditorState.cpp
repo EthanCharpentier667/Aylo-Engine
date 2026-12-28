@@ -18,6 +18,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "aylo/ecs/app/App.hpp"
@@ -118,7 +119,7 @@ void EditorState::markEditedUnsaved(const std::string_view label) {
 }
 
 void EditorState::inspectAsset(const std::string& path, panels::AssetKind kind) {
-    if (inspectedAsset == path && inspectedKind == kind) {
+    if (inspectorLock || (inspectedAsset == path && inspectedKind == kind)) {
         return;
     }
     inspectedAsset = path;
@@ -129,8 +130,72 @@ void EditorState::inspectAsset(const std::string& path, panels::AssetKind kind) 
 }
 
 void EditorState::inspectNoAsset() {
+    if (inspectorLock) {
+        return;
+    }
     inspectedAsset.clear();
     inspectedMaterial.clear();
+}
+
+void EditorState::lockInspector() {
+    const auto edited = getEdited();
+    const auto* capsules = world->getResources().get<plugins::capsule::Capsules>();
+    const plugins::capsule::Capsule* capsule = edited && capsules != nullptr ? capsules->find(*edited) : nullptr;
+    if (!inspectedAsset.empty()) {
+        inspectorLock = LockedAsset{};
+    } else if (play.isPlaying()) {
+        if (!selected.isNull()) {
+            inspectorLock = selected;
+        }
+    } else if (capsule != nullptr && selectedNode && *selectedNode < capsule->getNodes().size()) {
+        inspectorLock = LockedNode{.capsule = *edited,
+                                   .node = *selectedNode,
+                                   .version = capsule->getVersion(),
+                                   .path = capsule->getNodePath(*selectedNode)};
+    }
+}
+
+void EditorState::unlockInspector() {
+    const bool onAsset = inspectorLock && std::holds_alternative<LockedAsset>(*inspectorLock);
+    inspectorLock.reset();
+    if (onAsset && selectedNode) {
+        inspectNoAsset();
+    }
+}
+
+std::optional<std::uint32_t> EditorState::resolveInspectedNode() {
+    if (!inspectorLock) {
+        return selectedNode;
+    }
+    auto* locked = std::get_if<LockedNode>(&*inspectorLock);
+    const auto* capsules = world->getResources().get<plugins::capsule::Capsules>();
+    if (locked == nullptr || capsules == nullptr || getEdited() != locked->capsule) {
+        return std::nullopt;
+    }
+    const plugins::capsule::Capsule* capsule = capsules->find(locked->capsule);
+    if (capsule == nullptr) {
+        inspectorLock.reset();
+        return selectedNode;
+    }
+    if (capsule->getVersion() != locked->version) {
+        // By its path; one renamed kept its place, one moved is the one just selected in its new place.
+        std::optional<std::uint32_t> found = capsule->findNode(locked->path);
+        const std::size_t slash = locked->path.rfind('/');
+        const std::string_view name = std::string_view{locked->path}.substr(slash == std::string::npos ? 0 : slash + 1);
+        if (!found && selectedNode && *selectedNode < capsule->getNodes().size() &&
+            (*selectedNode == locked->node ||
+             std::next(capsule->getNodes().begin(), static_cast<std::ptrdiff_t>(*selectedNode))->name == name)) {
+            found = selectedNode;
+        }
+        if (!found) {
+            inspectorLock.reset();
+            return selectedNode;
+        }
+        locked->node = *found;
+        locked->version = capsule->getVersion();
+    }
+    locked->path = capsule->getNodePath(locked->node);  // the Inspector itself renames it with no new version
+    return locked->node;
 }
 
 void EditorState::markMaterialChanged(const std::string_view label) {

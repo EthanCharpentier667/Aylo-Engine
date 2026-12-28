@@ -8,6 +8,7 @@
 #pragma once
 
 #include <string>
+#include <string_view>
 
 #include "editor/Export.hpp"
 
@@ -19,5 +20,9 @@ AYLO_EDITOR_API void textDisabled(const std::string& text);
 
 /// @brief Shows @p text in a tooltip, like ImGui::SetTooltip() but without a format string.
 AYLO_EDITOR_API void tooltip(const std::string& text);
+
+/// @return Whether @p text contains @p part, ignoring the case of ASCII letters; an empty @p part is in everything.
+/// What every search field of the editor uses.
+[[nodiscard]] AYLO_EDITOR_API bool containsIgnoringCase(std::string_view text, std::string_view part);
 
 }  // namespace aylo::editor::gui

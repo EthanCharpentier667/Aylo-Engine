@@ -129,8 +129,11 @@ scene looks as it will.
 | Spawn it on one side | Pick **Side** in the Inspector: `server`, `client` or `both` |
 | Change a component | Drag a number, tick a box, type a text |
 | Give an asset | Pick it in the list of the field, or drag a file from the Assets onto it: an image is loaded as a texture at once |
-| Add a component | **Add component**, then pick it (search by name); your [Behaviours](#behaviours) are under their own heading |
+| Add a component | **Add component**, then type a part of its name, in any case, and pick it; your [Behaviours](#behaviours) are under their own heading |
 | Remove a component | The cross on its header |
+| Reset a component | Right-click its header, **Reset**: back to the values it has when you add it |
+| Reset one field | Right-click it, **Reset** |
+| Keep the Inspector on a node or a file | The padlock at its top right: select something else, or drag it onto a field, and the Inspector stays. Click it again to follow the selection |
 
 An entity field of a copy (pasted or duplicated) that names a node copied with it names that node's copy. One that
 names another node keeps it when you duplicate, and is emptied when you paste.
