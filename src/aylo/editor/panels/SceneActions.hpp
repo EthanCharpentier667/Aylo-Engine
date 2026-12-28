@@ -14,6 +14,7 @@
 #include <string_view>
 #include <vector>
 
+#include "aylo/ecs/component/ComponentInfo.hpp"
 #include "editor/Export.hpp"
 #include "editor/scene/ObjectTemplates.hpp"
 #include "editor/scene/SceneEdit.hpp"
@@ -90,6 +91,19 @@ AYLO_EDITOR_API void pasteCopied(EditorState& state, std::optional<std::uint32_t
 /// the node an instance of it (scene::extractNode()). The undo gives the nodes back, and leaves the file.
 /// @return Whether it was done.
 AYLO_EDITOR_API bool saveAsCapsule(EditorState& state, std::uint32_t node, const std::string& path);
+
+/// @brief Gives the capsule that @p node instances the values the node has for @p components, so every other instance
+/// of it takes them, and takes them off the node, which gets them from the capsule from now on.
+/// @details The capsule's file is written at once, unless it already had changes not saved: it then keeps waiting for a
+/// Save. Both the scene and the capsule can undo it, each on its own. A value that cannot be applied
+/// (scene::whyNotApplied()) stays on the node, and the status line says why.
+AYLO_EDITOR_API void applyToCapsule(EditorState& state, std::uint32_t node,
+                                    const std::vector<ecs::ComponentId>& components);
+
+/// @brief Takes the values of @p components off @p node, an instance: it has those of its capsule again, and loses a
+/// component its capsule does not have.
+AYLO_EDITOR_API void revertToCapsule(EditorState& state, std::uint32_t node,
+                                     const std::vector<ecs::ComponentId>& components);
 
 /// @return A path of the assets no file has, in @p folder, for @p node saved as a capsule: "props/Crate.capsule".
 [[nodiscard]] AYLO_EDITOR_API std::string freeCapsulePath(const EditorState& state, const std::string& folder,

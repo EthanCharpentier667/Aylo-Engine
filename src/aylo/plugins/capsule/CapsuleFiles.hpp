@@ -66,6 +66,10 @@ class AYLO_PLUGIN_CAPSULE_API CapsuleFiles {
     /// @return The capsules read again, and the errors of the files that kept their old version.
     Reread reload(Capsules& capsules, std::span<const std::string> paths);
 
+    /// @brief Says which capsules hold changes their file does not have yet: what an editor has not saved. reload()
+    /// leaves them as they are when only a file they instance was saved, and reads them again when theirs was.
+    void setUnsaved(std::vector<CapsuleId> capsules);
+
   private:
     /// @return The capsule files under the assets now, by their path in it, sorted.
     [[nodiscard]] std::vector<std::string> scan() const;
@@ -79,6 +83,7 @@ class AYLO_PLUGIN_CAPSULE_API CapsuleFiles {
     std::shared_ptr<const core::vfs::FileSource> _assets;  ///< The game's assets.
     const ecs::Components* _components;                    ///< What the files name.
     std::map<std::string, std::set<std::string>> _uses;    ///< The capsules each file instances, by its path.
+    std::vector<CapsuleId> _unsaved;                       ///< The capsules ahead of their file (setUnsaved()).
 };
 
 AYLO_ECS_RESOURCE(CapsuleFiles, "aylo.CapsuleFiles");

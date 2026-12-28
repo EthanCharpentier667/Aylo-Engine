@@ -20,10 +20,12 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "FieldEditor.hpp"
 #include "Panels.hpp"
+#include "SceneActions.hpp"
 #include "WorldView.hpp"
 #include "aylo/ecs/component/ComponentInfo.hpp"
 #include "aylo/ecs/component/ComponentRegistry.hpp"
@@ -37,6 +39,7 @@
 #include "editor/EditorState.hpp"
 #include "editor/behaviour/BehaviourFiles.hpp"
 #include "editor/gui/Text.hpp"
+#include "editor/scene/Instance.hpp"
 #include "editor/scene/SceneEdit.hpp"
 #include "editor/shell/TextEditor.hpp"
 #include "plugins/capsule/Capsule.hpp"
@@ -120,24 +123,67 @@ std::optional<ecs::ComponentId> pickComponent(EditorState& state, bool inScene, 
     return picked;
 }
 
-/// @brief Shows a component's header, with a button that removes it; a Behaviour's has a menu that opens its script.
-/// @return Whether its fields are shown; @p removed is set if the user removed it.
-bool componentHeader(EditorState& state, const ecs::ComponentInfo& info, std::size_t index, bool& removed) {
+/// @brief A component's header: what it says and offers besides its name.
+struct HeaderLook {
+    bool removable{true};     ///< Whether it has the button that removes the component.
+    std::string_view note{};  ///< What follows its name, in the colour of a change; empty: nothing does.
+    std::string capsule{};    ///< The capsule its menu applies the component to, or reverts it to; empty: neither.
+    std::string refused{};    ///< Why it cannot be applied; empty: it can.
+};
+
+/// @brief What the user asked of a component by its header.
+enum class HeaderAsk : std::uint8_t {
+    kNone,    ///< Nothing.
+    kRemove,  ///< To remove it.
+    kApply,   ///< To give its value to the capsule the node instances.
+    kRevert,  ///< To take back the value of that capsule.
+};
+
+/// @brief The entries that give a component to the capsule of an instance, or take that capsule's back.
+void applyItems(const HeaderLook& look, HeaderAsk& ask) {
+    if (ImGui::MenuItem(std::format("Apply to {}", look.capsule).c_str(), nullptr, false, look.refused.empty())) {
+        ask = HeaderAsk::kApply;
+    }
+    if (!look.refused.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        gui::tooltip(look.refused);
+    }
+    if (ImGui::MenuItem(std::format("Revert to {}", look.capsule).c_str())) {
+        ask = HeaderAsk::kRevert;
+    }
+}
+
+/// @brief Shows a component's header, with a button that removes it and a menu: a Behaviour's opens its script, the one
+/// of a component an instance changes applies or reverts it.
+/// @return Whether its fields are shown; @p ask is what the user asked of it.
+bool componentHeader(EditorState& state, const ecs::ComponentInfo& info, const HeaderLook& look, HeaderAsk& ask) {
     bool kept = true;
-    const std::string title = std::format("{}###component{}", shortName(info.type.name), index);
-    const bool open = ImGui::CollapsingHeader(title.c_str(), &kept, ImGuiTreeNodeFlags_DefaultOpen);
+    const std::string title = std::format("{}{}{}###component{}", shortName(info.type.name),
+                                          look.note.empty() ? "" : "  ", look.note, info.type.id);
+    if (!look.note.empty()) {
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_PlotHistogram));
+    }
+    const bool open =
+        ImGui::CollapsingHeader(title.c_str(), look.removable ? &kept : nullptr, ImGuiTreeNodeFlags_DefaultOpen);
+    if (!look.note.empty()) {
+        ImGui::PopStyleColor();
+    }
     const bool isBehaviour = behaviour::isBehaviour(*state.app, info.type.name);
     if (ImGui::IsItemHovered()) {
         gui::tooltip(isBehaviour ? std::format("{} (Behaviour: right-click to open its script)", info.type.name)
                                  : info.type.name);
     }
-    if (isBehaviour && ImGui::BeginPopupContextItem()) {
-        if (ImGui::MenuItem("Open script")) {
+    if ((isBehaviour || !look.capsule.empty()) && ImGui::BeginPopupContextItem()) {
+        if (isBehaviour && ImGui::MenuItem("Open script")) {
             openBehaviourScript(state, info.type.name);
+        }
+        if (!look.capsule.empty()) {
+            applyItems(look, ask);
         }
         ImGui::EndPopup();
     }
-    removed = !kept;
+    if (!kept) {
+        ask = HeaderAsk::kRemove;
+    }
     return open && kept;
 }
 
@@ -190,41 +236,169 @@ std::optional<bool> editActive(const bool active) {
     return std::nullopt;
 }
 
-/// @brief Shows the components of node @p index of @p edited, changed and removed in place.
+/// @brief What the user asked for the capsule a node instances: done once the node is drawn, since it replaces it.
+struct InstanceAsk {
+    HeaderAsk ask{HeaderAsk::kNone};           ///< To apply, or to revert.
+    std::vector<ecs::ComponentId> components;  ///< What.
+};
+
+/// @brief Says what an instance is and what it changes of its capsule, with the buttons that apply or revert it all.
+void drawInstance(EditorState& state, const capsule::Capsules& capsules, const capsule::CapsuleNode& node,
+                  InstanceAsk& asked) {
+    const std::string path = node.instance->path;
+    line(std::format("Instance of {}", path));
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Open")) {
+        asked = {.ask = HeaderAsk::kNone, .components = {}};
+        state.openNext = path;
+    }
+    if (ImGui::IsItemHovered()) {
+        gui::tooltip(std::format("Edit {}: every instance of it follows", path));
+    }
+    std::vector<ecs::ComponentId> changes = scene::changesOf(capsules, node);
+    if (changes.empty()) {
+        ImGui::PushTextWrapPos();
+        gui::textDisabled("As its capsule. What you change here stays here.");
+        ImGui::PopTextWrapPos();
+        return;
+    }
+    line(std::format("{} component{} changed here.", changes.size(), changes.size() == 1 ? "" : "s"));
+    if (ImGui::Button("Apply to the capsule")) {
+        asked = {.ask = HeaderAsk::kApply, .components = changes};
+    }
+    if (ImGui::IsItemHovered()) {
+        gui::tooltip(std::format("Writes these changes in {}: every instance of it gets them", path));
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Revert")) {
+        asked = {.ask = HeaderAsk::kRevert, .components = std::move(changes)};
+    }
+    if (ImGui::IsItemHovered()) {
+        gui::tooltip("Back to what the capsule has");
+    }
+}
+
+/// @return The components the Inspector shows for @p node: what its capsule gives it, then its own.
+std::vector<ecs::ComponentId> componentsOf(const capsule::Capsules& capsules, const capsule::CapsuleNode& node) {
+    std::vector<ecs::ComponentId> ids = scene::inheritedComponents(capsules, node);
+    for (std::size_t value = 0; value < node.values.getCount(); ++value) {
+        if (std::ranges::find(ids, node.values.getId(value)) == ids.end()) {
+            ids.push_back(node.values.getId(value));
+        }
+    }
+    return ids;
+}
+
+/// @brief Shows the components of node @p index of @p edited, changed and removed in place; those an instance gets from
+/// its capsule too, and a change of one is the node's own.
 /// @return Whether the user changed them.
-bool editNodeComponents(EditorState& state, capsule::Capsule& edited, std::uint32_t index) {
+bool editNodeComponents(EditorState& state, const capsule::Capsules& capsules, capsule::Capsule& edited,
+                        std::uint32_t index, InstanceAsk& asked) {
     const ecs::Components& components = state.world->getComponents();
     bool changed = false;
+    const std::string source = scene::instancedBy(capsules, edited.editNode(index)) != nullptr
+                                   ? edited.editNode(index).instance->path
+                                   : std::string{};
     // The ids first: changing a value while walking the values would move them.
-    const capsule::ComponentValues& current = edited.editNode(index).values;
-    std::vector<ecs::ComponentId> ids;
-    ids.reserve(current.getCount());
-    for (std::size_t value = 0; value < current.getCount(); ++value) {
-        ids.push_back(current.getId(value));
-    }
-    for (std::size_t slot = 0; slot < ids.size(); ++slot) {
-        const ecs::ComponentId id = ids.at(slot);
+    for (const ecs::ComponentId id : componentsOf(capsules, edited.editNode(index))) {
         const ecs::ComponentInfo* info = components.getRegistry().findById(id);
         if (info == nullptr || !isShown(state, info->type.name, true)) {
             continue;
         }
-        bool removed = false;
         capsule::ComponentValues& values = edited.editNode(index).values;
-        if (componentHeader(state, *info, slot, removed)) {
-            ValueCopy copy{info->type, values.get(id)};
-            ImGui::PushID(static_cast<int>(slot));
+        const auto inherited = scene::inheritedValue(capsules, edited.editNode(index), id);
+        HeaderLook look{.removable = !inherited};
+        if (!source.empty() && values.has(id) && !scene::isPlacement(info->type.name)) {
+            look.note = inherited ? "(changed)" : "(added)";
+            look.capsule = source;
+            look.refused = scene::whyNotApplied(edited, edited.editNode(index), id).value_or("");
+        }
+        HeaderAsk ask = HeaderAsk::kNone;
+        if (componentHeader(state, *info, look, ask)) {
+            ValueCopy copy{info->type, values.has(id) ? values.get(id) : *inherited};
+            ImGui::PushID(static_cast<int>(id));
             if (editFields(*state.world, info->type, copy.getBytes(), &edited)) {
                 values.set(components, id, copy.getBytes());
                 changed = true;
             }
             ImGui::PopID();
         }
-        if (removed) {
+        if (ask == HeaderAsk::kRemove) {
             static_cast<void>(values.remove(id));
             changed = true;
+        } else if (ask != HeaderAsk::kNone) {
+            asked = {.ask = ask, .components = {id}};
         }
     }
     return changed;
+}
+
+/// @brief Shows the node inside an instance that the Hierarchy selected, as its capsule has it: read-only, with the
+/// button that opens the capsule.
+void drawInner(EditorState& state, const capsule::Capsules& capsules, const scene::InnerNode& inner) {
+    const capsule::CapsuleNode& node = *std::next(inner.capsule->getNodes().begin(), inner.node);
+    const std::string path{inner.capsule->getPath()};
+    line(std::format("Node: {}", inner.capsule->getNodePath(inner.node)));
+    line(std::format("In {}", path));
+    ImGui::PushTextWrapPos();
+    gui::textDisabled("It belongs to that capsule: open it to change this node, in every instance.");
+    ImGui::PopTextWrapPos();
+    if (ImGui::Button("Open the capsule", ImVec2{-FLT_MIN, 0.0F})) {
+        state.openNext = path;
+        state.openNextNode = inner.node;
+    }
+    ImGui::Separator();
+    for (const ecs::ComponentId id : componentsOf(capsules, node)) {
+        const ecs::ComponentInfo* info = state.world->getComponents().getRegistry().findById(id);
+        if (info == nullptr || !isShown(state, info->type.name, true)) {
+            continue;
+        }
+        HeaderAsk ask = HeaderAsk::kNone;
+        if (componentHeader(state, *info, {.removable = false}, ask)) {
+            ValueCopy copy{info->type,
+                           node.values.has(id) ? node.values.get(id) : *scene::inheritedValue(capsules, node, id)};
+            ImGui::PushID(static_cast<int>(id));
+            ImGui::BeginDisabled();
+            static_cast<void>(editFields(*state.world, info->type, copy.getBytes(), inner.capsule));
+            ImGui::EndDisabled();
+            ImGui::PopID();
+        }
+    }
+}
+
+/// @return The node inside node @p index of @p edited that the Hierarchy selected; nothing: the node itself is.
+std::optional<scene::InnerNode> shownInner(const EditorState& state, const capsule::Capsules& capsules,
+                                           const capsule::Capsule& edited, std::uint32_t index) {
+    const auto& inner = state.selectedInner;
+    if (!inner || inner->capsule != edited.getId() || inner->instance != index) {
+        return std::nullopt;
+    }
+    return scene::findInner(capsules, *std::next(edited.getNodes().begin(), index), inner->path);
+}
+
+/// @brief Shows the "Active" box of node @p index of @p edited. A node its capsule switches off is switched on there.
+/// @return Whether the user changed it.
+bool editNodeActive(EditorState& state, const capsule::Capsules& capsules, capsule::Capsule& edited,
+                    std::uint32_t index) {
+    const ecs::Components& components = state.world->getComponents();
+    const auto disabled = components.find(ecs::TypeTraits<ecs::Disabled>::kName);
+    if (!disabled) {
+        return false;
+    }
+    capsule::CapsuleNode& node = edited.editNode(index);
+    const bool inherited = scene::inheritedValue(capsules, node, *disabled).has_value();
+    ImGui::BeginDisabled(inherited);
+    const auto active = editActive(!inherited && !node.values.has(*disabled));
+    ImGui::EndDisabled();
+    if (!active) {
+        return false;
+    }
+    if (*active) {
+        static_cast<void>(node.values.remove(*disabled));
+    } else {
+        node.values.set(components, *disabled, {});
+    }
+    return true;
 }
 
 /// @brief Shows node @p index of the capsule being edited, @p id: its name, side, instance and components, and applies
@@ -240,6 +414,10 @@ void drawNode(EditorState& state, capsule::CapsuleId id, std::uint32_t index) {
         state.selectedNode = 0;
         return;
     }
+    if (const auto inner = shownInner(state, *capsules, edited, index)) {
+        drawInner(state, *capsules, *inner);
+        return;
+    }
     const ecs::Components& components = state.world->getComponents();
     line(std::format("Node: {}", index == 0 ? std::string{edited.getPath()} : edited.getNodePath(index)));
     // Named before a rename changes it: the step says which node it was.
@@ -247,26 +425,18 @@ void drawNode(EditorState& state, capsule::CapsuleId id, std::uint32_t index) {
         index == 0 ? std::filesystem::path{edited.getPath()}.stem().string() : edited.editNode(index).name;
     std::string label = std::format("Edit '{}'", shown);
     bool changed = index != 0 && editNameAndSide(state, edited, index);
+    InstanceAsk asked;
     if (const capsule::CapsuleNode& node = edited.editNode(index); node.instance) {
-        line(std::format("Instance of {}", node.instance->path));
+        drawInstance(state, *capsules, node, asked);
     }
-    if (const auto disabled = components.find(ecs::TypeTraits<ecs::Disabled>::kName)) {
-        capsule::ComponentValues& values = edited.editNode(index).values;
-        if (const auto active = editActive(!values.has(*disabled))) {
-            if (*active) {
-                static_cast<void>(values.remove(*disabled));
-            } else {
-                values.set(components, *disabled, {});
-            }
-            changed = true;
-        }
-    }
+    changed = editNodeActive(state, *capsules, edited, index) || changed;
     ImGui::Separator();
-    changed = editNodeComponents(state, edited, index) || changed;
+    changed = editNodeComponents(state, *capsules, edited, index, asked) || changed;
     ImGui::Separator();
     capsule::ComponentValues& values = edited.editNode(index).values;
-    if (const auto picked =
-            pickComponent(state, true, [&values](ecs::ComponentId value) { return values.has(value); })) {
+    if (const auto picked = pickComponent(state, true, [&](ecs::ComponentId value) {
+            return values.has(value) || scene::inheritedValue(*capsules, edited.editNode(index), value).has_value();
+        })) {
         const DefaultValue added{components.getRegistry().findById(*picked)->type};
         values.set(components, *picked, added.getBytes());
         label = std::format("Add a component to '{}'", shown);
@@ -275,6 +445,12 @@ void drawNode(EditorState& state, capsule::CapsuleId id, std::uint32_t index) {
     if (changed) {
         scene::respawn(*state.world, id);
         state.markEditedUnsaved(label);
+    }
+    // Last: these replace the capsule edited.
+    if (asked.ask == HeaderAsk::kApply) {
+        applyToCapsule(state, index, asked.components);
+    } else if (asked.ask == HeaderAsk::kRevert) {
+        revertToCapsule(state, index, asked.components);
     }
 }
 
@@ -304,8 +480,8 @@ void drawEntity(EditorState& state) {
         if (info == nullptr || !components.has(entity, id) || !isShown(state, info->type.name, false)) {
             continue;
         }
-        bool remove = false;
-        if (componentHeader(state, *info, index, remove)) {
+        HeaderAsk ask = HeaderAsk::kNone;
+        if (componentHeader(state, *info, {}, ask)) {
             ValueCopy copy{info->type, components.get(entity, id)};
             ImGui::PushID(static_cast<int>(index));
             if (editFields(world, info->type, copy.getBytes())) {
@@ -314,7 +490,7 @@ void drawEntity(EditorState& state) {
             }
             ImGui::PopID();
         }
-        if (remove) {
+        if (ask == HeaderAsk::kRemove) {
             removed = id;
         }
     }
@@ -357,6 +533,12 @@ void drawInspectorPanel(EditorState& state) {
         }
     }
     ImGui::End();
+    if (!state.openNext.empty()) {  // once nothing of the capsule edited is being drawn
+        openPrefab(state, std::exchange(state.openNext, {}));
+        if (const auto node = std::exchange(state.openNextNode, std::nullopt)) {
+            state.selectNodes(std::array{*node});
+        }
+    }
 }
 
 }  // namespace aylo::editor::panels

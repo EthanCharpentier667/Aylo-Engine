@@ -55,11 +55,14 @@ CapsuleFiles::Reread CapsuleFiles::reload(Capsules& capsules, std::span<const st
             pending.insert(path);
         }
     }
+    const auto isUnsaved = [this](const std::string& path) {
+        return std::ranges::find(_unsaved, CapsuleId::fromPath(path)) != _unsaved.end();
+    };
     for (bool grew = !pending.empty(); grew;) {  // and the files that instance them, at any depth
         grew = false;
         for (const auto& [path, uses] : _uses) {
-            if (pending.contains(path)) {
-                continue;
+            if (pending.contains(path) || isUnsaved(path)) {
+                continue;  // reading an unsaved one would lose its changes: it takes the new values when it is saved
             }
             for (const std::string& used : uses) {
                 if (pending.contains(used)) {
@@ -81,6 +84,8 @@ CapsuleFiles::Reread CapsuleFiles::reload(Capsules& capsules, std::span<const st
     }
     return reread;
 }
+
+void CapsuleFiles::setUnsaved(std::vector<CapsuleId> capsules) { _unsaved = std::move(capsules); }
 
 std::vector<std::string> CapsuleFiles::scan() const {
     std::vector<std::string> files;

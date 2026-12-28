@@ -165,6 +165,21 @@ TEST_F(CapsuleFilesTest, ReadsASavedFileAgainWithTheFilesThatInstanceIt) {
     EXPECT_EQ(valueOf<tf::Armor>("actors/boss.actor", 1)->extra, 9);
 }
 
+TEST_F(CapsuleFilesTest, LeavesAnUnsavedCapsuleWhenAFileItInstancesIsSaved) {
+    write("actors/turret.actor", kTurret);
+    write("actors/boss.actor", kBoss);
+    capsule::CapsuleFiles files{_game, world.getComponents()};
+    static_cast<void>(files.loadAll(capsules));
+    capsules.edit(capsule::CapsuleId::fromPath("actors/boss.actor")).editNode(1).name = "Moved";
+    files.setUnsaved({capsule::CapsuleId::fromPath("actors/boss.actor")});
+    const std::vector<std::string> turret{"actors/turret.actor"};
+    EXPECT_EQ(files.reload(capsules, turret).capsules.size(), 1U);  // the turret alone
+    EXPECT_EQ(capsules.find("actors/boss.actor")->getNodes()[1].name, "Moved");
+    const std::vector<std::string> boss{"actors/boss.actor"};
+    EXPECT_EQ(files.reload(capsules, boss).capsules.size(), 1U);  // its own file saved: read again
+    EXPECT_NE(capsules.find("actors/boss.actor")->getNodes()[1].name, "Moved");
+}
+
 TEST_F(CapsuleFilesTest, KeepsTheOldVersionOfAFileSavedBroken) {
     write("actors/turret.actor", kTurret);
     capsule::CapsuleFiles files{_game, world.getComponents()};
