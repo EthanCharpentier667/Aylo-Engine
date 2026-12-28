@@ -705,9 +705,9 @@ void drawSceneView(EditorState& state, contract::renderer::IRenderer& renderer, 
     } else {
         picture.view2D.emplace(preview.view, glm::vec2{0.0F}, size);
     }
-    renderer.setScenePreview(preview);
+    renderer.setScenePreview(0, preview);
     state.previewUsed = true;
-    const contract::renderer::TextureId texture = renderer.getPreviewTexture();
+    const contract::renderer::TextureId texture = renderer.getPreviewTexture(0);
     if (texture == contract::renderer::TextureId{}) {
         ImGui::Dummy(available);
         return;

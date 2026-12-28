@@ -192,15 +192,15 @@ void drawPicture(EditorState& state, contract::renderer::IRenderer& renderer) {
     }
     const ImVec2 scale = ImGui::GetIO().DisplayFramebufferScale;
     const glm::uvec2 size{toPixels(available.x, scale.x), toPixels(available.y, scale.y)};
-    renderer.setScenePreview(contract::renderer::ScenePreview{
-        .view = state.animationCamera.view2D(scale.x),
-        .size = size,
-        .view3D = state.animationCamera.view3D(),
-        .lines = groundGrid(),
-        .world2D = false,
-    });
+    renderer.setScenePreview(0, contract::renderer::ScenePreview{
+                                    .view = state.animationCamera.view2D(scale.x),
+                                    .size = size,
+                                    .view3D = state.animationCamera.view3D(),
+                                    .lines = groundGrid(),
+                                    .world2D = false,
+                                });
     state.previewUsed = true;
-    const contract::renderer::TextureId texture = renderer.getPreviewTexture();
+    const contract::renderer::TextureId texture = renderer.getPreviewTexture(0);
     if (texture == contract::renderer::TextureId{}) {
         ImGui::Dummy(available);
         return;

@@ -225,7 +225,7 @@ void runFrame(EditorState& state, contract::platform::IPlatform& platform, contr
     panels::drawAnimationPanel(state, renderer);
     panels::drawScenePanel(state, renderer);
     if (!state.previewUsed) {
-        renderer.setScenePreview(std::nullopt);
+        renderer.setScenePreview(0, std::nullopt);
     }
     panels::drawHierarchyPanel(state);
     panels::drawInspectorPanel(state);
