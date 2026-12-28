@@ -293,6 +293,16 @@ without a window (`EditorObjectTests.cpp`):
   emptied (a duplicate, which stays in its capsule, keeps it).
 - **A node as a capsule.** `scene::extractNode()` cuts a subtree out as a capsule and leaves an instance of it, which
   keeps the node's name, side and transform. The file is written before the scene changes; undo does not remove it.
+- **An instance.** `scene/Instance.hpp` says what a node that instances a capsule shows: the components of that
+  capsule's root (`inheritedComponents()`), under the ones the node sets itself (`changesOf()`; its transform is where it
+  is, not a change). The Inspector shows both, and an edit of an inherited component gives the node its own value, a whole
+  component. `panels::applyToCapsule()` gives those values to the capsule and writes its file (unless the capsule waits
+  for a Save), `revertToCapsule()` drops them. A value naming a node of the scene cannot be applied
+  (`whyNotApplied()`). The Hierarchy unfolds the nodes inside (`EditorState::selectedInner`, `findInner()`): read-only,
+  since they are the capsule's.
+- **Unsaved and reread.** Hot reload reads a saved file again with the files that instance it. The editor tells
+  `CapsuleFiles::setUnsaved()` which capsules have changes: those are left alone, or saving an actor would lose what was
+  done in the scene.
 - **No camera.** `scene::checkCamera()` looks at the world each frame: a mesh with no `Camera3D`, or nothing drawn at
   all, and the Game panel says so over its picture.
 

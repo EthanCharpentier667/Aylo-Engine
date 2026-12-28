@@ -248,6 +248,25 @@ The file is written at once; the scene is changed too, so save it. Undo puts the
 file. An entity field that named a node on the other side is emptied, and the Console says how many were: a capsule can
 only name its own nodes.
 
+### Change one instance, or all of them
+
+Select an instance of a capsule in the scene: the Inspector shows every component its capsule gives it. Change one and
+the change stays on this instance; its header turns to another color and says **(changed)**, or **(added)** for a
+component the capsule does not have. The transform is where the instance is, so it never counts as a change.
+
+| To... | Do |
+|---|---|
+| Give all your changes to the capsule | **Apply to the capsule**: its file is written, and every instance follows |
+| Go back to what the capsule has | **Revert** |
+| Do it for one component | Right-click its header: **Apply to...** or **Revert to...** |
+| Edit the capsule itself | **Open**, next to its name |
+
+If the capsule is open with changes you have not saved, Apply adds to them and leaves the Save to you. A component whose
+entity field names a node of the scene cannot be applied: the capsule does not have that node.
+
+The arrow of an instance in the Hierarchy unfolds it: the nodes inside are greyed because they belong to the capsule.
+Click one to look at its components, double-click it to open the capsule and change it.
+
 ### Edit an actor alone
 
 Double-click an `.actor` (or a `.capsule`) in the Assets: it opens **alone**, in an **Actor** tab, next to the Game tab,
