@@ -1,7 +1,35 @@
 # Running a game
 
-This page is about the command line: running a game, its flags, which scripts run where, and stopping it. To make your
+This page is about the command line: making a new game, running it, its flags, which scripts run where, and stopping it. To make your
 first game step by step, follow the [Quickstart](quickstart.md).
+
+## Make a new game
+
+`aylo-init` makes the folder of a new game from a template and gives it its name. It is in the `tools/` folder of the
+[engine zip](shipping.md#download-the-engine):
+
+```sh
+aylo-engine/tools/aylo-init "Space Miner"
+```
+
+You get a folder `Space Miner`, an empty game that runs: its window is titled "Space Miner", and its
+`scenes/main.scene` holds a camera, a sun and a sky. Open it in the [editor](editor.md) and fill it:
+
+```sh
+aylo-engine/editor/aylo-editor "Space Miner"
+```
+
+| Option | Default | What it does |
+|---|---|---|
+| `--template <name>` | `game` | the game yours starts as, one of the zip's `templates/`: `game` (empty), `star_catcher` (the [Quickstart](quickstart.md)'s) or `atelier` (the [3D demo](atelier-walkthrough.md)) |
+| `--output <folder>` | the game's name, in the current directory | the folder to make; it must not exist |
+| `--templates <folder>` | the zip's `templates/` | where to look for templates, a game folder each: yours, for example |
+
+The name can hold quotes and accents: the folder is named without the characters a system refuses (`Bob's "best" game`
+makes `Bob's best game`). Put `--` before a name that starts with two dashes. To change it later, edit `engine.settings.window.title` in `project.luau`. When it cannot
+make the game, `aylo-init` says why, leaves nothing behind and returns the exit code `84`.
+
+The [launcher](https://github.com/EthanCharpentier667/aylo-launcher) does the same with its **New project** button.
 
 ## Run a game
 

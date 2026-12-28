@@ -19,6 +19,7 @@ aylo-engine-<version>-<os>-<arch>/
 │   └── licenses/            THIRD_PARTY_NOTICES.md, and by-library/<file>.md: the notices of each binary
 ├── editor/                  aylo-editor(.exe) next to a copy of runtime/ (its own lib/, plugins/, licenses/)
 ├── tools/aylo-sign(.exe)   aylo-export(.exe): signs the game plugins, exports a game ([`export.md`](export.md))
+│         aylo-init(.exe)   makes a game from a template ([A new game](#a-new-game))
 ├── templates/game/          an empty game that runs, from examples/games/template/game/
 ├── templates/star_catcher/  the manual's Quickstart game, from examples/games/star_catcher/game/
 ├── templates/atelier/       the 3D demo, from examples/games/atelier/game/
@@ -78,7 +79,7 @@ is `aylo::core::version::describe` (`src/aylo/core/version/`).
 
 ```sh
 xmake f -y -m release
-xmake package-release            # builds aylo-runtime, aylo-sign and aylo-export first (--no-build to skip), then packages
+xmake package-release            # builds aylo-runtime, the tools and aylo-editor first (--no-build to skip), then packages
 ```
 
 The output is in `build/package/`. Options: `--no-build` packages what is already built, `--no-manual` leaves the manual
@@ -88,7 +89,7 @@ It then:
 1. copies the runtime, `lib/` and `plugins/` as the build made them, leaving out the libraries made for the tests,
    adds the C++ runtime to `lib/` (Linux, with `patchelf`) and sets the search paths of the executable and the tool to
    the folders of the zip (`$ORIGIN/lib:$ORIGIN/plugins`, and `$ORIGIN/../runtime/lib:$ORIGIN/../runtime/plugins` for
-   `tools/aylo-sign` and `tools/aylo-export`; on Windows their DLLs are copied next to them);
+   the programs of `tools/`; on Windows their DLLs are copied next to them);
 2. adds the licenses, the template game, the manual, the README, the version and the license of the repository (with a
    warning when the repository has none);
 3. strips what is not stripped and keeps the debug information apart;
@@ -96,11 +97,26 @@ It then:
    warning, a failing one stops the package;
 5. writes `manifest.json` and makes the zips.
 
+## A new game
+
+`tools/aylo-init <name>` (`src/aylo/tools/init/`, `engine/project/NewGame`) copies `templates/game/`, or the template
+`--template` names, to a folder of its own and puts the name in its `project.luau`. The launcher calls it for a new
+project, so that it never reads nor writes a `project.luau` itself.
+
+- **The templates run as they are**, so there is no placeholder in them: `withWindowTitle()` replaces the string given to
+  `engine.settings.window.title`, on a line of its own. A template must have that line; a test checks those of the
+  release.
+- **Any name works.** It is written as a Luau string (`toLuauString()`), and the folder is named without the characters
+  a system refuses. On Windows, the arguments are read in UTF-16 (`core::system::getArguments()`), as `main()` gets them
+  in the machine's code page.
+- **All or nothing.** The copy is made in `.<folder>.part`, next to the folder asked for, and renamed once complete. A
+  folder that exists is refused. An error is one line on the error output and the exit code 84.
+
 ## Checking it
 
 `.github/scripts/smoke-test.sh <zip>` (`.ps1` on Windows) behaves like a user: it unzips into an empty directory and
 checks the layout and the hashes of the manifest, the version the runtime reports, the dependencies of `runtime/`, a
-server started on `templates/game` and a headless client connecting to it, `aylo-sign keygen`, and a game exported with
+server started on `templates/game` and a headless client connecting to it, `aylo-sign keygen`, a game made from each template with `aylo-init`, and a game exported with
 `tools/aylo-export` (its layout, only the libraries its `export.json` lists, nothing outside it, its server and client
 run from its pack, [`export.md`](export.md)). Run it on a machine
 with no toolchain, such as a bare container, for the answer that counts.

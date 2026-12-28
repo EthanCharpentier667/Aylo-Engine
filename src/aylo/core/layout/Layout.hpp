@@ -34,6 +34,7 @@ inline constexpr std::string_view kPackFile = "game.pak";         ///< The pack 
 /// @{
 inline constexpr std::string_view kRuntimeFolder = "runtime";               ///< The runtime, in the release zip.
 inline constexpr std::string_view kToolsFolder = "tools";                   ///< The tools, next to it in the zip.
+inline constexpr std::string_view kTemplatesFolder = "templates";           ///< The games to start from, in the zip.
 inline constexpr std::string_view kRuntimeProgram = "aylo-runtime";         ///< The program, without kProgramExtension.
 inline constexpr std::string_view kLibFolder = "lib";                       ///< The libraries that are not plugins.
 inline constexpr std::string_view kBackendsFolder = "backends";             ///< The backends, in kPluginsFolder.

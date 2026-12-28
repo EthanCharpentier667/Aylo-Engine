@@ -13,6 +13,7 @@ function names()
         -- The runtime: what a game ships (`runtime/` in the release zip, the build folder before).
         runtimeFolder = "runtime",
         toolsFolder = "tools",
+        templatesFolder = "templates",
         runtimeProgram = "aylo-runtime",
         libFolder = "lib",
         backendsFolder = "backends",

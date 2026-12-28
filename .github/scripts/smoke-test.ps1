@@ -41,7 +41,7 @@ try {
     # --- Layout -------------------------------------------------------------------------------------------------------
     $runtime = Join-Path $root 'runtime\aylo-runtime.exe'
     foreach ($file in 'manifest.json', 'README.md', 'VERSION', 'templates\game\project.luau', 'runtime\licenses\THIRD_PARTY_NOTICES.md',
-                      'runtime\aylo-runtime.exe', 'tools\aylo-sign.exe',
+                      'runtime\aylo-runtime.exe', 'tools\aylo-sign.exe', 'tools\aylo-init.exe',
                       'editor\aylo-editor.exe', 'editor\aylo-runtime.exe', 'editor\licenses\THIRD_PARTY_NOTICES.md',
                       'editor\licenses\by-library\aylo-editor.exe.md') {
         if (Test-Path -LiteralPath (Join-Path $root $file) -PathType Leaf) { Ok "has $file" } else { Fail "missing $file" }
@@ -154,6 +154,31 @@ try {
         Ok 'aylo-sign keygen makes a key pair'
     } else {
         Fail 'aylo-sign keygen did not make smoke.pub and smoke.key'
+    }
+
+    # --- New games (tools\aylo-init) ---------------------------------------------------------------------------------
+    # One per template, with an accent that the machine's code page may not have, then a server on the default one.
+    $init = Join-Path $root 'tools\aylo-init.exe'
+    if (Test-Path -LiteralPath $init) {
+        $new = Join-Path $work 'new'
+        New-Item -ItemType Directory -Path $new | Out-Null
+        foreach ($template in Get-ChildItem -LiteralPath (Join-Path $root 'templates') -Directory) {
+            $title = "$([char]0x0160)tar $($template.Name)"
+            $made = Join-Path $new $template.Name
+            & $init $title --template $template.Name --output $made *> (Join-Path $work 'init.log')
+            $project = Join-Path $made 'project.luau'
+            if ($LASTEXITCODE -eq 0 -and [IO.File]::ReadAllText($project).Contains("window.title = `"$title`"")) {
+                Ok "aylo-init makes a game from templates\$($template.Name)"
+            } else {
+                Fail "aylo-init made no game from templates\$($template.Name): $(Get-Content -Raw -LiteralPath (Join-Path $work 'init.log'))"
+            }
+        }
+        $ErrorActionPreference = 'Continue'  # it says why on its error output, which 'Stop' would throw
+        & $init 'Again' --output (Join-Path $new 'game') *> $null
+        $ErrorActionPreference = 'Stop'
+        if ($LASTEXITCODE -ne 0) { Ok 'aylo-init refuses a folder that exists' } else { Fail 'aylo-init wrote over a folder that exists' }
+        & $runtime --server --ticks 30 (Join-Path $new 'game') --port 0 *> (Join-Path $work 'new.log')
+        if ($LASTEXITCODE -eq 0) { Ok 'the new game starts' } else { Fail "the new game does not start: $(Get-Content -Raw -LiteralPath (Join-Path $work 'new.log'))" }
     }
 
     # --- An exported game (tools\aylo-export) ---------------------------------------------------------------------

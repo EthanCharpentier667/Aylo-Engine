@@ -4,8 +4,8 @@
 #   .github/scripts/smoke-test.sh <aylo-engine-...zip>
 #
 # Checks the layout, the hashes of the manifest, the version the runtime reports, the dependencies of runtime/ (with
-# check-self-contained.sh), a server started on templates/game with a headless client connecting to it, aylo-sign, and
-# the editor (its layout and its version).
+# check-self-contained.sh), a server started on templates/game with a headless client connecting to it, aylo-sign, aylo-init
+# (a game made from each template), an exported game, and the editor (its layout and its version).
 # Run it on a machine with no toolchain (a bare container) for the answer that counts. Exits 1 if a check fails.
 
 if [ $# -ne 1 ] || [ ! -f "$1" ]; then
@@ -54,7 +54,7 @@ for file in manifest.json README.md VERSION templates/game/project.luau runtime/
             editor/licenses/THIRD_PARTY_NOTICES.md; do
     if [ -f "$root/$file" ]; then ok "has $file"; else fail "missing $file"; fi
 done
-for file in runtime/aylo-runtime tools/aylo-sign editor/aylo-editor editor/aylo-runtime; do
+for file in runtime/aylo-runtime tools/aylo-sign tools/aylo-init editor/aylo-editor editor/aylo-runtime; do
     if [ -x "$root/$file" ]; then ok "$file is executable"; else fail "$file is missing or not executable"; fi
 done
 for folder in runtime/lib runtime/plugins runtime/plugins/backends editor/lib editor/plugins editor/plugins/backends templates/game/scripts templates/game/assets; do
@@ -187,6 +187,28 @@ if (cd "$work/keys" && "$root/tools/aylo-sign" keygen smoke >/dev/null 2>&1) && 
     ok "aylo-sign keygen makes a key pair"
 else
     fail "aylo-sign keygen did not make smoke.pub and smoke.key"
+fi
+
+# --- New games (tools/aylo-init) --------------------------------------------------------------------------------------
+# One per template, with a name that needs escaping, then a server started on the default one.
+mkdir "$work/new"
+for template in $(ls "$root/templates"); do
+    if (cd "$work/new" && "$root/tools/aylo-init" "The \"$template\"" --template "$template" --output "$template" > "$work/init.log" 2>&1) &&
+        grep -qF "window.title = \"The \\\"$template\\\"\"" "$work/new/$template/project.luau"; then
+        ok "aylo-init makes a game from templates/$template"
+    else
+        fail "aylo-init made no game from templates/$template: $(cat "$work/init.log")"
+    fi
+done
+if (cd "$work/new" && "$root/tools/aylo-init" "Again" --output game >/dev/null 2>&1); then
+    fail "aylo-init wrote over a folder that exists"
+else
+    ok "aylo-init refuses a folder that exists"
+fi
+if "$runtime" --server --ticks 30 "$work/new/game" --port 0 > "$work/new.log" 2>&1; then
+    ok "the new game starts"
+else
+    fail "the new game does not start: $(cat "$work/new.log")"
 fi
 
 # --- An exported game (tools/aylo-export) -------------------------------------------------------------------------

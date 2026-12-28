@@ -227,6 +227,7 @@ includes("src/aylo/audio/miniaudio")
 includes("src/aylo/runtime")
 includes("src/aylo/tools/sign")
 includes("src/aylo/tools/export")
+includes("src/aylo/tools/init")
 
 -- The version and the commit of the build, as a header the executables include (aylo/build/BuildInfo.hpp): generated
 -- once per configuration, rewritten only when they change (xmake/modules/engine_version.lua).

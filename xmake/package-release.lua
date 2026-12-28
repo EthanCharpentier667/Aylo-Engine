@@ -35,12 +35,16 @@ task("package-release")
         local osname = ({macosx = "macos"})[plat] or plat
         local arch = ({x64 = "x86_64", amd64 = "x86_64"})[config.arch()] or config.arch()
 
+        -- The tools: aylo-sign signs the game plugins, aylo-export exports a game with the zip's runtime/, aylo-init makes
+        -- a game from the zip's templates/.
+        local tools = {"aylo-sign", "aylo-export", "aylo-init"}
+
         if config.mode() ~= "release" then
             raise("the package is a release build: run `xmake f -m release` first (the mode is " .. tostring(config.mode()) .. ")")
         end
         if not option.get("no-build") then
             -- One target per call: `xmake build` takes a single target.
-            for _, name in ipairs({layout.runtimeProgram, "aylo-sign", "aylo-export", layout.editorProgram}) do
+            for _, name in ipairs(table.join({layout.runtimeProgram}, tools, {layout.editorProgram})) do
                 os.execv(os.programfile(), {"build", "-y", "-P", rootdir, name})
             end
         end
@@ -72,8 +76,6 @@ task("package-release")
             end
         end
         copyExecutable(path.join(builddir, layout.runtimeProgram .. exeext), path.join(runtime, layout.runtimeProgram .. exeext))
-        -- The tools: aylo-sign signs the game plugins, aylo-export exports a game with the zip's runtime/.
-        local tools = {"aylo-sign", "aylo-export"}
         for _, tool in ipairs(tools) do
             copyExecutable(path.join(builddir, tool .. exeext), path.join(stage, layout.toolsFolder, tool .. exeext))
         end
@@ -242,9 +244,10 @@ task("package-release")
                     os.vrunv("install_name_tool", args)
                 end
             end
-            local binaries = table.join(os.files(path.join(runtime, "**.dylib")),
-                                        {path.join(runtime, layout.runtimeProgram), path.join(stage, layout.toolsFolder, "aylo-sign"),
-                                         path.join(stage, layout.toolsFolder, "aylo-export")})
+            local binaries = table.join(os.files(path.join(runtime, "**.dylib")), {path.join(runtime, layout.runtimeProgram)})
+            for _, tool in ipairs(tools) do
+                table.insert(binaries, path.join(stage, layout.toolsFolder, tool))
+            end
             for _, file in ipairs(binaries) do
                 fixMacBinary(file)
             end
@@ -300,12 +303,12 @@ task("package-release")
         writeLicenses(editordir)
 
         -- The starting game.
-        os.cp(path.join(rootdir, "examples", "games", "template", "game"), path.join(stage, "templates", "game"))
+        os.cp(path.join(rootdir, "examples", "games", "template", "game"), path.join(stage, layout.templatesFolder, "game"))
         -- The game the manual's Quickstart builds, finished.
         os.cp(path.join(rootdir, "examples", "games", "star_catcher", "game"),
-              path.join(stage, "templates", "star_catcher"))
+              path.join(stage, layout.templatesFolder, "star_catcher"))
         -- The 3D demo. Its models carry their licence, in assets/models/.
-        os.cp(path.join(rootdir, "examples", "games", "atelier", "game"), path.join(stage, "templates", "atelier"))
+        os.cp(path.join(rootdir, "examples", "games", "atelier", "game"), path.join(stage, layout.templatesFolder, "atelier"))
 
         -- The text files of the zip.
         local readme = io.readfile(path.join(rootdir, "xmake", "package", "README.md"))
@@ -358,8 +361,7 @@ task("package-release")
                                           os.files(path.join(editordir, "**" .. libext)),
                                           os.files(path.join(editordir, layout.runtimeProgram .. exeext)),
                                           os.files(editorfile),
-                                          os.files(path.join(stage, layout.toolsFolder, "aylo-sign" .. exeext)),
-                                          os.files(path.join(stage, layout.toolsFolder, "aylo-export" .. exeext)))) do
+                                          os.files(path.join(stage, layout.toolsFolder, "aylo-*" .. exeext)))) do
             keepSymbols(file)
         end
         if windows then

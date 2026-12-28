@@ -34,6 +34,7 @@ aylo-engine-<version>-<os>-<arch>/
       backends/           the window, renderer and audio backends
     licenses/             the notices of the libraries inside
   editor/                 the editor: aylo-editor, with its own copy of the engine. Never shipped.
+  tools/aylo-init         makes a new game from a template
   tools/aylo-export       exports your game: what you ship (aylo-export.exe on Windows)
   tools/aylo-sign         makes the signatures of native plugins
   templates/game/         an empty game to start from: a scene, and the plugins to fill it
@@ -48,10 +49,10 @@ Nothing of the zip goes to your players as it is: `aylo-export` takes what your 
 
 ## Make a game with it
 
-Copy `templates/game/` next to the zip's folder, rename it, and run it with the program in `runtime/`:
+[Make a new game](getting-started.md#make-a-new-game) with `tools/aylo-init`, and run it with the program in `runtime/`:
 
 ```sh
-cp -r aylo-engine-0.3.0-linux-x86_64/templates/game my_game/game
+./aylo-engine-0.3.0-linux-x86_64/tools/aylo-init "My game" --output my_game/game
 
 # the server: no window, no graphics
 ./aylo-engine-0.3.0-linux-x86_64/runtime/aylo-runtime --server my_game/game

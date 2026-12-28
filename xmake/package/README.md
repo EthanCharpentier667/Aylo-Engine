@@ -10,6 +10,8 @@ to be installed, apart from the graphics driver of the machine (Vulkan) for a ga
 | `runtime/` | The engine: `aylo-runtime`, `lib/` (its libraries), `plugins/` (its plugins). **This is the folder you ship with your game.** |
 | `editor/` | The editor, `aylo-editor`, with its own copy of the engine. **Never ship it.** |
 | `tools/aylo-sign` | Makes the keys and signatures of the native plugins of a game |
+| `tools/aylo-init` | Makes a new game from one of the templates, with its name |
+| `tools/aylo-export` | Exports your game, as your players get it |
 | `templates/game/` | An empty game, with a scene to fill in the editor: copy it to start yours |
 | `templates/star_catcher/` | The game the manual's Quickstart builds, finished, with the font and the sound it uses |
 | `templates/atelier/` | The 3D demo: a wooden mannequin you walk around a painter's studio, painting it with two brushes |
@@ -34,8 +36,14 @@ quarantined: run `xattr -dr com.apple.quarantine .` in this folder once.
 
 ## Make a game
 
-A game is a folder with `project.luau`, `scripts/` and `assets/`, written in Luau only. Copy `templates/game/` to
-`my_game/game/`, edit it, and run it with `my_game/game`. The manual explains the rest: start with its Quickstart,
+A game is a folder with `project.luau`, `scripts/` and `assets/`, written in Luau only. Make yours and open it:
+
+```sh
+tools/aylo-init "My game"        # an empty game, in the folder `My game`
+editor/aylo-editor "My game"
+```
+
+The manual explains the rest: start with its Quickstart,
 which builds `templates/star_catcher/` step by step.
 
 ## Ship it
