@@ -69,6 +69,9 @@ class AYLO_PLUGIN_CAPSULE_API Capsules {
     /// id is a hash: it cannot give the path back).
     void rememberAssetPath(core::asset::AssetId id, std::string path);
 
+    /// @brief Forgets the path of an asset id: its file was renamed or deleted, so it is not to be loaded again.
+    void forgetAssetPath(core::asset::AssetId id);
+
     /// @return The path an asset id was read from, or nullptr if none was remembered.
     [[nodiscard]] const std::string* findAssetPath(core::asset::AssetId id) const noexcept;
     /// @return Every asset path the capsule files named, by its id.
