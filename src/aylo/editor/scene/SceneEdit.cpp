@@ -32,6 +32,7 @@
 #include "aylo/ecs/resource/Resources.hpp"
 #include "aylo/ecs/world/World.hpp"
 #include "core/asset/AssetFiles.hpp"
+#include "editor/scene/SceneCamera.hpp"
 #include "plugins/capsule/Capsule.hpp"
 #include "plugins/capsule/CapsuleFiles.hpp"
 #include "plugins/capsule/CapsuleSpawn.hpp"
@@ -55,6 +56,14 @@ constexpr std::uint32_t kMissingNode = std::numeric_limits<std::uint32_t>::max()
 
 /// @brief What a new capsule file holds: a root and nothing else.
 constexpr std::string_view kEmptyCapsule = "[capsule format=1]\n\n[node path=\".\"]\n";
+
+/// @return The transform the root of a new file has, as its text writes it.
+std::string_view transformOf(std::optional<SceneMode> world) {
+    if (!world) {
+        return {};
+    }
+    return *world == SceneMode::k3D ? "aylo.Transform3D = {}\n" : "aylo.Transform2D = {}\n";
+}
 
 /// @return The node at @p index.
 const capsule::CapsuleNode& nodeAt(const capsule::Capsule& capsule, std::size_t index) {
@@ -355,7 +364,7 @@ std::optional<std::string> save(const ecs::World& world, capsule::CapsuleId id, 
 }
 
 std::optional<std::string> createCapsuleFile(ecs::World& world, const std::filesystem::path& assets,
-                                             std::string_view path) {
+                                             std::string_view path, std::optional<SceneMode> placed) {
     const std::string normalized = core::asset::normalizePath(std::filesystem::path{std::string{path}});
     if (normalized.empty() || !capsule::format::isCapsuleFile(normalized)) {
         return std::format("'{}' is not a capsule file: name it .scene, .actor or .capsule", path);
@@ -367,7 +376,7 @@ std::optional<std::string> createCapsuleFile(ecs::World& world, const std::files
     }
     std::filesystem::create_directories(file.parent_path(), error);
     std::ofstream stream{file, std::ios::binary};
-    stream << kEmptyCapsule;
+    stream << kEmptyCapsule << transformOf(placed);
     stream.close();
     if (!stream) {
         return std::format("Cannot write '{}'", file.string());

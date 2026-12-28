@@ -56,7 +56,10 @@ bool drawActorTab(EditorState& state, contract::renderer::IRenderer& renderer, c
         openPrefab(state, path);  // the user clicked this tab: it is the actor edited now
     }
     if (visible && state.prefab && state.prefab->capsule == id) {
-        scene::ActorView& view = state.actorViews[id];
+        // An empty actor is in neither world yet: it opens in the one the Scene panel shows.
+        scene::ActorView& view =
+            state.actorViews.try_emplace(id, scene::ActorView{.camera = {.mode = state.sceneCamera.mode}})
+                .first->second;
         scene::frameActor(*state.world, *state.prefab, view);
         drawSceneView(state, renderer, view.camera);
     }

@@ -119,7 +119,10 @@ void accept(EditorState& state, TreeFrame& frame, const TreePlace& place, const 
         std::memcpy(&dragged, payload.Data, sizeof(dragged));
         frame.asked = [&state, nodes = actedOn(frame, dragged), place] { moveNodes(state, nodes, place); };
     } else if (payload.IsDataType(kAssetPayload)) {
-        frame.asked = [&state, path = payloadPath(payload), place] { placeAsset(state, path, place); };
+        // On its parent, the root included, as in Unity: only a drop in the picture says where.
+        frame.asked = [&state, path = payloadPath(payload), place] {
+            placeAsset(state, path, place, {.at2D = glm::vec2{0.0F}, .at3D = glm::vec3{0.0F}});
+        };
     }
 }
 

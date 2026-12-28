@@ -14,6 +14,7 @@
 #include <glm/ext/vector_float2.hpp>
 #include <glm/ext/vector_float3.hpp>
 #include <glm/ext/vector_float4.hpp>
+#include <glm/geometric.hpp>
 
 #include "aylo/contract/renderer/view/View.hpp"
 #include "aylo/contract/renderer/view/View3D.hpp"
@@ -111,6 +112,21 @@ void SceneCamera::frame(glm::vec3 target, float radius) {
     }
     pivot = target;
     distance = std::max(radius * kFrameFactor, kMinFrameDistance);
+}
+
+glm::vec3 groundUnder(const contract::renderer::Ray3D& ray, const SceneCamera& camera) {
+    constexpr float kReach = 20.0F;  // times the distance to the pivot
+    constexpr float kFlat = 1.0e-4F;
+    if (std::abs(ray.direction.y) > kFlat) {
+        const float along = -ray.origin.y / ray.direction.y;
+        if (along > 0.0F && along <= kReach * camera.distance) {
+            return ray.origin + (ray.direction * along);
+        }
+    }
+    const glm::vec3 ahead{ray.direction.x, 0.0F, ray.direction.z};
+    const float length = glm::length(ahead);
+    const glm::vec3 below{ray.origin.x, 0.0F, ray.origin.z};
+    return length > kFlat ? below + (ahead * (camera.distance / length)) : below;
 }
 
 }  // namespace aylo::editor::scene
