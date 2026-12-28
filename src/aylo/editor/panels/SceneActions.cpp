@@ -25,6 +25,7 @@
 #include "MissingPlugins.hpp"
 #include "Panels.hpp"
 #include "aylo/ecs/change/Mut.hpp"
+#include "aylo/ecs/component/ComponentInfo.hpp"
 #include "aylo/ecs/component/Components.hpp"
 #include "aylo/ecs/entity/Entity.hpp"
 #include "aylo/ecs/resource/Resources.hpp"
@@ -116,6 +117,50 @@ const Global* rootPoseOf(const EditorState& state, std::optional<ecs::Entity> ro
     const ecs::Components& components = state.world->getComponents();
     const Global* pose = root ? components.get<Global>(*root) : nullptr;
     return pose == nullptr && state.prefab ? components.get<Global>(state.prefab->anchor) : pose;
+}
+
+/// @brief Adds an instance of the capsule @p path to @p current, the capsule edited.
+void placeCapsule(EditorState& state, const capsule::Capsule& current, const std::string& path, const TreePlace& place,
+                  const scene::Placement& where) {
+    if (path == current.getPath()) {
+        state.refuse(std::format("'{}' cannot hold an instance of itself", path));
+        return;
+    }
+    auto capsules = capsulesOf(state);
+    ecs::Components& components = state.world->getComponents();
+    changeScene(state, std::format("Place '{}'", std::filesystem::path{path}.stem().string()),
+                [&](capsule::Capsule& copy) -> Selected {
+                    const std::uint32_t added =
+                        scene::placeInstance(copy, *capsules, components, place.parent, path, where);
+                    return std::vector{takePlace(copy, components, added, place)};
+                });
+}
+
+/// @brief Gives the material @p path to node @p node of @p current, the capsule edited.
+void giveMaterial(EditorState& state, const capsule::Capsule& current, const std::string& path, std::uint32_t node) {
+    auto capsules = capsulesOf(state);
+    ecs::Components& components = state.world->getComponents();
+    const std::string name = std::filesystem::path{path}.stem().string();
+    changeScene(state, std::format("Give '{}' the material '{}'", nameOf(current, node), name),
+                [&](capsule::Capsule& copy) -> Selected {
+                    // An instance has the renderer of its capsule: its own copy takes the material.
+                    capsule::CapsuleNode& model = copy.editNode(node);
+                    if (const auto renderer = components.find(ecs::TypeTraits<plugins::mesh::MeshRenderer>::kName);
+                        renderer && !model.values.has(*renderer)) {
+                        if (const auto inherited = scene::inheritedValue(*capsules, model, *renderer)) {
+                            model.values.set(components, *renderer, *inherited);
+                        }
+                    }
+                    if (!scene::setMaterial(model, components, *capsules, path)) {
+                        state.refuse(
+                            std::format("'{}' is not a model: drop a material on a node with an "
+                                        "aylo.MeshRenderer",
+                                        nameOf(copy, node)));
+                        return std::nullopt;
+                    }
+                    return std::vector{node};
+                });
+    loadAssets(state);
 }
 }  // namespace
 
@@ -241,37 +286,11 @@ void placeAsset(EditorState& state, const std::string& path, const TreePlace& pl
     const std::string name = std::filesystem::path{path}.stem().string();
     const scene::Placement at = where.at2D || where.at3D || place.parent != 0 ? where : cameraPlace(state);
     if (capsule::format::isCapsuleFile(path)) {
-        if (path == current->getPath()) {
-            state.refuse(std::format("'{}' cannot hold an instance of itself", path));
-            return;
-        }
-        changeScene(state, std::format("Place '{}'", name), [&](capsule::Capsule& copy) -> Selected {
-            const std::uint32_t added = scene::placeInstance(copy, *capsules, components, place.parent, path, where);
-            return std::vector{takePlace(copy, components, added, place)};
-        });
+        placeCapsule(state, *current, path, place, where);
         return;
     }
     if (std::filesystem::path{path}.extension() == ".material") {
-        changeScene(state, std::format("Give '{}' the material '{}'", nameOf(*current, place.parent), name),
-                    [&](capsule::Capsule& copy) -> Selected {
-                        // An instance has the renderer of its capsule: its own copy takes the material.
-                        capsule::CapsuleNode& model = copy.editNode(place.parent);
-                        if (const auto renderer = components.find(ecs::TypeTraits<plugins::mesh::MeshRenderer>::kName);
-                            renderer && !model.values.has(*renderer)) {
-                            if (const auto inherited = scene::inheritedValue(*capsules, model, *renderer)) {
-                                model.values.set(components, *renderer, *inherited);
-                            }
-                        }
-                        if (!scene::setMaterial(model, components, *capsules, path)) {
-                            state.refuse(
-                                std::format("'{}' is not a model: drop a material on a node with an "
-                                            "aylo.MeshRenderer",
-                                            nameOf(copy, place.parent)));
-                            return std::nullopt;
-                        }
-                        return std::vector{place.parent};
-                    });
-        loadAssets(state);
+        giveMaterial(state, *current, path, place.parent);
         return;
     }
     if (scene::isUiNode(nodeAt(*current, place.parent), components)) {
@@ -282,7 +301,7 @@ void placeAsset(EditorState& state, const std::string& path, const TreePlace& pl
         const auto pathAt = [&](std::uint32_t node) { return current->getNodePath(node); };
         addPlugins(state, plugins, std::filesystem::path{path}.filename().string(),
                    [capsule = std::string{current->getPath()}, parent = pathAt(place.parent),
-                    before = place.before ? std::optional{pathAt(*place.before)} : std::nullopt, path, where,
+                    before = place.before ? std::optional{pathAt(*place.before)} : std::nullopt, path = path, where,
                     world](EditorState& next) {
                        const capsule::Capsule* opened = editedCapsule(next);
                        if (opened == nullptr || opened->getPath() != capsule) {
