@@ -103,6 +103,19 @@ TEST(SceneCamera, FramingPutsThePivotOnTheTarget) {
     EXPECT_FLOAT_EQ(camera.distance, 6.0F);
 }
 
+TEST(SceneCamera, AFileDroppedNearTheHorizonStaysInReach) {
+    const SceneCamera camera{.pivot = {0.0F, 0.0F, 0.0F}, .distance = 10.0F};
+    const auto down = scene::groundUnder({.origin = {1.0F, 5.0F, 2.0F}, .direction = {0.0F, -1.0F, 0.0F}}, camera);
+    EXPECT_EQ(down, glm::vec3(1.0F, 0.0F, 2.0F));
+    // Almost level: it meets the ground 50 km away.
+    const auto far = scene::groundUnder(
+        {.origin = {0.0F, 5.0F, 0.0F}, .direction = glm::normalize(glm::vec3{0.0F, -1.0e-4F, -1.0F})}, camera);
+    EXPECT_EQ(far.y, 0.0F);
+    EXPECT_NEAR(far.z, -10.0F, 1.0e-3F);
+    const auto sky = scene::groundUnder({.origin = {0.0F, 5.0F, 0.0F}, .direction = {1.0F, 0.0F, 0.0F}}, camera);
+    EXPECT_EQ(sky, glm::vec3(10.0F, 0.0F, 0.0F));
+}
+
 TEST(Gizmo, GrabsTheNearestHandle) {
     const std::array handles{
         scene::GizmoHandle{.axis = 0, .from = {0.0F, 0.0F}, .to = {80.0F, 0.0F}},

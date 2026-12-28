@@ -229,6 +229,24 @@ TEST_F(EditorObjectTest, AnObjectMadeInAnActorShownAloneGoesWhereItsTabLooks) {
     EXPECT_EQ(node("Cube").values.get<Transform3D>(components())->position, (glm::vec3{0.0F, 2.0F, 1.0F}));
 }
 
+TEST_F(EditorObjectTest, ANewCapsuleIsInTheWorldTheSceneShows) {
+    ASSERT_EQ(scene::createCapsuleFile(app->getWorld(), assets(), "a.actor", scene::SceneMode::k3D), std::nullopt);
+    ASSERT_EQ(scene::createCapsuleFile(app->getWorld(), assets(), "b.actor", scene::SceneMode::k2D), std::nullopt);
+    const auto* capsules = app->getWorld().getResources().get<capsule::Capsules>();
+    EXPECT_NE(capsules->find("a.actor")->getNodes().front().values.get<Transform3D>(components()), nullptr);
+    EXPECT_NE(capsules->find("b.actor")->getNodes().front().values.get<Transform2D>(components()), nullptr);
+}
+
+TEST_F(EditorObjectTest, AFileDroppedOnTheRootOfAnActorIsAtItsOrigin) {
+    ASSERT_EQ(scene::createCapsuleFile(app->getWorld(), assets(), "lamp.actor"), std::nullopt);
+    panels::openPrefab(*editor, "lamp.actor");
+    ASSERT_TRUE(editor->prefab) << editor->status;
+    app->runFrame();
+    // What a drop in the Hierarchy asks: the origin of the parent, not where the camera of the tab looks.
+    panels::placeAsset(*editor, "props/crate.glb", {}, {.at2D = glm::vec2{0.0F}, .at3D = glm::vec3{0.0F}});
+    EXPECT_EQ(node("crate").values.get<Transform3D>(components())->position, glm::vec3{0.0F});
+}
+
 TEST_F(EditorObjectTest, PlacesAModelWhereItIsDropped) {
     panels::placeAsset(*editor, "props/crate.glb", {}, {.at3D = glm::vec3{1.0F, 0.0F, -2.0F}}, scene::ObjectWorld::k3D);
     EXPECT_EQ(node("crate").values.get<Transform3D>(components())->position, (glm::vec3{1.0F, 0.0F, -2.0F}));
