@@ -97,6 +97,19 @@ struct AYLO_PLUGIN_SHADER_API Material {
     [[nodiscard]] bool operator==(const Material& other) const = default;
 };
 
+/// @brief What fitMaterial() took out of a material.
+struct FittedMaterial {
+    Material material;                 ///< The material, with only what its shader declares.
+    std::vector<std::string> dropped;  ///< The names of the values and textures taken out.
+};
+
+/// @return @p material for @p shader: the values and textures the shader declares under the same name and type, the
+/// others taken out. A colour goes from a vec3 to a vec4 (opaque) and back.
+/// @details What changing the shader of a material does: what still means something stays, the rest takes the new
+/// shader's defaults.
+[[nodiscard]] AYLO_PLUGIN_SHADER_API FittedMaterial fitMaterial(const contract::renderer::CompiledShader& shader,
+                                                                Material material);
+
 /// @return The material block of @p material for @p shader: the shader's defaults, with every value @p material sets
 /// written at its offset. CompiledShader::materialSize bytes.
 /// @throws exceptions::ShaderException If a value has no `uniform` of this name in the shader (an `instance uniform`
