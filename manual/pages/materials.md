@@ -123,6 +123,44 @@ A varying is a `float`, `vec2`, `vec3`, `vec4` or `int`. An `int` is not blended
 the triangle's vertices. A shader has 5 varyings at most; a sixth is an error that names its line, as is a varying of
 another type, or one named like a built-in or like another value.
 
+## The engine's materials
+
+Two shaders for models come with the engine, so a first material needs no `.glsl` file:
+
+| Shader | For |
+|---|---|
+| `@aylo/lit.glsl` | A surface the lights and the sky of the scene light, with shadows and reflections |
+| `@aylo/unlit.glsl` | One colour whatever the light: a hologram, a sign, a cartoon look |
+
+```json
+{
+	"shader": "@aylo/lit.glsl",
+	"values": { "color": [0.9, 0.3, 0.2, 1.0], "roughness": 0.4 },
+	"textures": { "colorTexture": "textures/bricks.png" }
+}
+```
+
+| Value | Type | Default | In | Meaning |
+|---|---|---|---|---|
+| `color` | vec4 | `0.8, 0.8, 0.8, 1` | both | The colour, as a colour picker shows it. It multiplies the model's own colours and textures |
+| `metallic` | float | `0` | lit | 0: wood, plastic, stone. 1: metal |
+| `roughness` | float | `0.5` | lit | 0: a mirror. 1: chalk |
+| `emissionColor` | vec3 | `0, 0, 0` | lit | The light the surface gives off itself |
+| `emissionStrength` | float | `1` | lit | Multiplies `emissionColor` |
+| `normalStrength` | float | `1` | lit | How deep the bumps of `normalTexture` look |
+| `brightness` | float | `1` | unlit | Multiplies the colour; over 1, it glows with a [bloom](post-processing.md) |
+| `tiling` | vec2 | `1, 1` | both | How many times the textures repeat |
+| `offset` | vec2 | `0, 0` | both | Moves the textures |
+
+| Texture | In | Holds |
+|---|---|---|
+| `colorTexture` | both | The colour, multiplied by `color` |
+| `normalTexture` | lit | A normal map, green up (OpenGL), for a model with texture coordinates |
+| `surfaceTexture` | lit | As glTF: red the occlusion, green the roughness, blue the metal; each multiplies its value |
+
+To see through one, give the material the render state `"renderState": { "blend": "alpha" }` and lower the alpha of
+`color`. To go further, copy what you need in [a shader of your own](#3d-materials).
+
 ## 3D materials
 
 A model (`aylo.MeshRenderer`) takes a material too, whose shader says `#pragma mesh` on one of its first lines: a 3D
@@ -361,16 +399,18 @@ A file that cannot be read keeps the last version of its material, and the reloa
 Click a `.material` file in the **Assets** panel: the **Inspector** shows it, with a [picture](editor.md#see-what-a-file-holds)
 of it on a sphere, a cube or a plane that follows what you change.
 
-- **Shader**: drop a `.glsl` file from the Assets on it to change the shader.
+- **Shader**: a list of [the engine's](#the-engines-materials) and of the `.glsl` files of your game. You can also drop a
+  `.glsl` file from the Assets anywhere on the Inspector. The values and textures the new shader also declares, under the
+  same name and type, stay; the others go.
 - **Values**: every `uniform` the shader declares, with a widget of its type, starting from the shader's default. A
   `vec3` or `vec4` whose name holds `color`, `colour` or `tint` gets a colour picker.
-- **Textures**: every `uniform sampler2D`; drop an image on it.
+- **Textures**: every `uniform sampler2D`; pick an image in its list, or drop one on it.
 - The `instance uniform` values are listed but not edited here: they belong to each entity, in its
   `aylo.MaterialInstance` component.
 
 What you change shows at once on everything that uses the material. **Save** (or Ctrl+S while a material is shown and
-changed) writes the file. Right-click a folder of the Assets, **New material**, to make one; give it a shader, then
-values. Shaders (`.glsl`), materials (`.material`) and 3D models (`.glb`, `.gltf`, `.fbx`, `.obj`) have icons of their own in the
+changed) writes the file. Right-click a folder of the Assets, **New material**, to make one: it starts
+grey, with `@aylo/lit.glsl`. Drag it over a model of the Scene panel to see the model wear it, and let go to keep it. Shaders (`.glsl`), materials (`.material`) and 3D models (`.glb`, `.gltf`, `.fbx`, `.obj`) have icons of their own in the
 Assets.
 
 ## Errors
@@ -384,8 +424,9 @@ Assets.
 | `Material '...': ...` with the reason of the file system | the file cannot be read (missing, misspelled) |
 | `Shader '...': it says both #pragma screen and #pragma mesh; it can be one or the other` | both pragmas in one shader |
 
-A value the shader does not declare, or of another type than the declared one, is reported when the material is
-created, and the drawings keep the default material.
+A value or a texture the shader does not declare, or of another type than the declared one, is left out, and the output
+says so once: `[ShaderHandles] Material 'materials/hit.material': left out 'glow', which 'shaders/flash.glsl' does not
+declare with that type`. The rest of the material applies.
 
 ## See also
 

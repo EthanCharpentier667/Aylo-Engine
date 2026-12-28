@@ -8,6 +8,7 @@
 #pragma once
 
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -18,6 +19,13 @@ namespace aylo::plugins::shader {
 /// @brief What starts the name of a shader the engine gives games, instead of a file of the game:
 /// `"@aylo/bloom.glsl"`.
 inline constexpr std::string_view kBuiltinShaderPrefix = "@aylo/";
+
+/// @brief The shader a new material of a model starts with: lit by the scene, a grey colour, no texture.
+inline constexpr std::string_view kDefaultModelShader = "@aylo/lit.glsl";
+
+/// @return The names of the engine's shaders for the material of a model (`#pragma mesh`), the default one first; the
+/// others are screen effects.
+[[nodiscard]] AYLO_PLUGIN_SHADER_API std::span<const std::string_view> getModelShaderNames() noexcept;
 
 /// @return The source of the engine's shader @p name ("@aylo/bloom.glsl", "@aylo/tonemap.glsl"), written in the same
 /// dialect as a game's (docs/Shaders.md), or nothing if @p name names none.

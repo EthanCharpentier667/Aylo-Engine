@@ -13,7 +13,10 @@
 #include <cstdint>
 #include <cstring>
 #include <glm/ext/vector_float2.hpp>
+#include <glm/ext/vector_float3.hpp>
 #include <glm/ext/vector_float4.hpp>
+#include <string>
+#include <variant>
 #include <vector>
 
 #include "aylo/contract/renderer/shaders/CompiledShader.hpp"
@@ -89,6 +92,23 @@ TEST(Material, RejectsAnUnknownValueAnInstanceValueOrTheWrongType) {
     EXPECT_THROW(static_cast<void>(packMaterialValues(shader, Material{}.set("speed", glm::vec2{1.0F}))),
                  ShaderException);
     EXPECT_THROW(static_cast<void>(packMaterialValues(shader, Material{}.set("frames", 4.0F))), ShaderException);
+}
+
+TEST(Material, FitsAnotherShaderKeepingWhatItAlsoDeclares) {
+    const CompiledShader shader = makeShader();
+    Material material{.shader = AssetId::fromPath("fx")};
+    material.set("speed", 3.0F).set("missing", 1.0F).set("frames", 2.0F);  // frames is an int
+    material.set("tint", glm::vec3{0.1F, 0.2F, 0.3F});                     // a vec4 there: opaque
+    material.setTexture("noise", AssetId{.value = 5}).setTexture("gone", AssetId{.value = 6});
+    const auto fitted = aylo::plugins::shader::fitMaterial(shader, material);
+    EXPECT_EQ(fitted.dropped, (std::vector<std::string>{"missing", "frames", "gone"}));
+    ASSERT_EQ(fitted.material.values.size(), 2U);
+    EXPECT_EQ(std::get<float>(fitted.material.values[0].value), 3.0F);
+    EXPECT_EQ(std::get<glm::vec4>(fitted.material.values[1].value), (glm::vec4{0.1F, 0.2F, 0.3F, 1.0F}));
+    ASSERT_EQ(fitted.material.textures.size(), 1U);
+    EXPECT_EQ(fitted.material.shader, material.shader);
+    EXPECT_NO_THROW(static_cast<void>(packMaterialValues(shader, fitted.material)));
+    EXPECT_NO_THROW(static_cast<void>(resolveMaterialTextures(shader, fitted.material)));
 }
 
 TEST(Material, ResolvesItsTexturesBySlot) {

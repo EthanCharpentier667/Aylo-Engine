@@ -115,6 +115,19 @@ TEST(EditorAssetChoices, ListsTheFilesAFieldCanHold) {
     std::filesystem::remove_all(assets, ignored);
 }
 
+TEST(EditorAssetChoices, ListsTheShadersOfTheEngineThenOfTheGame) {
+    const std::filesystem::path assets = std::filesystem::path{::testing::TempDir()} / "aylo-shader-choices";
+    std::filesystem::create_directories(assets / "shaders/lib");
+    const auto write = [&](const char* name, const char* text) { std::ofstream{assets / name} << text; };
+    write("shaders/toon.glsl", "#pragma mesh\nvoid fragment() { COLOR.r = 1.0; }\n");
+    write("shaders/lib/paint.glsl", "vec3 paint(vec3 color) { return color; }\n");  // for #include only
+    write("shaders/readme.txt", "void fragment()");
+    EXPECT_EQ(aylo::editor::panels::findShaderChoices(assets),
+              (std::vector<std::string>{"@aylo/lit.glsl", "@aylo/unlit.glsl", "shaders/toon.glsl"}));
+    std::error_code ignored;
+    std::filesystem::remove_all(assets, ignored);
+}
+
 TEST(EditorAssetKind, HasIconsTheEditorCanDraw) {
     for (int kind = 0; kind <= static_cast<int>(AssetKind::kOther); ++kind) {
         EXPECT_LE(aylo::editor::panels::iconOf(static_cast<AssetKind>(kind)), U'\uffff') << kind;

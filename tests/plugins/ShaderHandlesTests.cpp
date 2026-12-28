@@ -7,12 +7,14 @@
 
 #include <gtest/gtest.h>
 
+#include <cstring>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <glm/ext/vector_float4.hpp>
 #include <memory>
 #include <random>
+#include <string>
 #include <string_view>
 #include <system_error>
 
@@ -134,13 +136,19 @@ TEST_F(ShaderHandlesTest, UpdatesAChangedMaterial) {
     EXPECT_EQ(_state->updatedMaterials.size(), 1U);
 }
 
-TEST_F(ShaderHandlesTest, ReportsAMaterialItsShaderDoesNotMatchOnce) {
+TEST_F(ShaderHandlesTest, LeavesOutWhatTheShaderDoesNotDeclareAndSaysItOnce) {
     const AssetId material =
         _materials.add("red", Material{.shader = _shaders.add("glow", kShader)}.set("missing", 1.0F));
+    testing::internal::CaptureStderr();
     update();
+    EXPECT_NE(_handles.getMaterial(material), nullptr);  // drawn with the rest of its values
+    ASSERT_TRUE(_materials.setValue(material, "tint", glm::vec4{0.5F}));
     update();
-    EXPECT_EQ(_handles.getMaterial(material), nullptr);
-    EXPECT_TRUE(_state->createdMaterials.empty());
+    const std::string said = testing::internal::GetCapturedStderr();
+    EXPECT_NE(said.find("Material 'red': left out 'missing'"), std::string::npos) << said;
+    EXPECT_EQ(said.find("left out"), said.rfind("left out"));
+    EXPECT_EQ(_state->createdMaterials.size(), 1U);
+    EXPECT_EQ(_state->updatedMaterials.size(), 1U);
 }
 
 TEST_F(ShaderHandlesTest, DestroysWhatIsUnloaded) {
@@ -188,16 +196,19 @@ TEST_F(ShaderReloadTest, ReplacesTheShaderAndItsMaterialsInOneUpdate) {
     EXPECT_FLOAT_EQ(created->instanceDefaults[0].x, 0.25F);
 }
 
-TEST_F(ShaderReloadTest, GivesARejectedMaterialAnotherChance) {
+TEST_F(ShaderReloadTest, GivesTheMaterialAValueItsNewShaderDeclares) {
     const AssetId shader = _shaders.load(_file);
     const AssetId material = _materials.add("red", Material{.shader = shader}.set("strength", 1.0F));
     update();
-    ASSERT_EQ(_handles.getMaterial(material), nullptr);
+    ASSERT_NE(_handles.getMaterial(material), nullptr);
 
     write("uniform float strength;\nvoid fragment() { COLOR.a *= strength; }\n");
     ASSERT_TRUE(_shaders.reload(shader));
     update();
     EXPECT_NE(_handles.getMaterial(material), nullptr);
+    float strength = 0.0F;
+    std::memcpy(&strength, _state->createdMaterials.back().values.data(), sizeof(strength));
+    EXPECT_FLOAT_EQ(strength, 1.0F);  // kept, though the first shader had no use for it
 }
 
 TEST_F(ShaderReloadTest, KeepsTheOldShaderWhenTheRendererRefusesTheNewOne) {

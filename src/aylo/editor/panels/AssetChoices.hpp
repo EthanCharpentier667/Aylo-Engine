@@ -26,4 +26,8 @@ namespace aylo::editor::panels {
 [[nodiscard]] AYLO_EDITOR_API std::vector<std::string> findAssetChoices(const std::filesystem::path& assets,
                                                                         std::string_view field);
 
+/// @return The shaders a material can use, to pick one from: the engine's for a model, then the `.glsl` files of
+/// @p assets that are shaders, sorted. A file of functions other shaders include is not one.
+[[nodiscard]] AYLO_EDITOR_API std::vector<std::string> findShaderChoices(const std::filesystem::path& assets);
+
 }  // namespace aylo::editor::panels

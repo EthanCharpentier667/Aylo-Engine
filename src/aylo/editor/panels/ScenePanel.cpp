@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "FieldEditor.hpp"
+#include "MaterialDrop.hpp"
 #include "Notice.hpp"
 #include "Panels.hpp"
 #include "SceneActions.hpp"
@@ -532,6 +533,20 @@ void useGizmo(EditorState& state, const scene::SceneCamera& camera, const Pictur
     }
 }
 
+/// @brief Holds the material @p path over the picture: the model under the mouse wears it already.
+void holdMaterial(EditorState& state, const Picture& picture, const std::string& path) {
+    const plugins::capsule::Capsule* capsule = editCapsule(state);
+    if (capsule == nullptr || !picture.view3D) {
+        return;
+    }
+    const auto hit = scene::pick3D(*state.world, *picture.view3D, picture.toPixels(ImGui::GetIO().MousePos));
+    const auto node = hit ? scene::nodeOfEntity(*state.world, *capsule, *hit) : std::nullopt;
+    // The entity that gets it: for something inside an instance, the instance itself.
+    if (const auto entity = node ? scene::entityOfNode(*state.world, *capsule, *node) : std::nullopt) {
+        static_cast<void>(tryMaterial(state, *entity, path));
+    }
+}
+
 /// @brief A file dropped from the Assets panel on the picture: placed under the root of the scene being edited, at the
 /// point under the mouse, and selected (placeAsset()); a material goes to the model under the mouse.
 void acceptAssetDrop(EditorState& state, const scene::SceneCamera& camera, const Picture& picture) {
@@ -539,8 +554,15 @@ void acceptAssetDrop(EditorState& state, const scene::SceneCamera& camera, const
         return;
     }
     std::string dropped;
-    if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(kAssetPayload)) {
+    if (const ImGuiPayload* payload =
+            ImGui::AcceptDragDropPayload(kAssetPayload, ImGuiDragDropFlags_AcceptBeforeDelivery)) {
         dropped.assign(static_cast<const char*>(payload->Data), static_cast<std::size_t>(payload->DataSize));
+        if (!payload->IsDelivery()) {
+            if (std::filesystem::path{dropped}.extension() == ".material") {
+                holdMaterial(state, picture, core::asset::normalizePath(std::filesystem::path{dropped}));
+            }
+            dropped.clear();
+        }
     }
     ImGui::EndDragDropTarget();  // it empties the payload it delivered
     if (dropped.empty()) {
@@ -553,6 +575,7 @@ void acceptAssetDrop(EditorState& state, const scene::SceneCamera& camera, const
     const std::string path = core::asset::normalizePath(std::filesystem::path{dropped});
     const glm::vec2 pixels = picture.toPixels(ImGui::GetIO().MousePos);
     if (std::filesystem::path{path}.extension() == ".material") {
+        settleMaterial(state, true);  // the scene changes, and what it shows follows
         select(state, picture.view3D ? scene::pick3D(*state.world, *picture.view3D, pixels) : std::nullopt);
         if (!state.selectedNode) {
             state.status = "Drop a material on a model";

@@ -13,9 +13,11 @@
 #include <cstdint>
 #include <cstring>
 #include <format>
+#include <glm/ext/vector_float3.hpp>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -81,6 +83,38 @@ Material& Material::setTexture(const std::string& name, core::asset::AssetId tex
         textures.push_back(Texture{.name = name, .texture = texture});
     }
     return *this;
+}
+
+FittedMaterial fitMaterial(const contract::renderer::CompiledShader& shader, Material material) {
+    FittedMaterial fitted;
+    std::erase_if(material.values, [&](Material::Value& set) {
+        const auto declared =
+            std::ranges::find(shader.materialValues, set.name, &contract::renderer::ShaderValue::name);
+        if (declared != shader.materialValues.end()) {
+            if (const auto* rgb = std::get_if<glm::vec3>(&set.value);
+                rgb != nullptr && declared->type == ShaderValueType::kVec4) {
+                set.value = glm::vec4{*rgb, 1.0F};
+            } else if (const auto* rgba = std::get_if<glm::vec4>(&set.value);
+                       rgba != nullptr && declared->type == ShaderValueType::kVec3) {
+                set.value = glm::vec3{*rgba};
+            }
+            if (typeOf(set.value) == declared->type) {
+                return false;
+            }
+        }
+        fitted.dropped.push_back(set.name);
+        return true;
+    });
+    std::erase_if(material.textures, [&](const Material::Texture& set) {
+        const bool declared = std::ranges::find(shader.textures, set.name, &contract::renderer::ShaderTexture::name) !=
+                              shader.textures.end();
+        if (!declared) {
+            fitted.dropped.push_back(set.name);
+        }
+        return !declared;
+    });
+    fitted.material = std::move(material);
+    return fitted;
 }
 
 std::vector<std::byte> packMaterialValues(const contract::renderer::CompiledShader& shader, const Material& material) {
