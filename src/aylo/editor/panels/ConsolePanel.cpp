@@ -20,6 +20,7 @@
 #include "editor/EditorState.hpp"
 #include "editor/console/ConsoleLog.hpp"
 #include "editor/console/ScriptPrompt.hpp"
+#include "editor/gui/Text.hpp"
 #include "editor/gui/Theme.hpp"
 
 namespace aylo::editor::panels {
@@ -190,7 +191,7 @@ void drawConsolePanel(EditorState& state) {
     std::vector<const console::Line*> shown;
     const std::vector<console::Line> lines = state.console->getLines();
     for (const console::Line& line : lines) {
-        if (shows(state, line.level) && (filter.empty() || line.text.contains(filter))) {
+        if (shows(state, line.level) && gui::containsIgnoringCase(line.text, filter)) {
             shown.push_back(&line);
         }
     }

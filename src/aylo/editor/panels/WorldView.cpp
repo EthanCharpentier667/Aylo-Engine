@@ -8,7 +8,6 @@
 #include "WorldView.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <cstddef>
 #include <format>
 #include <string>
@@ -19,18 +18,12 @@
 #include "aylo/ecs/component/Components.hpp"
 #include "aylo/ecs/entity/Entity.hpp"
 #include "aylo/ecs/world/World.hpp"
+#include "editor/gui/Text.hpp"
 
 namespace aylo::editor::panels {
 
 namespace {
 constexpr std::size_t kNamesInLine = 3;  ///< How many component names describeEntity() lists.
-
-/// @return @p text in lower case.
-std::string lowered(std::string_view text) {
-    std::string result{text};
-    std::ranges::transform(result, result.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return result;
-}
 }  // namespace
 
 std::string shortName(std::string_view name) {
@@ -40,14 +33,13 @@ std::string shortName(std::string_view name) {
 
 std::vector<ecs::Entity> collectEntities(const ecs::World& world, std::string_view filter) {
     const ecs::Components& components = world.getComponents();
-    const std::string wanted = lowered(filter);
     std::vector<ecs::Entity> entities;
     const std::size_t count = components.getRegistry().getCount();
     for (std::size_t index = 0; index < count; ++index) {
         const auto id = static_cast<ecs::ComponentId>(index);
         const ecs::ComponentInfo* info = components.getRegistry().findById(id);
         const auto* pool = components.findPool(id);
-        if (info == nullptr || pool == nullptr || (!wanted.empty() && !lowered(info->type.name).contains(wanted))) {
+        if (info == nullptr || pool == nullptr || !gui::containsIgnoringCase(info->type.name, filter)) {
             continue;
         }
         const auto members = pool->getEntities();

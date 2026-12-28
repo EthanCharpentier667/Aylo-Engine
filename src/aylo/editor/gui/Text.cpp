@@ -9,7 +9,10 @@
 
 #include <imgui.h>
 
+#include <algorithm>
+#include <cctype>
 #include <string>
+#include <string_view>
 
 namespace aylo::editor::gui {
 
@@ -24,6 +27,13 @@ void tooltip(const std::string& text) {
         ImGui::TextUnformatted(text.c_str());
         ImGui::EndTooltip();
     }
+}
+
+bool containsIgnoringCase(const std::string_view text, const std::string_view part) {
+    const auto found = std::ranges::search(text, part, [](char a, char b) {
+        return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b));
+    });
+    return !found.empty() || part.empty();
 }
 
 }  // namespace aylo::editor::gui
