@@ -186,8 +186,9 @@ bool isBuiltinMesh(std::string_view path) noexcept {
 }
 
 std::optional<StaticMeshDesc> makeBuiltinMesh(std::string_view name) {
-    const auto* const found = std::ranges::find(kBuiltins, name, &Builtin::name);
-    if (found == kBuiltins.end()) {
+    const std::span<const Builtin> builtins{kBuiltins};
+    const auto found = std::ranges::find(builtins, name, &Builtin::name);
+    if (found == builtins.end()) {
         return std::nullopt;
     }
     StaticMeshDesc mesh = found->make();
