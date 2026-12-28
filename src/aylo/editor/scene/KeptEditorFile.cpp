@@ -8,7 +8,6 @@
 #include "KeptEditorFile.hpp"
 
 #include <chrono>
-#include <cstddef>
 #include <filesystem>
 #include <format>
 #include <fstream>
