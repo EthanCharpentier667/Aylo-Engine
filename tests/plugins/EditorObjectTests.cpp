@@ -8,11 +8,13 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <glm/ext/vector_float2.hpp>
 #include <glm/ext/vector_float3.hpp>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
@@ -24,6 +26,8 @@
 #include "FakeAudioDevice.hpp"
 #include "FakeBackend.hpp"
 #include "aylo/ecs/app/App.hpp"
+#include "aylo/ecs/change/Mut.hpp"
+#include "aylo/ecs/component/ComponentInfo.hpp"
 #include "aylo/ecs/hierarchy/Disabled.hpp"
 #include "aylo/ecs/resource/Resources.hpp"
 #include "aylo/ecs/schedule/RunMode.hpp"
@@ -35,6 +39,7 @@
 #include "editor/panels/Panels.hpp"
 #include "editor/panels/SceneActions.hpp"
 #include "editor/scene/CameraCheck.hpp"
+#include "editor/scene/Instance.hpp"
 #include "editor/scene/ObjectTemplates.hpp"
 #include "editor/scene/SceneCamera.hpp"
 #include "editor/scene/SceneEdit.hpp"
@@ -44,11 +49,14 @@
 #include "plugins/capsule/Capsule.hpp"
 #include "plugins/capsule/CapsulePlugin.hpp"
 #include "plugins/capsule/Capsules.hpp"
+#include "plugins/capsule/NodeReference.hpp"
 #include "plugins/graphics/Camera.hpp"
 #include "plugins/mesh/MeshPlugin.hpp"
 #include "plugins/mesh/MeshRenderer.hpp"
 #include "plugins/physics/Collider3D.hpp"
+#include "plugins/physics/Joint3D.hpp"
 #include "plugins/physics/PhysicsPlugin.hpp"
+#include "plugins/physics/RigidBody.hpp"
 #include "plugins/shape/ShapeRenderer.hpp"
 #include "plugins/sprite/SpriteRenderer.hpp"
 #include "plugins/transform/Transform.hpp"
@@ -388,4 +396,120 @@ TEST_F(EditorObjectTest, TheInspectorShowsAFileUntilANodeOrASceneIsOpened) {
     panels::openScene(*editor, "level.scene");
     EXPECT_TRUE(editor->inspectedAsset.empty());
     EXPECT_TRUE(editor->inspectedMaterial.empty());
+}
+
+namespace {
+using aylo::plugins::physics::RigidBody;
+
+/// @brief The scene with two instances of actors/crate.actor, the second one with its own aylo.RigidBody.
+class EditorInstanceTest : public EditorObjectTest {
+  protected:
+    void SetUp() override {
+        EditorObjectTest::SetUp();
+        ASSERT_EQ(scene::createCapsuleFile(app->getWorld(), assets(), "actors/crate.actor"), std::nullopt);
+        auto all = capsules();
+        capsule::Capsule& made = all->edit(crateId);
+        made.editNode(0).values.set(components(), RigidBody{.mass = 2.0F});
+        made.editNode(0).values.set(components(), Transform3D{.position = {9.0F, 0.0F, 0.0F}});
+        made.addNode("Lid", 0);
+        ASSERT_EQ(scene::save(app->getWorld(), crateId, assets()), std::nullopt);
+        ASSERT_TRUE(panels::changeScene(*editor, "Place", [&](capsule::Capsule& copy) {
+            static_cast<void>(scene::placeInstance(copy, *all, components(), 0, "actors/crate.actor", {}));
+            const auto second = scene::placeInstance(copy, *all, components(), 0, "actors/crate.actor",
+                                                     {.at3D = glm::vec3{1.0F, 0.0F, 0.0F}});
+            copy.editNode(second).values.set(components(), RigidBody{.mass = 5.0F});
+            return std::optional{std::vector{second}};
+        }));
+        endStep();
+    }
+
+    [[nodiscard]] aylo::ecs::Mut<capsule::Capsules> capsules() {
+        return app->getWorld().getResources().requireMut<capsule::Capsules>();
+    }
+    /// @return The aylo.RigidBody the crate's file gives every instance.
+    float crateMass() { return capsules()->find(crateId)->getNodes()[0].values.get<RigidBody>(components())->mass; }
+    aylo::ecs::ComponentId rigidBody() { return *components().find("aylo.RigidBody"); }
+
+    const capsule::CapsuleId crateId = capsule::CapsuleId::fromPath("actors/crate.actor");
+};
+}  // namespace
+
+TEST_F(EditorInstanceTest, AnInstanceHasTheComponentsOfItsCapsule) {
+    const capsule::Capsules& all = *app->getWorld().getResources().get<capsule::Capsules>();
+    const std::vector<aylo::ecs::ComponentId> ids = scene::inheritedComponents(all, node("crate"));
+    EXPECT_NE(std::ranges::find(ids, rigidBody()), ids.end());
+    const auto value = scene::inheritedValue(all, node("crate"), rigidBody());
+    ASSERT_TRUE(value);
+    EXPECT_EQ(value->size(), sizeof(RigidBody));
+    EXPECT_FALSE(scene::inheritedValue(all, level().getNodes()[0], rigidBody()));
+    // Where it is placed is not a change; its own rigid body is one.
+    EXPECT_TRUE(scene::changesOf(all, node("crate")).empty());
+    EXPECT_EQ(scene::changesOf(all, node("crate2")), std::vector{rigidBody()});
+}
+
+TEST_F(EditorInstanceTest, FindsTheNodesInsideAnInstance) {
+    const capsule::Capsules& all = *app->getWorld().getResources().get<capsule::Capsules>();
+    const auto lid = scene::findInner(all, node("crate"), std::array{1U});
+    ASSERT_TRUE(lid);
+    EXPECT_EQ(lid->capsule->getPath(), "actors/crate.actor");
+    EXPECT_EQ(lid->capsule->getNodePath(lid->node), "Lid");
+    EXPECT_FALSE(scene::findInner(all, node("crate"), std::array{7U}));
+    EXPECT_FALSE(scene::findInner(all, node("crate"), std::array{1U, 1U}));  // the lid instances nothing
+    EXPECT_FALSE(scene::findInner(all, node("crate"), {}));
+}
+
+TEST_F(EditorInstanceTest, AppliesAChangeToTheCapsuleAndItsFile) {
+    const std::uint32_t second = *level().findNode("crate2");
+    panels::applyToCapsule(*editor, second, {rigidBody()});
+    EXPECT_EQ(crateMass(), 5.0F);
+    EXPECT_FALSE(node("crate2").values.has(rigidBody()));  // it comes from the capsule now
+    EXPECT_TRUE(node("crate2").values.get<Transform3D>(components()) != nullptr);
+    std::ifstream file{assets() / "actors/crate.actor"};
+    const std::string text{std::istreambuf_iterator<char>{file}, {}};
+    EXPECT_NE(text.find("mass = 5"), std::string::npos) << text;
+    EXPECT_EQ(std::ranges::find(editor->unsaved, crateId), editor->unsaved.end());
+    EXPECT_TRUE(editor->isEditedUnsaved());
+    EXPECT_TRUE(editor->history.canUndo(crateId));
+}
+
+TEST_F(EditorInstanceTest, ApplyingLeavesACapsuleWithOtherChangesToBeSaved) {
+    editor->unsaved.push_back(crateId);
+    panels::applyToCapsule(*editor, *level().findNode("crate2"), {rigidBody()});
+    EXPECT_EQ(crateMass(), 5.0F);
+    std::ifstream file{assets() / "actors/crate.actor"};
+    const std::string text{std::istreambuf_iterator<char>{file}, {}};
+    EXPECT_EQ(text.find("mass = 5"), std::string::npos) << text;
+    EXPECT_NE(std::ranges::find(editor->unsaved, crateId), editor->unsaved.end());
+}
+
+TEST_F(EditorInstanceTest, RevertsToWhatTheCapsuleHas) {
+    panels::revertToCapsule(*editor, *level().findNode("crate2"), {rigidBody()});
+    EXPECT_FALSE(node("crate2").values.has(rigidBody()));
+    EXPECT_EQ(crateMass(), 2.0F);
+}
+
+TEST_F(EditorInstanceTest, DoesNotApplyAValueThatNamesANodeOfTheScene) {
+    ASSERT_TRUE(panels::changeScene(*editor, "Point", [&](capsule::Capsule& copy) {
+        const std::uint32_t second = *copy.findNode("crate2");
+        copy.editNode(second).values.set(
+            components(), aylo::plugins::physics::Joint3D{.connected = capsule::makeNodeReference(copy.getId(), 1)});
+        return std::optional{std::vector{second}};
+    }));
+    const auto joint = *components().find("aylo.Joint3D");
+    const std::uint32_t second = *level().findNode("crate2");
+    EXPECT_TRUE(scene::whyNotApplied(level(), node("crate2"), joint));
+    EXPECT_FALSE(scene::whyNotApplied(level(), node("crate2"), rigidBody()));
+    panels::applyToCapsule(*editor, second, {joint});
+    EXPECT_TRUE(node("crate2").values.has(joint));
+    EXPECT_FALSE(capsules()->find(crateId)->getNodes()[0].values.has(joint));
+    EXPECT_TRUE(editor->status.starts_with("Not applied: ")) << editor->status;
+}
+
+TEST_F(EditorInstanceTest, SelectingANodeLeavesTheOneInsideAnInstance) {
+    const std::uint32_t first = *level().findNode("crate");
+    editor->selectInner(first, std::array{1U});
+    ASSERT_TRUE(editor->selectedInner);
+    EXPECT_EQ(editor->selectedNode, first);
+    editor->selectNodes(std::array{first});
+    EXPECT_FALSE(editor->selectedInner);
 }
