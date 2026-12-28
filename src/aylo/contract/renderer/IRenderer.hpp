@@ -299,13 +299,15 @@ class AYLO_HEADER_ONLY_API IRenderer {
     /// frame shows that frame's scene.
     [[nodiscard]] virtual TextureId getSceneTexture() const { return TextureId{}; }
 
-    /// @brief Draws the world of every frame a second time, from @p preview's view, into a texture of its size;
-    /// nothing: stops. The change is made at the next beginFrame(), as setSceneSize()'s. Default: does nothing.
-    virtual void setScenePreview(const std::optional<ScenePreview>& /*preview*/) {}
+    /// @brief Draws the world of every frame once more, from @p preview's view, into a texture of its size; nothing:
+    /// stops. The previews are independent, one per @p slot. The change is made at the next beginFrame(), as
+    /// setSceneSize()'s. Default: does nothing.
+    /// @param slot Which preview, below kMaxScenePreviews; another one is ignored.
+    virtual void setScenePreview(std::size_t /*slot*/, const std::optional<ScenePreview>& /*preview*/) {}
 
-    /// @return The texture the preview is drawn into, to draw in a mesh: valid while a preview is set and stable across
-    /// its resizes. None otherwise.
-    [[nodiscard]] virtual TextureId getPreviewTexture() const { return TextureId{}; }
+    /// @return The texture the preview @p slot is drawn into, to draw in a mesh: valid while that preview is set and
+    /// stable across its resizes. None otherwise.
+    [[nodiscard]] virtual TextureId getPreviewTexture(std::size_t /*slot*/) const { return TextureId{}; }
 
     /// @return Whether drawPicture() is implemented. Default: false.
     [[nodiscard]] virtual bool supportsPictures() const noexcept { return false; }

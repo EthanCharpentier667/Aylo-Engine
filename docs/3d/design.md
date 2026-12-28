@@ -64,7 +64,7 @@ The renderer contract gains a 3D view and 3D draws, all optional (a 2D renderer 
   colour texture; `destroy(StaticMeshId)`; `draw(const StaticMeshDraw&)` draws one with a world matrix and a colour.
   The name keeps them apart from `Mesh`, the triangles a tool draws over the frame.
 - The frame: the 3D pass with a depth buffer, then the 2D world, then the overlay (UI), then the tools' meshes. The
-  scene target and the preview (`ScenePreview`, used by the editor) get the 3D pass too.
+  scene target and the previews (`ScenePreview`, used by the editor) get the 3D pass too.
 
 ## Meshes
 

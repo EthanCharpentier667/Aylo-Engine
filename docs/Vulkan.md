@@ -229,14 +229,17 @@ A tool built on the renderer (the editor, [`Editor.md`](Editor.md)) uses two opt
   the swapchain image without it. Its barriers are `kSceneToColorAttachment` (it waits for the previous frame's fragment
   shaders that sampled it) and `kSceneToShaderRead`.
 
-- `setScenePreview(preview)` draws the world a second time, from `preview.view`, into a texture of `preview.size`
-  (`_previewTexture`, made like the scene's by `adoptTarget()`). The world is uploaded once (`uploadWorld()`) and
-  recorded twice (`recordWorld()`), first into the preview, with its own `FrameGlobals` (`_previewGlobals`, one unit
-  per pixel at zoom 1), then into the scene; neither the overlay nor the meshes are in the preview, and `clearWorld()`
-  forgets the world once both are recorded. With `preview.view3D`, the 3D world is recorded into the preview first
-  (`recordWorld3D()` with a `World3DTarget` of its own: `_previewGlobals3D`, `_previewDepth`), then the 2D world over
-  it unless `world2D` is false. The preview's own `lines` are appended to the frame's 3D lines before the upload: the
-  scene draws the first `_sceneLineVertices`, the preview all of them.
+- `setScenePreview(slot, preview)` draws the world once more, from `preview.view`, into a texture of `preview.size`
+  (made like the scene's by `adoptTarget()`), for each of the `kMaxScenePreviews` slots in use (`PreviewSlot`). The 2D
+  world is uploaded once (`uploadWorld()`) and recorded for each (`recordWorld()`), the previews first, with their own
+  `FrameGlobals` (one unit per pixel at zoom 1), then the scene; neither the overlay nor the meshes are in a preview, and
+  `clearWorld()` forgets the world once all are recorded. With `preview.view3D`, the 3D world is recorded into the
+  preview first (`recordWorld3D()`), then the 2D world over it unless `world2D` is false.
+- Each view of the 3D world (the scene, a preview) has a `World3D`: a `StaticMeshPass` and a `Lines3DPass` with their
+  uploads, the view's uniforms, its depth buffer, its lights and its shadow plan. The cascades of a directional light
+  follow the camera of the view: with those of the game's, the shadows a preview saw came and went as either moved. The
+  views share the shadow atlas and take turns in it: `recordShadows()` then `recordWorld3D()`, one view after the other.
+  A preview's `lighting` replaces the world's lights and ambient; the sky is still drawn, and lights nothing.
 - `drawPicture(picture, texture)` keeps the `Picture` until `endFrame()`, which records it after the preview
   (`recordPictures()`) into a half-float texture of the table, then forgets it. Nothing of the frame is shared: a
   `PictureSlot` holds the buffers of one picture (`StaticMeshPass`, `SpritePass`, `ShapePass`, two `FrameGlobals`, a

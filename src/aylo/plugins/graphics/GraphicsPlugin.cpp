@@ -226,8 +226,7 @@ void applyCamera(ecs::NonSendMut<plugins::graphics::Backend> backend, ecs::ResMu
     std::int32_t shownPriority = 0;
     for (auto [entity, global, camera] : cameras) {
         if (!shown || camera.priority > shownPriority) {
-            shown = contract::renderer::View{
-                .position = global.position, .rotation = global.rotation, .projection = camera.projection};
+            shown = toView(global, camera);
             shownPriority = camera.priority;
         }
     }
@@ -239,25 +238,6 @@ void applyCamera(ecs::NonSendMut<plugins::graphics::Backend> backend, ecs::ResMu
         started.renderer->getSceneSize().value_or(started.platform->getFramebufferSize());
     *visible = visibleAreaOf(shown.value_or(contract::renderer::CameraView::makeDefaultView(viewSize, framebufferSize)),
                              viewSize, framebufferSize);
-}
-
-/// @return The view of a Camera3D seen from @p global, its planes and angle kept in a range the projection accepts.
-contract::renderer::View3D view3DOf(const transform::GlobalTransform3D& global, const graphics::Camera3D& camera) {
-    constexpr float kMinNear = 1e-4F;
-    constexpr float kMinFieldOfView = 1.0F;
-    constexpr float kMaxFieldOfView = 179.0F;
-    const float nearPlane = std::max(camera.nearPlane, kMinNear);
-    const float farPlane = std::max(camera.farPlane, nearPlane * 2.0F);
-    contract::renderer::Projection3D projection = contract::renderer::Perspective{
-        .fieldOfView = glm::radians(std::clamp(camera.fieldOfView, kMinFieldOfView, kMaxFieldOfView)),
-        .nearPlane = nearPlane,
-        .farPlane = farPlane};
-    if (camera.projection == graphics::CameraProjection::kOrthographic) {
-        projection = contract::renderer::Orthographic3D{
-            .height = std::max(camera.orthographicHeight, kMinNear), .nearPlane = nearPlane, .farPlane = farPlane};
-    }
-    return contract::renderer::View3D{
-        .position = global.position, .rotation = global.rotation, .projection = projection};
 }
 
 /// @return Whether the 3D world can be drawn this frame; says once, on a renderer that does not draw 3D, why not.
@@ -284,7 +264,7 @@ void applyCamera3D(ecs::NonSendMut<plugins::graphics::Backend> backend,
     std::int32_t shownPriority = 0;
     for (auto [entity, global, camera] : cameras) {
         if (!shown || camera.priority > shownPriority) {
-            shown = view3DOf(global, camera);
+            shown = toView(global, camera);
             shownPriority = camera.priority;
         }
     }

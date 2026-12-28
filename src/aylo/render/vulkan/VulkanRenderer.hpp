@@ -329,13 +329,14 @@ class AYLO_RENDER_VULKAN_API VulkanRenderer final : public contract::renderer::I
     /// @return The scene's texture, stable across resizes; none while the scene goes to the window.
     [[nodiscard]] contract::renderer::TextureId getSceneTexture() const override;
 
-    /// @brief Asks for the world to be drawn a second time, from @p preview's view, into a texture of its size, or for
-    /// that to stop (nothing); the next beginFrame() makes the change. The world's buffers are uploaded once and drawn
-    /// twice: the preview has its own frame uniforms, and neither the overlay nor the meshes.
-    void setScenePreview(const std::optional<contract::renderer::ScenePreview>& preview) override;
+    /// @brief Asks for the world to be drawn once more, from @p preview's view, into a texture of its size, or for that
+    /// to stop (nothing); the next beginFrame() makes the change. The 2D world's buffers are uploaded once and drawn
+    /// for each preview, which has its own frame uniforms, lights and shadow maps, and neither the overlay nor the
+    /// meshes.
+    void setScenePreview(std::size_t slot, const std::optional<contract::renderer::ScenePreview>& preview) override;
 
-    /// @return The preview's texture, stable across resizes; none while there is no preview.
-    [[nodiscard]] contract::renderer::TextureId getPreviewTexture() const override;
+    /// @return The texture of preview @p slot, stable across resizes; none while there is no such preview.
+    [[nodiscard]] contract::renderer::TextureId getPreviewTexture(std::size_t slot) const override;
 
     /// @return true.
     [[nodiscard]] bool supportsPictures() const noexcept override;
@@ -351,6 +352,9 @@ class AYLO_RENDER_VULKAN_API VulkanRenderer final : public contract::renderer::I
     [[nodiscard]] contract::renderer::FrameStats getFrameStats() const override;
 
   private:
+    /// @brief Frames the CPU may record while the GPU still works on previous ones.
+    static constexpr std::size_t kFramesInFlight = 2;
+
     /// @brief A target of the screen effects: an image and the set that samples it.
     struct ScreenTarget {
         memory::Image image;          ///< Drawn into, then sampled.
@@ -391,6 +395,29 @@ class AYLO_RENDER_VULKAN_API VulkanRenderer final : public contract::renderer::I
         std::unique_ptr<frame::FrameGlobals> globals;       ///< The uniforms of its 2D view.
         std::unique_ptr<frame::FrameGlobals> globals3D;     ///< The uniforms of its 3D view.
         std::unique_ptr<memory::Image> depth;               ///< Its depth buffer, the size of its last picture.
+    };
+
+    /// @brief What one view of the frame's 3D world is drawn with: its buffers, its lights and its shadow maps, which
+    /// are fitted to the view. The passes keep one upload per frame in flight, so each view has its own.
+    struct World3D {
+        std::unique_ptr<rendering::StaticMeshPass> models;        ///< The models and what lights them.
+        std::unique_ptr<rendering::Lines3DPass> lines;            ///< The frame's lines, then the view's own.
+        std::unique_ptr<frame::FrameGlobals> globals;             ///< The uniforms of the view.
+        std::unique_ptr<memory::Image> depth;                     ///< The depth buffer, its picture's size.
+        std::array<std::uint64_t, kFramesInFlight> skyWritten{};  ///< Per frame: the sky maps' version its set reads.
+        rendering::ShadowPlan shadows;                            ///< The shadow maps, planned by uploadWorld3D().
+        std::vector<std::unique_ptr<frame::FrameGlobals>> shadowGlobals;  ///< The view of each shadow map, set 0.
+        std::vector<std::byte> packedLights;                              ///< The lights as the shaders read them.
+    };
+
+    /// @brief A preview (setScenePreview()): what was asked, and what it is drawn with.
+    struct PreviewSlot {
+        std::optional<contract::renderer::ScenePreview> request;  ///< From setScenePreview(): for beginFrame().
+        std::optional<contract::renderer::ScenePreview> shown;    ///< The request, as of the current frame.
+        std::optional<glm::uvec2> size;                           ///< Its texture's size now; empty: no preview.
+        contract::renderer::TextureId texture;                    ///< Its texture in _textures.
+        std::unique_ptr<frame::FrameGlobals> globals;             ///< The uniforms of its 2D view.
+        std::unique_ptr<World3D> world;                           ///< Made the first time it shows the 3D world.
     };
 
     /// @return The platform's IVulkanSurfaceSource.
@@ -454,8 +481,8 @@ class AYLO_RENDER_VULKAN_API VulkanRenderer final : public contract::renderer::I
     /// @throws std::invalid_argument If its texture was destroyed or never created.
     void addTo(rendering::SpriteBatch& batch, const contract::renderer::Sprite& sprite);
 
-    /// @brief Adds the segments of @p lines to the frame's.
-    void addLines(const contract::renderer::Lines3D& lines);
+    /// @brief Adds the segments of @p lines, placed in the world, to @p vertices.
+    static void addLines(std::vector<rendering::LineVertex3D>& vertices, const contract::renderer::Lines3D& lines);
 
     /// @brief Adds the glyphs of @p text to @p batch.
     /// @throws std::invalid_argument If its texture was destroyed or never created.
@@ -497,10 +524,8 @@ class AYLO_RENDER_VULKAN_API VulkanRenderer final : public contract::renderer::I
         vk::Extent2D extent;                     ///< That image's size.
         glm::vec2 viewSize;                      ///< The resolution the picture is designed for; 0x0: its own.
         glm::uvec2 framebufferSize;              ///< The size the viewport is fitted in.
-        frame::FrameGlobals* globals;            ///< The uniforms its view goes in.
-        std::unique_ptr<memory::Image>* depth;   ///< Its depth buffer.
+        World3D* world;                          ///< What it is drawn with, uploaded.
         const char* depthName;                   ///< The depth buffer's debug name.
-        std::size_t lineVertices;                ///< How many of the uploaded line vertices it draws.
         bool keepDepth = false;  ///< Whether its depth is kept and left readable (a screen effect reads it).
     };
 
@@ -509,12 +534,22 @@ class AYLO_RENDER_VULKAN_API VulkanRenderer final : public contract::renderer::I
     void recordWorld3D(const vk::raii::CommandBuffer& commandBuffer, std::size_t frameIndex,
                        const World3DTarget& target);
 
-    /// @brief Copies the frame's world (sprites, particles, shapes, meshes, lights) into the frame's buffers, once, for
-    /// recordWorld(), and plans the frame's shadow maps from the scene's 3D view, of @p viewSize in @p framebufferSize.
+    /// @brief Copies the frame's world (sprites, particles, shapes, meshes, lights) into the frame's buffers, for
+    /// recordWorld() and, for each view of the 3D world, recordWorld3D(): the scene's, of @p viewSize in
+    /// @p framebufferSize, and the previews'.
     void uploadWorld(std::size_t frameIndex, glm::vec2 viewSize, glm::uvec2 framebufferSize);
 
-    /// @brief Records the frame's shadow maps into the atlas (rendering::ShadowPlan), then leaves it for the lit
-    /// shaders to read; without any, only makes it readable.
+    /// @return What a view of the 3D world is drawn with, made.
+    [[nodiscard]] World3D makeWorld3D() const;
+
+    /// @brief Copies the 3D world into @p world's buffers, @p ownLines after the frame's, lit by @p lighting or else by
+    /// the frame's lights, and plans its shadow maps for @p view, of @p viewSize in @p framebufferSize; without a
+    /// view, there is no shadow either.
+    void uploadWorld3D(World3D& world, std::size_t frameIndex, const std::optional<contract::renderer::View3D>& view,
+                       glm::vec2 viewSize, glm::uvec2 framebufferSize,
+                       const contract::renderer::PreviewLighting* lighting,
+                       std::span<const contract::renderer::Lines3D> ownLines);
+
     /// @return The image the sky is made from: the sky's texture (null until it is loaded), the fallback for a gradient
     /// (not read), null without a sky.
     [[nodiscard]] vk::ImageView skyImage() const;
@@ -523,10 +558,13 @@ class AYLO_RENDER_VULKAN_API VulkanRenderer final : public contract::renderer::I
     [[nodiscard]] std::uint32_t skyLightLevels() const;
 
     /// @brief Makes the sky's maps again if the sky changed (EnvironmentMaps::update()), and points frame
-    /// @p frameIndex's mesh set at them if they changed since it last did.
+    /// @p frameIndex's mesh set of every view at them if they changed since it last did.
     void updateSky(const vk::raii::CommandBuffer& commandBuffer, std::size_t frameIndex);
 
-    void recordShadows(const vk::raii::CommandBuffer& commandBuffer, std::size_t frameIndex);
+    /// @brief Records the shadow maps of @p world into the atlas (rendering::ShadowPlan), over those of the view
+    /// before, then leaves it for the lit shaders to read; without any, only makes it readable. Right before
+    /// recordWorld3D() of the same view: the views take turns in the atlas.
+    void recordShadows(const vk::raii::CommandBuffer& commandBuffer, std::size_t frameIndex, World3D& world);
 
     /// @brief Records the frame's world, uploaded, in the dynamic rendering scope already begun, seen through @p view
     /// with the frame uniforms of @p globals: what the scene and the preview both draw.
@@ -536,8 +574,8 @@ class AYLO_RENDER_VULKAN_API VulkanRenderer final : public contract::renderer::I
     /// @brief Forgets the frame's world, once every picture has recorded it.
     void clearWorld();
 
-    /// @brief Records the frame's preview into its texture, before the scene: its own rendering scope.
-    void recordPreview(const vk::raii::CommandBuffer& commandBuffer, std::size_t frameIndex);
+    /// @brief Records the preview @p slot into its texture, before the scene: its own rendering scope.
+    void recordPreview(const vk::raii::CommandBuffer& commandBuffer, std::size_t frameIndex, PreviewSlot& slot);
 
     /// @brief Adds to @p draws one draw per part of @p draw's mesh (each has its material, and a blended part is sorted
     /// on its own), with @p partMaterials; none if the mesh was destroyed.
@@ -589,9 +627,6 @@ class AYLO_RENDER_VULKAN_API VulkanRenderer final : public contract::renderer::I
     /// recorded, the previous one between frames. What the GPU may still use is deferred to it.
     [[nodiscard]] std::size_t getLastRecordedFrame() const;
 
-    /// @brief Frames the CPU may record while the GPU still works on previous ones.
-    static constexpr std::size_t kFramesInFlight = 2;
-
     // Teardown order. Members are destroyed in reverse declaration order, after ~VulkanRenderer() has waited for the
     // GPU (vkDeviceWaitIdle). Each group below may only depend on the groups declared before it, so every Vulkan
     // object is destroyed before what it was created from. New members go in their group's slot, never at the end:
@@ -632,8 +667,6 @@ class AYLO_RENDER_VULKAN_API VulkanRenderer final : public contract::renderer::I
         _staticMeshJoints;  ///< Their joint matrices, one draw after another; cleared by beginFrame().
     std::vector<contract::renderer::Light3D> _lights3D;  ///< From setLights3D(); cleared by beginFrame().
     contract::renderer::Environment3D _environment3D;    ///< From setLights3D(); reset by beginFrame().
-    std::vector<std::byte> _packedLights;                ///< _lights3D as the shaders read them, reused.
-    rendering::ShadowPlan _shadowPlan;                   ///< The frame's shadow maps, planned by uploadWorld().
     bool _lightsGiven{false};  ///< Whether setLights3D() was called this frame: models without a material are lit.
     std::vector<rendering::StaticMeshPass::Draw> _meshDraws;  ///< _staticMeshDraws found, for the upload; reused.
     std::filesystem::path _pipelineCachePath;     ///< Config::pipelineCache resolved by init(); empty: not kept.
@@ -653,15 +686,8 @@ class AYLO_RENDER_VULKAN_API VulkanRenderer final : public contract::renderer::I
     std::optional<glm::uvec2> _sceneSize;            ///< The scene texture's size now; empty: the scene is the window.
     contract::renderer::TextureId _sceneTexture;     ///< The scene's texture in _textures, while _sceneSize is set.
     contract::renderer::Mesh _mesh;                  ///< The frame's meshes, merged; cleared by beginFrame().
-    std::optional<contract::renderer::ScenePreview> _previewRequest;  ///< From setScenePreview(): for beginFrame().
-    std::optional<contract::renderer::View> _previewView;             ///< The preview's view as of the current frame.
-    std::optional<contract::renderer::View3D> _preview3D;  ///< The preview's 3D view as of the current frame.
-    bool _previewWorld2D{true};                            ///< Whether the preview draws the 2D world.
-    std::size_t _sceneLineVertices{0};              ///< The frame's line vertices; the preview's own come after them.
-    std::optional<glm::uvec2> _previewSize;         ///< The preview texture's size now; empty: no preview.
-    contract::renderer::TextureId _previewTexture;  ///< The preview's texture in _textures.
-    std::vector<PictureRequest> _pictures;          ///< From drawPicture(): drawn by the next endFrame() that shows.
-    contract::renderer::FrameStats _stats;          ///< What the last frame drew.
+    std::vector<PictureRequest> _pictures;           ///< From drawPicture(): drawn by the next endFrame() that shows.
+    contract::renderer::FrameStats _stats;           ///< What the last frame drew.
     std::vector<contract::renderer::ScreenEffectPass> _screenEffects;  ///< From setScreenEffects() (or materials).
     std::string _screenEffectsProblem;  ///< Why the effects last refused to run, said once.
 
@@ -687,7 +713,6 @@ class AYLO_RENDER_VULKAN_API VulkanRenderer final : public contract::renderer::I
     std::unique_ptr<pipeline::PipelineCache> _pipelineCache;  ///< Shared by every pipeline the renderer builds.
     std::unique_ptr<frame::FrameGlobals> _overlayGlobals;     ///< The frame uniforms of the overlay: its own view.
     std::unique_ptr<frame::FrameGlobals> _meshGlobals;        ///< The frame uniforms of the meshes: window pixels.
-    std::unique_ptr<frame::FrameGlobals> _previewGlobals;     ///< The frame uniforms of the preview: its view.
     std::unique_ptr<frame::FrameGlobals> _globals;            ///< Per-frame uniforms, at set 0, binding 0.
     std::unique_ptr<descriptor::DescriptorSetLayout> _textureSetLayout;     ///< Set 1: one combined image sampler.
     std::unique_ptr<descriptor::DescriptorAllocator> _textureDescriptors;   ///< Allocates the textures' sets.
@@ -715,16 +740,10 @@ class AYLO_RENDER_VULKAN_API VulkanRenderer final : public contract::renderer::I
     std::unique_ptr<rendering::ShapePass> _overlayShapePass;       ///< Draws _overlayShapes, with buffers of its own.
     std::unique_ptr<rendering::ShapePass> _shapePass;              ///< Draws _shapes at endFrame(), after the sprites.
     std::unique_ptr<rendering::MeshPass> _meshPass;                ///< Draws _mesh at endFrame(), over everything.
-    std::unique_ptr<rendering::Lines3DPass> _lines3DPass;          ///< Draws _lines3D first, in the 3D world.
-    std::unique_ptr<rendering::StaticMeshPass> _staticMeshPass;    ///< Draws _staticMeshDraws, in the 3D world.
     std::unique_ptr<rendering::EnvironmentMaps> _environmentMaps;  ///< The sky and its light.
-    std::array<std::uint64_t, kFramesInFlight> _skyWritten{};      ///< Per frame: the sky maps' version its set reads.
-    std::unique_ptr<frame::FrameGlobals> _globals3D;               ///< The frame uniforms of the 3D world: its view.
-    std::unique_ptr<memory::Image> _shadowAtlas;  ///< Every shadow map of the frame, in tiles (kShadowAtlasSize).
-    std::vector<std::unique_ptr<frame::FrameGlobals>> _shadowGlobals;  ///< The view of each shadow map, set 0.
-    std::unique_ptr<memory::Image> _sceneDepth;              ///< The 3D world's depth buffer, the scene's size.
-    std::unique_ptr<memory::Image> _previewDepth;            ///< The preview's depth buffer, its size.
-    std::unique_ptr<frame::FrameGlobals> _previewGlobals3D;  ///< The frame uniforms of the preview's 3D view.
+    std::unique_ptr<memory::Image> _shadowAtlas;  ///< The shadow maps of one view at a time (kShadowAtlasSize).
+    std::unique_ptr<World3D> _world3D;            ///< Draws _staticMeshDraws and _lines3D in the scene.
+    std::array<PreviewSlot, contract::renderer::kMaxScenePreviews> _previews;  ///< By slot of setScenePreview().
     std::vector<PictureSlot> _pictureSlots;                  ///< As many as the most pictures a frame drew.
     std::unique_ptr<rendering::ParticlePass> _particlePass;  ///< Draws _particleRanges at endFrame(), among _sprites.
     std::unique_ptr<particle::ParticleSimulationPass> _particleSimulation;  ///< Runs _simulations at endFrame().

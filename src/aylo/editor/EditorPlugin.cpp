@@ -38,6 +38,7 @@
 #include "editor/gui/GuiMesh.hpp"
 #include "editor/panels/MaterialDrop.hpp"
 #include "editor/panels/Panels.hpp"
+#include "editor/panels/ScenePreviews.hpp"
 #include "editor/play/OnlinePlay.hpp"
 #include "editor/play/PlaySession.hpp"
 #include "editor/scene/Isolation.hpp"
@@ -218,15 +219,12 @@ void runFrame(EditorState& state, contract::platform::IPlatform& platform, contr
     state.assetPreview.update(*state.world, state.assets, renderer);
     panels::drawToolbar(state, platform);
     drawDockspace(state);
-    state.previewUsed = false;
     panels::drawGamePanel(state, renderer);
     lendCursor(state);
     panels::drawActorPanel(state, renderer);
     panels::drawAnimationPanel(state, renderer);
     panels::drawScenePanel(state, renderer);
-    if (!state.previewUsed) {
-        renderer.setScenePreview(std::nullopt);
-    }
+    panels::endPreviews(state, renderer);
     panels::drawHierarchyPanel(state);
     panels::drawInspectorPanel(state);
     panels::drawAssetsPanel(state);

@@ -59,6 +59,7 @@
 #include "aylo/contract/renderer/view/CameraView.hpp"
 #include "aylo/contract/renderer/view/CameraView3D.hpp"
 #include "aylo/contract/renderer/view/Picture.hpp"
+#include "aylo/contract/renderer/view/ScenePreview.hpp"
 #include "aylo/contract/renderer/view/View.hpp"
 #include "aylo/contract/renderer/view/View3D.hpp"
 #include "command/CommandLabel.hpp"
@@ -338,9 +339,6 @@ void VulkanRenderer::init(contract::platform::IPlatform& platform) {
     _globals = std::make_unique<frame::FrameGlobals>(*_device, *_allocator, kFramesInFlight);
     _overlayGlobals = std::make_unique<frame::FrameGlobals>(*_device, *_allocator, kFramesInFlight);
     _meshGlobals = std::make_unique<frame::FrameGlobals>(*_device, *_allocator, kFramesInFlight);
-    _previewGlobals = std::make_unique<frame::FrameGlobals>(*_device, *_allocator, kFramesInFlight);
-    _globals3D = std::make_unique<frame::FrameGlobals>(*_device, *_allocator, kFramesInFlight);
-    _previewGlobals3D = std::make_unique<frame::FrameGlobals>(*_device, *_allocator, kFramesInFlight);
     _device->setName(*_pipelineCache->getCache(), "Pipeline cache");
     _samplers = std::make_unique<texture::SamplerCache>(*_device, *_physicalDevice);
     _textureSetLayout = std::make_unique<descriptor::DescriptorSetLayout>(
@@ -490,14 +488,6 @@ void VulkanRenderer::createPasses() {
     auto meshPass =
         std::make_unique<rendering::MeshPass>(*_device, *_allocator, *_shaders, *_layout, _swapchain->getFormat(),
                                               &_pipelineCache->getCache(), kFramesInFlight);
-    auto lines3DPass =
-        std::make_unique<rendering::Lines3DPass>(*_device, *_allocator, *_shaders, *_layout, kSceneFormat, kDepthFormat,
-                                                 &_pipelineCache->getCache(), kFramesInFlight);
-    auto staticMeshPass = std::make_unique<rendering::StaticMeshPass>(
-        *_device, *_allocator, *_shaders, *_meshLayout, *_meshDrawSetLayout, kSceneFormat, kDepthFormat,
-        &_pipelineCache->getCache(), kFramesInFlight, *_shadowAtlas->getImageView(),
-        *_textures.find(_fallbackTexture)->image.getImageView(),
-        *_samplers->get(contract::renderer::TextureFilter::kNearest, false));
     auto screenPass = std::make_unique<postprocess::ScreenPass>(
         *_device, *_shaders, *_textureSetLayout, *_samplers->get(contract::renderer::TextureFilter::kLinear, false),
         kSceneFormat, _swapchain->getFormat(), &_pipelineCache->getCache());
@@ -529,21 +519,11 @@ void VulkanRenderer::createPasses() {
     } else {
         _shapePass = std::move(shapePass);
     }
-    if (_staticMeshPass) {
-        _deletionQueue.defer(frameIndex, std::exchange(_staticMeshPass, std::move(staticMeshPass)));
-    } else {
-        _staticMeshPass = std::move(staticMeshPass);
-    }
-    _skyWritten.fill(0);  // the new pass's sets point at no sky yet
-    if (!_environmentMaps) {
-        // Its formats are the 3D pass's, which no swapchain changes.
+    if (!_world3D) {
+        // The 3D world's formats are the scene's, which no swapchain changes.
+        _world3D = std::make_unique<World3D>(makeWorld3D());
         _environmentMaps = std::make_unique<rendering::EnvironmentMaps>(
             *_device, *_allocator, *_shaders, kSceneFormat, kDepthFormat, &_pipelineCache->getCache(), kFramesInFlight);
-    }
-    if (_lines3DPass) {
-        _deletionQueue.defer(frameIndex, std::exchange(_lines3DPass, std::move(lines3DPass)));
-    } else {
-        _lines3DPass = std::move(lines3DPass);
     }
     if (_meshPass) {
         _deletionQueue.defer(frameIndex, std::exchange(_meshPass, std::move(meshPass)));
@@ -654,11 +634,11 @@ void VulkanRenderer::beginFrame(const contract::renderer::Color& clearColor) {
         recreateSwapchain();
     }
     adoptTarget(_sceneSize, _sceneTexture, _sceneSizeRequest, "Scene");
-    adoptTarget(_previewSize, _previewTexture, _previewRequest ? std::optional{_previewRequest->size} : std::nullopt,
-                "Preview");
-    _previewView = _previewRequest ? std::optional{_previewRequest->view} : std::nullopt;
-    _preview3D = _previewRequest ? _previewRequest->view3D : std::nullopt;
-    _previewWorld2D = !_previewRequest || _previewRequest->world2D;
+    for (PreviewSlot& slot : _previews) {
+        adoptTarget(slot.size, slot.texture, slot.request ? std::optional{slot.request->size} : std::nullopt,
+                    "Preview");
+        slot.shown = slot.request;
+    }
     const frame::FrameData& frame = _frames->getCurrentFrame();
 
     std::uint32_t imageIndex = 0;
@@ -714,11 +694,14 @@ void VulkanRenderer::endFrame() {
     }
 
     // Rendering starts here, not in beginFrame(): work that cannot be recorded inside a rendering scope (compute
-    // dispatches) is recorded above, before it. The world is uploaded once, for the preview and the scene.
+    // dispatches) is recorded above, before it. The world is uploaded first, for the previews and the scene.
     uploadWorld(frameIndex, viewSize, framebufferSize);
-    recordShadows(commandBuffer, frameIndex);
     updateSky(commandBuffer, frameIndex);
-    recordPreview(commandBuffer, frameIndex);
+    for (PreviewSlot& slot : _previews) {
+        recordPreview(commandBuffer, frameIndex, slot);
+    }
+    // The scene's shadows after the previews' own, which used the atlas; a picture has none but its shaders read it.
+    recordShadows(commandBuffer, frameIndex, *_world3D);
     recordPictures(commandBuffer, frameIndex);
     // The scene goes to a floating-point image first, the screen effects run over it, and the result is copied where
     // it is shown: the tool's scene texture, or the window.
@@ -873,7 +856,7 @@ void VulkanRenderer::writeScreenSet(const vk::raii::CommandBuffer& commandBuffer
     }
     const vk::Sampler linear = *_samplers->get(contract::renderer::TextureFilter::kLinear, false);
     descriptor::DescriptorWriter{}
-        .writeImage(0, keepDepth && _sceneDepth ? *_sceneDepth->getImageView() : white,
+        .writeImage(0, keepDepth && _world3D->depth ? *_world3D->depth->getImageView() : white,
                     *_samplers->get(contract::renderer::TextureFilter::kNearest, false),
                     vk::ImageLayout::eShaderReadOnlyOptimal)
         .writeImage(1, *targets.images.front().getImageView(), linear, vk::ImageLayout::eShaderReadOnlyOptimal)
@@ -988,10 +971,8 @@ vk::DescriptorSet VulkanRenderer::recordScene(const vk::raii::CommandBuffer& com
                                         .extent = extent,
                                         .viewSize = viewSize,
                                         .framebufferSize = framebufferSize,
-                                        .globals = _globals3D.get(),
-                                        .depth = &_sceneDepth,
+                                        .world = _world3D.get(),
                                         .depthName = "Scene depth",
-                                        .lineVertices = _sceneLineVertices,
                                         .keepDepth = keepDepth});
         }
         const vk::RenderingAttachmentInfo sceneColor =
@@ -1038,16 +1019,17 @@ void VulkanRenderer::setView3D(const contract::renderer::View3D& view) { _view3D
 
 void VulkanRenderer::drawLines3D(const contract::renderer::Lines3D& lines) {
     if (_acquiredImage) {
-        addLines(lines);
+        addLines(_lines3D, lines);
     }
 }
 
-void VulkanRenderer::addLines(const contract::renderer::Lines3D& lines) {
+void VulkanRenderer::addLines(std::vector<rendering::LineVertex3D>& vertices,
+                              const contract::renderer::Lines3D& lines) {
     const std::size_t count = lines.points.size() - (lines.points.size() % 2);
-    _lines3D.reserve(_lines3D.size() + count);
+    vertices.reserve(vertices.size() + count);
     for (std::size_t index = 0; index < count; ++index) {
         const glm::vec4 world = lines.world * glm::vec4{lines.points.at(index), 1.0F};
-        _lines3D.push_back(rendering::LineVertex3D{.position = glm::vec3{world}, .color = lines.color});
+        vertices.push_back(rendering::LineVertex3D{.position = glm::vec3{world}, .color = lines.color});
     }
 }
 
@@ -1150,8 +1132,9 @@ void VulkanRenderer::recordWorld3D(const vk::raii::CommandBuffer& commandBuffer,
         target.extent);
     rendering::setCamera(uniforms, view.getViewMatrix(), view.getProjection(),
                          std::holds_alternative<contract::renderer::Perspective>(target.view->projection));
-    target.globals->update(frameIndex, uniforms);
-    const memory::Image& depth = acquireDepth(*target.depth, frameIndex, target.extent, target.depthName);
+    World3D& world = *target.world;
+    world.globals->update(frameIndex, uniforms);
+    const memory::Image& depth = acquireDepth(world.depth, frameIndex, target.extent, target.depthName);
     rendering::transitionImage(commandBuffer, *depth.getImage(), rendering::kToDepthAttachment);
     const vk::RenderingAttachmentInfo colorAttachment =
         rendering::colorAttachment(target.color, toClearColor(_clearColor));
@@ -1160,7 +1143,7 @@ void VulkanRenderer::recordWorld3D(const vk::raii::CommandBuffer& commandBuffer,
         depthAttachment.setStoreOp(vk::AttachmentStoreOp::eStore);
     }
     commandBuffer.beginRendering(rendering::renderingInfo(target.extent, {&colorAttachment, 1}, &depthAttachment));
-    target.globals->bind(commandBuffer, *_layout, frameIndex);
+    world.globals->bind(commandBuffer, *_layout, frameIndex);
     const auto [viewport, scissor, viewpoint] = placeView(view, *target.view);
     if (_environmentMaps->hasSky()) {
         // First, behind everything: the models drawn after cover it.
@@ -1168,10 +1151,10 @@ void VulkanRenderer::recordWorld3D(const vk::raii::CommandBuffer& commandBuffer,
         commandBuffer.setScissor(0, scissor);
         _environmentMaps->recordSky(commandBuffer, glm::inverse(view.getProjection() * view.getViewMatrix()),
                                     _environment3D.skyIntensity);
-        target.globals->bind(commandBuffer, *_layout, frameIndex);  // the sky bound a set 0 of its own
+        world.globals->bind(commandBuffer, *_layout, frameIndex);  // the sky bound a set 0 of its own
     }
-    _staticMeshPass->record(commandBuffer, frameIndex, viewport, scissor, viewpoint, getPartTextures());
-    _lines3DPass->record(commandBuffer, frameIndex, viewport, scissor, target.lineVertices);
+    world.models->record(commandBuffer, frameIndex, viewport, scissor, viewpoint, getPartTextures());
+    world.lines->record(commandBuffer, frameIndex, viewport, scissor);
     commandBuffer.endRendering();
     if (target.keepDepth) {
         // For the screen effects: DEPTH_TEXTURE.
@@ -1304,14 +1287,6 @@ void VulkanRenderer::uploadWorld(std::size_t frameIndex, glm::vec2 viewSize, glm
     _spritePass->upload(frameIndex, _sprites);
     _particlePass->upload(frameIndex, _particleInstances);
     _shapePass->upload(frameIndex, _shapes);
-    // The preview's own lines go after the frame's: the scene draws the first ones, the preview all of them.
-    _sceneLineVertices = _lines3D.size();
-    if (_preview3D && _previewRequest) {
-        for (const contract::renderer::Lines3D& lines : _previewRequest->lines) {
-            addLines(lines);  // not drawLines3D(): the frame is ending, it takes no more drawings
-        }
-    }
-    _lines3DPass->upload(frameIndex, _lines3D);
     _meshDraws.clear();
     const std::span<const contract::renderer::MaterialId> partMaterials{_staticMeshPartMaterials};
     for (const StaticMeshRequest& request : _staticMeshDraws) {
@@ -1322,19 +1297,59 @@ void VulkanRenderer::uploadWorld(std::size_t frameIndex, glm::vec2 viewSize, glm
             draw.jointCount = request.jointCount;
         }
     }
-    _staticMeshPass->upload(frameIndex, _meshDraws, _staticMeshJoints);
-    const glm::vec3 camera = _view3D ? _view3D->position : glm::vec3{0.0F};
-    const std::vector<contract::renderer::Light3D> selected = rendering::selectLights(_lights3D, camera);
-    _shadowPlan = rendering::ShadowPlan{};
-    if (_view3D) {
-        // The cascades follow the scene's camera; the preview, seen from elsewhere, reads the same maps.
-        _shadowPlan =
-            rendering::planShadows(selected, _environment3D, shadowCameraOf(*_view3D, viewSize, framebufferSize));
+    uploadWorld3D(*_world3D, frameIndex, _view3D, viewSize, framebufferSize, nullptr, {});
+    for (PreviewSlot& slot : _previews) {
+        if (slot.shown && slot.shown->view3D && slot.size) {
+            if (!slot.world) {
+                slot.world = std::make_unique<World3D>(makeWorld3D());
+            }
+            uploadWorld3D(*slot.world, frameIndex, slot.shown->view3D, glm::vec2{0.0F}, *slot.size,
+                          slot.shown->lighting ? &*slot.shown->lighting : nullptr, slot.shown->lines);
+        }
     }
-    rendering::packLights(selected, _environment3D, _shadowPlan.firstTile, _shadowPlan.cascades, _packedLights,
-                          skyLightLevels());
-    _staticMeshPass->uploadLights(frameIndex, _packedLights, _lightsGiven);
-    _staticMeshPass->uploadShadows(frameIndex, _shadowPlan.tiles);
+}
+
+VulkanRenderer::World3D VulkanRenderer::makeWorld3D() const {
+    const vk::raii::PipelineCache* cache = &_pipelineCache->getCache();
+    World3D world;
+    world.models = std::make_unique<rendering::StaticMeshPass>(
+        *_device, *_allocator, *_shaders, *_meshLayout, *_meshDrawSetLayout, kSceneFormat, kDepthFormat, cache,
+        kFramesInFlight, *_shadowAtlas->getImageView(), *_textures.find(_fallbackTexture)->image.getImageView(),
+        *_samplers->get(contract::renderer::TextureFilter::kNearest, false));
+    world.lines = std::make_unique<rendering::Lines3DPass>(*_device, *_allocator, *_shaders, *_layout, kSceneFormat,
+                                                           kDepthFormat, cache, kFramesInFlight);
+    world.globals = std::make_unique<frame::FrameGlobals>(*_device, *_allocator, kFramesInFlight);
+    return world;
+}
+
+void VulkanRenderer::uploadWorld3D(World3D& world, std::size_t frameIndex,
+                                   const std::optional<contract::renderer::View3D>& view, glm::vec2 viewSize,
+                                   glm::uvec2 framebufferSize, const contract::renderer::PreviewLighting* lighting,
+                                   std::span<const contract::renderer::Lines3D> ownLines) {
+    if (ownLines.empty()) {
+        world.lines->upload(frameIndex, _lines3D);
+    } else {
+        std::vector<rendering::LineVertex3D> vertices = _lines3D;
+        for (const contract::renderer::Lines3D& lines : ownLines) {
+            addLines(vertices, lines);
+        }
+        world.lines->upload(frameIndex, vertices);
+    }
+    world.models->upload(frameIndex, _meshDraws, _staticMeshJoints);
+    contract::renderer::Environment3D environment = _environment3D;
+    if (lighting != nullptr) {
+        environment.ambient = lighting->ambient;
+        environment.strength = 1.0F;
+    }
+    const std::vector<contract::renderer::Light3D> lights = rendering::selectLights(
+        lighting != nullptr ? lighting->lights : _lights3D, view ? view->position : glm::vec3{0.0F});
+    // The cascades follow the view's own camera: from another one's, the shadows it sees would come and go.
+    world.shadows = view ? rendering::planShadows(lights, environment, shadowCameraOf(*view, viewSize, framebufferSize))
+                         : rendering::ShadowPlan{};
+    rendering::packLights(lights, environment, world.shadows.firstTile, world.shadows.cascades, world.packedLights,
+                          lighting != nullptr ? 0U : skyLightLevels());
+    world.models->uploadLights(frameIndex, world.packedLights, _lightsGiven || lighting != nullptr);
+    world.models->uploadShadows(frameIndex, world.shadows.tiles);
 }
 
 std::uint32_t VulkanRenderer::skyLightLevels() const {
@@ -1359,16 +1374,25 @@ void VulkanRenderer::updateSky(const vk::raii::CommandBuffer& commandBuffer, std
     _environmentMaps->update(commandBuffer, frameIndex, _environment3D, skyImage(),
                              *_samplers->get(contract::renderer::TextureFilter::kLinear, true));
     const std::uint64_t version = _environmentMaps->getVersion();
-    if (version != 0 && _skyWritten.at(frameIndex) != version) {
-        _staticMeshPass->setSky(frameIndex, _environmentMaps->getSpecular(), _environmentMaps->getDiffuse(),
-                                _environmentMaps->getSampler());
-        _skyWritten.at(frameIndex) = version;
+    const auto point = [&](World3D& world) {
+        if (version != 0 && world.skyWritten.at(frameIndex) != version) {
+            world.models->setSky(frameIndex, _environmentMaps->getSpecular(), _environmentMaps->getDiffuse(),
+                                 _environmentMaps->getSampler());
+            world.skyWritten.at(frameIndex) = version;
+        }
+    };
+    point(*_world3D);
+    for (PreviewSlot& slot : _previews) {
+        if (slot.world) {
+            point(*slot.world);
+        }
     }
 }
 
-void VulkanRenderer::recordShadows(const vk::raii::CommandBuffer& commandBuffer, std::size_t frameIndex) {
+void VulkanRenderer::recordShadows(const vk::raii::CommandBuffer& commandBuffer, std::size_t frameIndex,
+                                   World3D& world) {
     const vk::Image atlas = *_shadowAtlas->getImage();
-    if (_shadowPlan.tiles.empty()) {
+    if (world.shadows.tiles.empty()) {
         // Lit shaders read it anyway: readable, its contents unused.
         rendering::transitionImage(commandBuffer, atlas, kAtlasToShaderRead);
         return;
@@ -1385,21 +1409,22 @@ void VulkanRenderer::recordShadows(const vk::raii::CommandBuffer& commandBuffer,
     commandBuffer.beginRendering(rendering::renderingInfo(extent, {}, &depth));
     const rendering::StaticMeshPass::PartTextureSource textures = getPartTextures();
     const auto size = static_cast<float>(rendering::kShadowAtlasSize);
-    for (std::size_t index = 0; index < _shadowPlan.tiles.size(); ++index) {
-        const rendering::ShadowTile& tile = _shadowPlan.tiles.at(index);
-        while (_shadowGlobals.size() <= index) {
-            _shadowGlobals.push_back(std::make_unique<frame::FrameGlobals>(*_device, *_allocator, kFramesInFlight));
+    for (std::size_t index = 0; index < world.shadows.tiles.size(); ++index) {
+        const rendering::ShadowTile& tile = world.shadows.tiles.at(index);
+        while (world.shadowGlobals.size() <= index) {
+            world.shadowGlobals.push_back(
+                std::make_unique<frame::FrameGlobals>(*_device, *_allocator, kFramesInFlight));
         }
         rendering::FrameUniforms uniforms;
         uniforms.viewProjection = tile.viewProjection;
-        _shadowGlobals.at(index)->update(frameIndex, uniforms);
-        _shadowGlobals.at(index)->bind(commandBuffer, *_meshLayout, frameIndex);
+        world.shadowGlobals.at(index)->update(frameIndex, uniforms);
+        world.shadowGlobals.at(index)->bind(commandBuffer, *_meshLayout, frameIndex);
         const vk::Viewport viewport{
             tile.rect.x * size, tile.rect.y * size, tile.rect.z * size, tile.rect.w * size, 0.0F, 1.0F};
         const vk::Rect2D scissor{
             vk::Offset2D{static_cast<std::int32_t>(viewport.x), static_cast<std::int32_t>(viewport.y)},
             vk::Extent2D{static_cast<std::uint32_t>(viewport.width), static_cast<std::uint32_t>(viewport.height)}};
-        _staticMeshPass->recordShadows(commandBuffer, frameIndex, tile, viewport, scissor, textures);
+        world.models->recordShadows(commandBuffer, frameIndex, tile, viewport, scissor, textures);
     }
     commandBuffer.endRendering();
     rendering::transitionImage(commandBuffer, atlas, kAtlasDrawnToShaderRead);
@@ -1426,36 +1451,42 @@ void VulkanRenderer::clearWorld() {
     _shapes.clear();
 }
 
-void VulkanRenderer::recordPreview(const vk::raii::CommandBuffer& commandBuffer, std::size_t frameIndex) {
-    const texture::Texture* preview = _previewSize ? _textures.find(_previewTexture) : nullptr;
-    if (preview == nullptr || !_previewView) {
+void VulkanRenderer::recordPreview(const vk::raii::CommandBuffer& commandBuffer, std::size_t frameIndex,
+                                   PreviewSlot& slot) {
+    const texture::Texture* preview = slot.size ? _textures.find(slot.texture) : nullptr;
+    if (preview == nullptr || !slot.shown) {
         return;
     }
+    const contract::renderer::ScenePreview& shown = *slot.shown;
     const command::CommandLabel label{*_device, commandBuffer, "Preview"};
     const vk::Extent2D extent = preview->image.getExtent();
     const glm::uvec2 size{extent.width, extent.height};
     // No virtual resolution: one world unit per pixel at zoom 1, the whole texture shown.
-    const contract::renderer::CameraView view{*_previewView, glm::vec2{0.0F}, size};
-    _previewGlobals->update(frameIndex, makeFrameUniforms(view, extent));
+    const contract::renderer::CameraView view{shown.view, glm::vec2{0.0F}, size};
+    if (!slot.globals) {
+        slot.globals = std::make_unique<frame::FrameGlobals>(*_device, *_allocator, kFramesInFlight);
+    }
+    slot.globals->update(frameIndex, makeFrameUniforms(view, extent));
+    if (shown.view3D) {
+        recordShadows(commandBuffer, frameIndex, *slot.world);
+    }
     rendering::transitionImage(commandBuffer, *preview->image.getImage(), rendering::kSceneToColorAttachment);
-    if (_preview3D) {
+    if (shown.view3D) {
         recordWorld3D(commandBuffer, frameIndex,
-                      World3DTarget{.view = &*_preview3D,
+                      World3DTarget{.view = &*shown.view3D,
                                     .color = *preview->image.getImageView(),
                                     .extent = extent,
                                     .viewSize = glm::vec2{0.0F},
                                     .framebufferSize = size,
-                                    .globals = _previewGlobals3D.get(),
-                                    .depth = &_previewDepth,
-                                    .depthName = "Preview depth",
-                                    .lineVertices = _lines3D.size()});
+                                    .world = slot.world.get(),
+                                    .depthName = "Preview depth"});
     }
-    if (_previewWorld2D || !_preview3D) {
+    if (shown.world2D || !shown.view3D) {
         const vk::RenderingAttachmentInfo color =
-            _preview3D ? rendering::loadedColorAttachment(*preview->image.getImageView())
-                       : rendering::colorAttachment(*preview->image.getImageView(), toClearColor(_clearColor));
+            shown.view3D ? rendering::loadedColorAttachment(*preview->image.getImageView())
+                         : rendering::colorAttachment(*preview->image.getImageView(), toClearColor(_clearColor));
         commandBuffer.beginRendering(rendering::renderingInfo(extent, {&color, 1}));
-        recordWorld(commandBuffer, frameIndex, view, *_previewGlobals);
+        recordWorld(commandBuffer, frameIndex, view, *slot.globals);
         commandBuffer.endRendering();
     }
     rendering::transitionImage(commandBuffer, *preview->image.getImage(), rendering::kSceneToShaderRead);
@@ -1687,12 +1718,15 @@ void VulkanRenderer::adoptTarget(std::optional<glm::uvec2>& size, contract::rend
     size = wanted;
 }
 
-void VulkanRenderer::setScenePreview(const std::optional<contract::renderer::ScenePreview>& preview) {
-    _previewRequest = preview;
+void VulkanRenderer::setScenePreview(std::size_t slot, const std::optional<contract::renderer::ScenePreview>& preview) {
+    if (slot < _previews.size()) {
+        _previews.at(slot).request = preview;
+    }
 }
 
-contract::renderer::TextureId VulkanRenderer::getPreviewTexture() const {
-    return _previewSize ? _previewTexture : contract::renderer::TextureId{};
+contract::renderer::TextureId VulkanRenderer::getPreviewTexture(std::size_t slot) const {
+    return slot < _previews.size() && _previews.at(slot).size ? _previews.at(slot).texture
+                                                              : contract::renderer::TextureId{};
 }
 
 void VulkanRenderer::recordOverlay(const vk::raii::CommandBuffer& commandBuffer, std::size_t frameIndex,
@@ -1976,15 +2010,15 @@ rendering::MaterialBinding VulkanRenderer::findMaterial(contract::renderer::Mate
             .state = state,
             .readsDepth = shader->readsDepth(),
             .readsPreviousFrame = shader->readsPreviousFrame(),
-            .shadowPipeline =
-                target == contract::renderer::ShaderTarget::kMesh
-                    ? shader->getShadowPipeline(
-                          *_device, state.cull,
-                          [this](const vk::raii::ShaderModule& vertex, const vk::raii::ShaderModule& fragment,
-                                 bool cutsOut, contract::renderer::CullMode cull) {
-                              return _staticMeshPass->createShadowPipeline(vertex, cutsOut ? &fragment : nullptr, cull);
-                          })
-                    : nullptr};
+            .shadowPipeline = target == contract::renderer::ShaderTarget::kMesh
+                                  ? shader->getShadowPipeline(*_device, state.cull,
+                                                              [this](const vk::raii::ShaderModule& vertex,
+                                                                     const vk::raii::ShaderModule& fragment,
+                                                                     bool cutsOut, contract::renderer::CullMode cull) {
+                                                                  return _world3D->models->createShadowPipeline(
+                                                                      vertex, cutsOut ? &fragment : nullptr, cull);
+                                                              })
+                                  : nullptr};
 }
 
 interop::vulkan::IVulkanSurfaceSource& VulkanRenderer::surfaceSourceOf(contract::platform::IPlatform& platform) {

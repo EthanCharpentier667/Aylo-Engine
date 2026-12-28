@@ -7,15 +7,19 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
+#include <glm/trigonometric.hpp>
 #include <string_view>
 #include <type_traits>
 
 #include "aylo/contract/renderer/view/View.hpp"
+#include "aylo/contract/renderer/view/View3D.hpp"
 #include "aylo/ecs/component/ComponentTraits.hpp"
 #include "aylo/ecs/type/Field.hpp"
 #include "aylo/ecs/type/FieldTypeOf.hpp"
+#include "plugins/transform/Transform.hpp"
 
 namespace aylo::plugins::graphics {
 
@@ -77,4 +81,31 @@ struct Camera3D {
 
 AYLO_ECS_COMPONENT(Camera3D, "aylo.Camera3D", projection, fieldOfView, orthographicHeight, nearPlane, farPlane,
                    priority);
+/// @return What @p camera shows from @p global.
+[[nodiscard]] inline contract::renderer::View toView(const transform::GlobalTransform2D& global,
+                                                     const Camera2D& camera) {
+    return contract::renderer::View{
+        .position = global.position, .rotation = global.rotation, .projection = camera.projection};
+}
+
+/// @return What @p camera shows from @p global, its planes and angle kept in a range the projection accepts.
+[[nodiscard]] inline contract::renderer::View3D toView(const transform::GlobalTransform3D& global,
+                                                       const Camera3D& camera) {
+    constexpr float kMinNear = 1e-4F;
+    constexpr float kMinFieldOfView = 1.0F;
+    constexpr float kMaxFieldOfView = 179.0F;
+    const float nearPlane = std::max(camera.nearPlane, kMinNear);
+    const float farPlane = std::max(camera.farPlane, nearPlane * 2.0F);
+    contract::renderer::Projection3D projection = contract::renderer::Perspective{
+        .fieldOfView = glm::radians(std::clamp(camera.fieldOfView, kMinFieldOfView, kMaxFieldOfView)),
+        .nearPlane = nearPlane,
+        .farPlane = farPlane};
+    if (camera.projection == CameraProjection::kOrthographic) {
+        projection = contract::renderer::Orthographic3D{
+            .height = std::max(camera.orthographicHeight, kMinNear), .nearPlane = nearPlane, .farPlane = farPlane};
+    }
+    return contract::renderer::View3D{
+        .position = global.position, .rotation = global.rotation, .projection = projection};
+}
+
 }  // namespace aylo::plugins::graphics

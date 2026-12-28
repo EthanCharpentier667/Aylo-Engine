@@ -24,6 +24,8 @@
 /// says it is open.
 namespace aylo::editor::panels {
 
+enum class PreviewSlot : std::uint8_t;
+
 /// @brief The main menu bar: File (Save, Quit), Edit (Undo, Redo), View (the panels, the layout), the Play / Pause /
 /// Step / Stop buttons, what is being edited and the last message.
 AYLO_EDITOR_API void drawToolbar(EditorState& state, contract::platform::IPlatform& platform);
@@ -90,10 +92,10 @@ AYLO_EDITOR_API void drawGamePanel(EditorState& state, contract::renderer::IRend
 /// scale gizmo, whose handles drag the selection's Transform (written to its node when the drag ends).
 AYLO_EDITOR_API void drawScenePanel(EditorState& state, contract::renderer::IRenderer& renderer);
 
-/// @brief The rest of the current window as a view of the world from @p camera, the renderer's preview, with all the
-/// Scene panel does in it: its tools, its gizmos and what is dropped on it. The Scene panel and the Actor tabs.
+/// @brief The rest of the current window as a view of the world from @p camera, the renderer's preview @p slot, with
+/// all the Scene panel does in it: its tools, its gizmos and what is dropped on it. The Scene panel and the Actor tabs.
 AYLO_EDITOR_API void drawSceneView(EditorState& state, contract::renderer::IRenderer& renderer,
-                                   scene::SceneCamera& camera);
+                                   scene::SceneCamera& camera, PreviewSlot slot);
 
 /// @brief The Hierarchy panel: while editing a scene, the tree of its nodes, to select, add, delete and move them (drag
 /// one onto another, or drop a capsule file to place an instance of it); while playing, the entities of the world,
@@ -157,6 +159,9 @@ AYLO_EDITOR_API void openPrefab(EditorState& state, const std::string& path);
 
 /// @brief Closes the Actor tab of the capsule @p id. If it was the one shown, the scene is edited again.
 AYLO_EDITOR_API void closeActor(EditorState& state, plugins::capsule::CapsuleId id);
+
+/// @brief Edits the scene again, the actor shown alone keeping its tab: what clicking the Scene panel does.
+AYLO_EDITOR_API void editScene(EditorState& state);
 
 /// @brief Leaves prefab mode: every Actor tab closes, and the scene is edited again.
 AYLO_EDITOR_API void closePrefab(EditorState& state);

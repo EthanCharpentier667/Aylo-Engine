@@ -30,6 +30,8 @@
 #include "Notice.hpp"
 #include "Panels.hpp"
 #include "SceneActions.hpp"
+#include "ScenePicture.hpp"
+#include "ScenePreviews.hpp"
 #include "aylo/contract/renderer/IRenderer.hpp"
 #include "aylo/contract/renderer/drawing/Lines3D.hpp"
 #include "aylo/contract/renderer/drawing/Texture.hpp"
@@ -46,6 +48,7 @@
 #include "editor/anim/AnimationDebug.hpp"
 #include "editor/gui/GuiMesh.hpp"
 #include "editor/gui/Text.hpp"
+#include "editor/scene/EditorLight.hpp"
 #include "editor/scene/Extent.hpp"
 #include "editor/scene/Gizmo.hpp"
 #include "editor/scene/Isolation.hpp"
@@ -72,6 +75,7 @@ constexpr float kHandlePixels = 80.0F;    ///< About how long a gizmo handle is 
 constexpr float kHandleTolerance = 7.0F;  ///< How near a handle the mouse grabs it, in pixels.
 constexpr float kPickTolerance = 16.0F;   ///< 2D: how near an entity's origin a click picks it, in pixels.
 constexpr int kGridHalf = 20;             ///< 3D: grid lines on each side of the pivot.
+constexpr float kGridSetBack = 1.003F;    ///< How far the grid is drawn, for a distance of 1 to the camera.
 constexpr std::array<ImU32, 3> kAxisColors{IM_COL32(235, 80, 80, 255), IM_COL32(110, 210, 90, 255),
                                            IM_COL32(80, 140, 240, 255)};
 constexpr ImU32 kActiveColor = IM_COL32(250, 220, 70, 255);  ///< A handle grabbed or under the mouse.
@@ -172,43 +176,28 @@ std::vector<SceneFollower> followersOf(EditorState& state, const Selection& sele
 }
 
 /// @return The grid of the 3D world around the pivot, on the ground (y = 0), and the X and Z axes through @p origin.
+/// Every point is a little farther from the camera than it should, along its own ray, so it is seen where it should be
+/// and a floor at y = 0 covers it: at the same depth, the two flicker as the camera moves.
 std::vector<contract::renderer::Lines3D> gridAround(const scene::SceneCamera& camera, glm::vec3 origin) {
     contract::renderer::Lines3D grid{.color = {0.45F, 0.45F, 0.5F, 1.0F}};
     contract::renderer::Lines3D axisX{.color = {0.85F, 0.3F, 0.3F, 1.0F}};
     contract::renderer::Lines3D axisZ{.color = {0.3F, 0.5F, 0.9F, 1.0F}};
+    const glm::vec3 eye = camera.position();
+    const auto add = [eye](contract::renderer::Lines3D& lines, glm::vec3 from, glm::vec3 to) {
+        lines.points.push_back(eye + (kGridSetBack * (from - eye)));
+        lines.points.push_back(eye + (kGridSetBack * (to - eye)));
+    };
     const float baseX = std::round(camera.pivot.x);
     const float baseZ = std::round(camera.pivot.z);
     const auto extent = static_cast<float>(kGridHalf);
     for (int line = -kGridHalf; line <= kGridHalf; ++line) {
         const float x = baseX + static_cast<float>(line);
         const float z = baseZ + static_cast<float>(line);
-        contract::renderer::Lines3D& alongZ = x == origin.x ? axisZ : grid;
-        alongZ.points.emplace_back(x, 0.0F, baseZ - extent);
-        alongZ.points.emplace_back(x, 0.0F, baseZ + extent);
-        contract::renderer::Lines3D& alongX = z == origin.z ? axisX : grid;
-        alongX.points.emplace_back(baseX - extent, 0.0F, z);
-        alongX.points.emplace_back(baseX + extent, 0.0F, z);
+        add(x == origin.x ? axisZ : grid, {x, 0.0F, baseZ - extent}, {x, 0.0F, baseZ + extent});
+        add(z == origin.z ? axisX : grid, {baseX - extent, 0.0F, z}, {baseX + extent, 0.0F, z});
     }
     return {std::move(grid), std::move(axisX), std::move(axisZ)};
 }
-
-/// @brief The picture the panel shows, and how to go between its points and the world.
-struct Picture {
-    ImVec2 corner;                                           ///< Its top-left corner, in window units.
-    ImVec2 size;                                             ///< Its size, in window units.
-    float scale{1.0F};                                       ///< Framebuffer pixels per window unit.
-    std::optional<contract::renderer::CameraView3D> view3D;  ///< 3D: its view.
-    std::optional<contract::renderer::CameraView> view2D;    ///< 2D: its view.
-
-    /// @return Where @p point (window units) is in the picture's framebuffer pixels.
-    [[nodiscard]] glm::vec2 toPixels(ImVec2 point) const {
-        return {(point.x - corner.x) * scale, (point.y - corner.y) * scale};
-    }
-    /// @return Where @p pixels of the picture are in window units.
-    [[nodiscard]] ImVec2 toWindow(glm::vec2 pixels) const {
-        return {corner.x + (pixels.x / scale), corner.y + (pixels.y / scale)};
-    }
-};
 
 /// @brief Where the gizmo sits, in world units: on the node it shows, or at the center of the selection.
 struct GizmoPlace {
@@ -665,23 +654,23 @@ void drawToolRow(EditorState& state, scene::SceneCamera& camera) {
     ImGui::SameLine(0.0F, 18.0F);
     drawPivotButton(state);
     ImGui::SameLine(0.0F, 18.0F);
+    drawViewButton(state);
+    ImGui::SameLine(0.0F, 18.0F);
     gui::textDisabled(camera.mode == SceneMode::k3D
                           ? "right mouse + WASD/QE: fly, middle: pan, Alt + left: orbit, wheel: closer, F: frame"
                           : "middle mouse or Alt + left: pan, wheel: zoom, F: frame");
 }
 }  // namespace
 
-void drawSceneView(EditorState& state, contract::renderer::IRenderer& renderer, scene::SceneCamera& camera) {
+void drawSceneView(EditorState& state, contract::renderer::IRenderer& renderer, scene::SceneCamera& camera,
+                   PreviewSlot slot) {
+    const bool alone = slot == PreviewSlot::kActor;
     drawToolRow(state, camera);
     ImGui::Dummy(ImVec2{0.0F, 4.0F});
     ImGui::SetCursorPosX(ImGui::GetCursorStartPos().x);
     const ImVec2 available = ImGui::GetContentRegionAvail();
-    if (state.previewUsed || available.x < 1.0F || available.y < 1.0F) {
-        if (state.previewUsed) {
-            gui::textDisabled("The preview shows an Actor tab or the Animation panel: put this panel in front of it.");
-        } else {
-            ImGui::Dummy(ImVec2{0.0F, 0.0F});
-        }
+    if (available.x < 1.0F || available.y < 1.0F) {
+        ImGui::Dummy(ImVec2{0.0F, 0.0F});
         return;
     }
     const float scale = ImGui::GetIO().DisplayFramebufferScale.x;
@@ -691,7 +680,9 @@ void drawSceneView(EditorState& state, contract::renderer::IRenderer& renderer, 
     Picture picture{.corner = ImGui::GetCursorScreenPos(), .size = available, .scale = scale};
     if (camera.mode == SceneMode::k3D && renderer.supports3D()) {
         preview.view3D = camera.view3D();
-        preview.lines = gridAround(camera, state.prefab ? scene::kIsolatedOrigin3D : glm::vec3{0.0F});
+        if (state.showGrid) {
+            preview.lines = gridAround(camera, alone ? scene::kIsolatedOrigin3D : glm::vec3{0.0F});
+        }
         for (contract::renderer::Lines3D& gizmo : scene::lightGizmos(*state.world)) {
             preview.lines.push_back(std::move(gizmo));
         }
@@ -701,20 +692,22 @@ void drawSceneView(EditorState& state, contract::renderer::IRenderer& renderer, 
             }
         }
         preview.world2D = false;
+        const std::optional<ecs::Entity> anchor =
+            state.prefab ? std::optional{state.prefab->anchor} : std::optional<ecs::Entity>{};
+        preview.lighting = scene::lightingOf(state.editorLight, *state.world, alone ? anchor : std::nullopt, anchor);
         picture.view3D.emplace(*preview.view3D, glm::vec2{0.0F}, size);
     } else {
         picture.view2D.emplace(preview.view, glm::vec2{0.0F}, size);
     }
-    renderer.setScenePreview(preview);
-    state.previewUsed = true;
-    const contract::renderer::TextureId texture = renderer.getPreviewTexture();
+    const contract::renderer::TextureId texture = showPreview(state, renderer, slot, std::move(preview));
     if (texture == contract::renderer::TextureId{}) {
         ImGui::Dummy(available);
         return;
     }
     allowNotice();
     ImGui::Image(ImTextureRef{gui::toImGuiTexture(texture)}, available);
-    const bool hovered = ImGui::IsItemHovered();
+    const std::optional<CameraInset> inset = findCameraInset(state, renderer, picture);
+    const bool hovered = ImGui::IsItemHovered() && !(inset && inset->isUnder(ImGui::GetIO().MousePos));
     if (hovered && (ImGui::IsMouseClicked(ImGuiMouseButton_Right) || ImGui::IsMouseClicked(ImGuiMouseButton_Middle))) {
         ImGui::SetWindowFocus();  // the keys (WASD, F, W/E/R) then reach this panel
     }
@@ -727,7 +720,11 @@ void drawSceneView(EditorState& state, contract::renderer::IRenderer& renderer, 
     if (!flying) {
         useEditKeys(state);
     }
+    drawColliders(state, picture);
     useGizmo(state, camera, picture, hovered);
+    if (inset) {
+        drawCameraInset(state, renderer, *inset);
+    }
 }
 
 void drawScenePanel(EditorState& state, contract::renderer::IRenderer& renderer) {
@@ -743,7 +740,10 @@ void drawScenePanel(EditorState& state, contract::renderer::IRenderer& renderer)
         ImGui::End();
         return;
     }
-    drawSceneView(state, renderer, state.sceneCamera);
+    if (state.prefab && !state.focusActor && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) {
+        editScene(state);  // the user clicked this tab: the scene is edited now, not the actor
+    }
+    drawSceneView(state, renderer, state.sceneCamera, PreviewSlot::kScene);
     ImGui::End();
 }
 

@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "Panels.hpp"
+#include "ScenePreviews.hpp"
 #include "aylo/contract/renderer/IRenderer.hpp"
 #include "aylo/ecs/resource/Resources.hpp"
 #include "aylo/ecs/world/World.hpp"
@@ -61,7 +62,7 @@ bool drawActorTab(EditorState& state, contract::renderer::IRenderer& renderer, c
             state.actorViews.try_emplace(id, scene::ActorView{.camera = {.mode = state.sceneCamera.mode}})
                 .first->second;
         scene::frameActor(*state.world, *state.prefab, view);
-        drawSceneView(state, renderer, view.camera);
+        drawSceneView(state, renderer, view.camera, PreviewSlot::kActor);
     }
     ImGui::End();
     return !open;
