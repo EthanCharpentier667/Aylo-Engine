@@ -49,10 +49,11 @@ A program of its own, not a feature of a game and not a mode of the runtime. Gam
 | `shell/` | `TextEditor`: a file opened in an external text editor |
 | `graph/` | `NodeGraph`: a node graph's view, selection and gestures, and its geometry (arrows between node borders, hit tests), for the Animator panel |
 | `anim/` | `AnimationPreview`: a model or a capsule shown alone at `kPreviewOrigin` and its clips played, for the Animation panel |
+| `preview/` | What an asset looks like: `ModelFile` (a model read by any thread, its images shrunk), `Subject` (what a picture shows of a material, a capsule or a model, and the `Picture` framed on it) and `Thumbnails` (the Assets panel's). See [Pictures of the assets](#pictures-of-the-assets) |
 | `panels/` | The panels, `FieldEditor` (the widgets of a reflected value, the drag-and-drop of assets), `AssetChoices` (the files an asset field can hold), `SceneActions` (what the menus, keys and drops do to the scene), `Notice` (a message over a picture), `Dialogs` and `WorldView` |
 
-`play/`, `scene/`, `anim/`, `graph/`, `console/` and `shell/` include no ImGui: the tests (`tests/plugins/EditorPlaySessionTests.cpp`,
-`EditorSceneEditTests.cpp`, `EditorObjectTests.cpp`, `EditorHistoryTests.cpp`, `EditorTimelineTests.cpp`, `EditorIsolationTests.cpp`, `EditorConsoleTests.cpp`, `EditorPluginInfoTests.cpp`, `EditorAssetKindTests.cpp`, `EditorAnimationPreviewTests.cpp`, `EditorNodeGraphTests.cpp`) drive them without a window.
+`play/`, `scene/`, `preview/`, `anim/`, `graph/`, `console/` and `shell/` include no ImGui: the tests (`tests/plugins/EditorPlaySessionTests.cpp`,
+`EditorSceneEditTests.cpp`, `EditorObjectTests.cpp`, `EditorPreviewTests.cpp`, `EditorHistoryTests.cpp`, `EditorTimelineTests.cpp`, `EditorIsolationTests.cpp`, `EditorConsoleTests.cpp`, `EditorPluginInfoTests.cpp`, `EditorAssetKindTests.cpp`, `EditorAnimationPreviewTests.cpp`, `EditorNodeGraphTests.cpp`) drive them without a window.
 
 ## How it reaches the screen and the window
 
@@ -63,6 +64,7 @@ use:
 |---|---|
 | Draw triangles over the frame | `IRenderer::drawMesh(const Mesh&)`: indexed triangles in framebuffer pixels, a texture and a clip per command (`contract/renderer/drawing/Mesh.hpp`) |
 | A second picture of the world | `IRenderer::setScenePreview(preview)` draws the world again from another view into a texture of its own; `getPreviewTexture()` gives it |
+| A picture of one asset | `IRenderer::drawPicture(picture, texture)` draws a few models, sprites and shapes with lights of their own into a texture that is kept (`contract/renderer/view/Picture.hpp`) |
 | Show the game inside a panel | `IRenderer::setSceneSize(size)` draws the scene into a texture of that size instead of the window; `getSceneTexture()` gives it, `getSceneSize()` is the window the game sees |
 | Read what the frame drew | `IRenderer::getFrameStats()` (`contract/renderer/stats/FrameStats.hpp`) |
 | Copy and paste | `IPlatform::setClipboardText()`, `getClipboardText()` (GLFW implements them), behind ImGui's clipboard |
@@ -284,6 +286,24 @@ without a window (`EditorObjectTests.cpp`):
 
 Dear ImGui empties a drag-and-drop payload in `EndDragDropTarget()` once it is delivered: read it before.
 
+## Pictures of the assets
+
+The Assets panel shows files as what they look like: pictures of the renderer (`IRenderer::drawPicture()`), apart from
+the world. Nothing is spawned, and the game sees nothing.
+
+- **What is shown.** A `preview::Subject` is made from a material on an engine mesh (`materialSubject()`; on a white
+  rounded square if its shader draws no model), a shader through a material of its own with its default values
+  (`shaderMaterialName()`, no file has it), a capsule with those it nests (`capsuleSubject()`: its models, or else its
+  sprites and shapes; no text and no interface), or a model file (`modelSubject()`). `makePicture()` frames it.
+  The drawings are those of the game: `mesh::pictureModelsOf()`, `sprite::toSprite()` and `shape::toShape()`.
+- **What is loaded.** Images and models are read from their file by another thread (`readModelFile()`, `shrink()`) and
+  freed once drawn, so looking at a folder does not load it in the game's `MeshAssets` and `TextureAssets`. Materials,
+  shaders and capsules are the game's own, so an edit shows at once.
+- **Thumbnails.** The panel calls `Thumbnails::find()` for each file on screen; `update()`, once a frame before the
+  panels, makes one picture at a time, the first on screen first. A `Stamp` (the file's date, the material's values and
+  id, `capsuleVersions()`) says when one is out of date: the old one shows until the new one is drawn. Only the
+  `kMostKept` last seen are kept. A file that cannot be read keeps its icon, its error in the tooltip.
+
 ## Animation preview
 
 The Animation panel (ANIM-17 of `docs/animation/design.md`) plays clips on a model without a scene. `anim::AnimationPreview`
@@ -427,7 +447,7 @@ background it would fail out of sight.
 | Scene | `panels/ScenePanel.cpp` | The world from the editor's camera (`scene::SceneCamera`, in `EditorState::sceneCamera`) through the renderer's preview, with a grid (the preview's own `lines`) in 3D; Unity's controls; click to pick (`scene::pick3D`, `pick2D`), F to frame; the W/E/R gizmo (`scene::Gizmo`) drawn over the picture with ImGui. See [The Scene panel](#the-scene-panel) |
 | Hierarchy | `panels/HierarchyPanel.cpp` | Editing: the scene's node tree. A row takes a drop in three parts (before, in, after it), and the space below the rows takes one at the end of the root; what is dropped is the dragged row, with the selection it is part of, or an asset. A right-click opens the menu (create, rename, cut, copy, paste, duplicate, delete, save as a capsule), `useEditKeys()` the same by keys, and a rename is typed in the row (`EditorState::renaming`). What the user asks for while the rows are drawn is done after the last one (`TreeFrame::asked`): it renumbers the nodes. Ctrl+click (Cmd on macOS) adds or takes a node from the selection, Shift+click selects the rows between the last clicked node and this one (`EditorState::hierarchyOrder`, the rows as drawn); Delete or Backspace removes the selected nodes. The selection is `EditorState::selectedNode` (the one the Inspector and the gizmo show) and `alsoSelected`, the others, kept with the capsule's version: an edit of the tree drops them, and `getSelectedNodes()` gives them all, `selectNodes()` replaces them. Several nodes are removed at once (`TreeEdit::removed`), and duplicated by `scene::duplicateNodes()`: each topmost one (`topmostNodes()`, a node under another selected one goes with it) is copied with its subtree next to itself, named free among its siblings, and an entity field of a copy naming a node copied too names its copy. Playing: the world's entities by their `Parent` and `Children`, named by their `Name`, or a flat list filtered by component name |
 | Inspector | `panels/InspectorPanel.cpp`, `panels/MaterialInspector.cpp` | An **Active** box on a node and on an entity adds or removes `aylo.Disabled` (hidden from the component list). **Add component** lists the Behaviours under their own heading: `behaviour::isBehaviour()` (`behaviour/BehaviourFiles.hpp`) calls a component one when the App has a hook system of its name (`<name>.onUpdate`... in its phase), since a Behaviour is a component and systems; their tags (`<name>.Started`, `<name>.Active`, `isBehaviourTag()`) are hidden, and a Behaviour's header has **Open script** (`findBehaviourFile()` finds the file of `scripts/behaviours/` that declares it). Editing: the selected node's name, side, instance and components (added with their type's default value, removed, edited). The fields are edited on a `ValueCopy` (a copy made with the type's hooks, so a list can change in it) by `editFields()` (`panels/FieldEditor.cpp`): a list item by item (move, remove, add a zero value), a text in a box, and an entity field of a node as a node reference (`plugins/capsule/NodeReference.hpp`, [CapsuleFormat](CapsuleFormat.md#node-references)): a list of the capsule's nodes, a node dropped from the Hierarchy (`kNodePayload`), **(none)**, and **(missing)** for one naming a removed node. Playing: the selected entity's components, the same way, lost at Stop. A `.material` clicked in the Assets (`EditorState::inspectedMaterial`): its shader (drop a `.glsl`), the shader's uniforms by type from their defaults, its textures (drop an image), applied live through `MaterialAssets`; Save or Ctrl+S writes it (`shader::describeMaterial()`, `MaterialFile::write()`). Selecting a node or an entity leaves it |
-| Assets | `panels/AssetsPanel.cpp` | A file explorer of two roots, `EditorState::assetRoot`: `<game>/assets` and `<game>/scripts` (`EditorState::scripts`). In `scripts/`, `scriptKindOf()` tells an entry point (`EditorOptions::scriptEntries`, read from `scripts.main`, `server`, `client`), a Behaviour (`behaviours/`), a module and type definitions (`.d.luau`), each with its icon; a double-click opens a script in the text editor, and the menu makes a **New script** (`AssetAction::kNewScript`), a folder or a Behaviour (no capsule, material or drag there). On the left a small tree of the folders of each root; on the right the folder shown as a grid of icons (one per file type, told by `kindOf()` in `panels/AssetKind.cpp`, drawn with Nerd Font glyphs), with a breadcrumb, an up button and an icon size slider. Click selects (a `.material` goes to the Inspector), double-click enters a folder or opens a capsule, drag carries a file's path, right-click opens the menu (new scene / actor / material / folder, open, rename, delete; **New Behaviour** writes `<game>/scripts/behaviours/<Name>.luau` from `behaviour::makeTemplate()` (`behaviour/BehaviourTemplate.luau`, embedded) and opens it in the text editor) |
+| Assets | `panels/AssetsPanel.cpp` | A file explorer of two roots, `EditorState::assetRoot`: `<game>/assets` and `<game>/scripts` (`EditorState::scripts`). In `scripts/`, `scriptKindOf()` tells an entry point (`EditorOptions::scriptEntries`, read from `scripts.main`, `server`, `client`), a Behaviour (`behaviours/`), a module and type definitions (`.d.luau`), each with its icon; a double-click opens a script in the text editor, and the menu makes a **New script** (`AssetAction::kNewScript`), a folder or a Behaviour (no capsule, material or drag there). On the left a small tree of the folders of each root; on the right the folder shown as a grid of [pictures](#pictures-of-the-assets), or of icons (one per file type, told by `kindOf()` in `panels/AssetKind.cpp`, drawn with Nerd Font glyphs; small in the corner of a picture), with a breadcrumb, an up button and an icon size slider. Click selects (a `.material` goes to the Inspector), double-click enters a folder or opens a capsule, drag carries a file's path, right-click opens the menu (new scene / actor / material / folder, open, rename, delete; **New Behaviour** writes `<game>/scripts/behaviours/<Name>.luau` from `behaviour::makeTemplate()` (`behaviour/BehaviourTemplate.luau`, embedded) and opens it in the text editor) |
 | Console | `panels/ConsolePanel.cpp` | The program's output: filters by kind (info, warnings, errors) and by text, Clear, right-click to copy a line, follows new lines unless scrolled up |
 | Particles | `panels/ParticlesPanel.cpp` | The effects of `ParticleEffectAssets`: edit the spawning, each particle and the forces, preview at the middle of the view, New, Save, Save as (`.particles` files), Copy as Luau |
 | Animation | `panels/AnimationPanel.cpp` | A model or a capsule dropped from the Assets panel, shown alone (`anim::previewModel()`, `previewCapsule()`) and seen through the renderer's preview from its own orbit camera (`EditorState::animationCamera`, a `scene::SceneCamera`) over a one-metre grid; the clips of its skeleton on the left, Play / Pause, a time slider (which pauses), the speed and the loop. See [Animation preview](#animation-preview) |
@@ -511,7 +531,9 @@ layout (`window.txt`) once it is still, for the next run. The editor hands it to
 ## Limits
 
 - One window: no ImGui viewports outside it. One preview picture a frame: the Actor tabs, the Animation panel and the
-  Scene panel take turns. A renderer without the tool calls of `IRenderer` shows no panel.
+  Scene panel take turns. A renderer without the tool calls of `IRenderer` shows no panel, and one without
+  `drawPicture()` leaves every file but the images with its icon.
+- A capsule's picture leaves out its texts, its interface and its particles, and shows its models in their bind pose.
 - A material has no revision: one read again by hot reload keeps its undo history. The gizmos are in the Scene panel
   only, along the world's axes (not the parent's turned ones).
 - An entity with no component is not listed. An entity field names a node of the edited capsule only; while playing it

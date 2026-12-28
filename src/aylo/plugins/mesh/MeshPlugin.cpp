@@ -26,7 +26,6 @@
 #include "aylo/contract/renderer/IRenderer.hpp"
 #include "aylo/contract/renderer/drawing/StaticMesh.hpp"
 #include "aylo/contract/renderer/drawing/Texture.hpp"
-#include "aylo/contract/renderer/shaders/CompiledShader.hpp"
 #include "aylo/ecs/app/App.hpp"
 #include "aylo/ecs/query/Query.hpp"
 #include "aylo/ecs/query/QueryTerms.hpp"
@@ -51,9 +50,8 @@
 #include "plugins/mesh/MeshAssets.hpp"
 #include "plugins/mesh/MeshCalls.hpp"
 #include "plugins/mesh/MeshRenderer.hpp"
-#include "plugins/shader/Material.hpp"
+#include "plugins/mesh/ModelDraws.hpp"
 #include "plugins/shader/MaterialAssets.hpp"
-#include "plugins/shader/MaterialFile.hpp"
 #include "plugins/shader/MaterialInstance.hpp"
 #include "plugins/shader/ShaderAssets.hpp"
 #include "plugins/shader/ShaderHandles.hpp"
@@ -238,120 +236,6 @@ void uploadMeshes(contract::renderer::IRenderer& renderer, MeshAssets& meshes,
     }
 }
 
-/// @return The material @p material was created as, a material of a `#pragma mesh` shader; nullptr (the default
-/// material) for none, one not created yet, or one whose shader draws no mesh (warned about once).
-const shader::ShaderHandles::Material* materialOf(core::asset::AssetId material, MeshAssets& meshes,
-                                                  const shader::ShaderHandles& handles,
-                                                  const shader::ShaderAssets& shaders) {
-    if (material == core::asset::AssetId{}) {
-        return nullptr;
-    }
-    const shader::ShaderHandles::Material* created = handles.getMaterial(material);
-    if (created == nullptr) {
-        return nullptr;
-    }
-    const contract::renderer::CompiledShader* compiled = shaders.get(created->shader);
-    if (compiled != nullptr && compiled->findVariant(contract::renderer::ShaderTarget::kMesh) == nullptr) {
-        if (meshes.firstWarningFor(material)) {
-            std::cerr << std::format(
-                "[Mesh] The material of a MeshRenderer has a 2D shader ('{}'): a model needs a "
-                "'#pragma mesh' shader. It is drawn with the built-in one.\n",
-                compiled->name);
-        }
-        return nullptr;
-    }
-    return created;
-}
-
-/// @brief What drawMeshes() reuses from one model to the next, so a frame allocates nothing once it is big enough.
-struct PassScratch {
-    std::vector<core::asset::AssetId> assets;             ///< Per part: the material of the pass drawn.
-    std::vector<contract::renderer::MaterialId> created;  ///< Per part: what the renderer created it as.
-};
-
-/// @brief Draws the passes of @p model after its first: each part's material's next pass, then theirs,
-/// kMaxMaterialPasses materials at most per part (a longer chain loops, which is warned about once).
-void drawNextPasses(contract::renderer::IRenderer& renderer, contract::renderer::StaticMeshDraw draw,
-                    PassScratch& scratch, MeshAssets& meshes, const shader::MaterialAssets& materials,
-                    const shader::ShaderHandles& handles, const shader::ShaderAssets& shaders) {
-    draw.material = {};
-    draw.listedPartsOnly = true;
-    for (std::size_t pass = 1;; ++pass) {
-        bool any = false;
-        for (core::asset::AssetId& asset : scratch.assets) {
-            const shader::Material* material = asset != core::asset::AssetId{} ? materials.get(asset) : nullptr;
-            asset = material != nullptr ? material->nextPass : core::asset::AssetId{};
-            any = any || asset != core::asset::AssetId{};
-        }
-        if (!any) {
-            return;
-        }
-        if (pass == shader::kMaxMaterialPasses) {
-            if (meshes.firstWarningFor(scratch.assets.front())) {
-                std::cerr << std::format(
-                    "[Mesh] A material's next passes chain more than {} materials: the rest are "
-                    "not drawn (do they loop?)\n",
-                    shader::kMaxMaterialPasses);
-            }
-            return;
-        }
-        scratch.created.clear();
-        for (const core::asset::AssetId asset : scratch.assets) {
-            const shader::ShaderHandles::Material* created = materialOf(asset, meshes, handles, shaders);
-            scratch.created.push_back(created != nullptr ? created->material : contract::renderer::MaterialId{});
-        }
-        draw.partMaterials = scratch.created;
-        renderer.drawStaticMesh(draw);
-    }
-}
-
-/// @brief What drawModel() reads besides the model: the assets and the renderer's materials.
-struct ModelContext {
-    MeshAssets* meshes;
-    const shader::MaterialAssets* materials;
-    const shader::ShaderHandles* handles;
-    const shader::ShaderAssets* shaders;
-};
-
-/// @brief Draws @p model at @p world: each part with its material (MeshRenderer::materials, or else
-/// MeshRenderer::material) and @p instance's values (or else its first material's defaults), in the pose of @p joints
-/// (none: as uploaded), then the next passes.
-void drawModel(contract::renderer::IRenderer& renderer, contract::renderer::StaticMeshId mesh, const glm::mat4& world,
-               const MeshRenderer& model, const shader::MaterialInstance* instance, std::span<const glm::mat4> joints,
-               PassScratch& scratch, const ModelContext& context) {
-    contract::renderer::StaticMeshDraw draw{.mesh = mesh,
-                                            .world = world,
-                                            .color = model.color,
-                                            .castShadows = model.castShadows,
-                                            .receiveShadows = model.receiveShadows};
-    draw.joints = joints;
-    const shader::ShaderHandles::Material* first =
-        materialOf(model.material, *context.meshes, *context.handles, *context.shaders);
-    if (first != nullptr) {
-        draw.material = first->material;
-    }
-    const std::size_t parts = context.meshes->get(model.mesh)->partNames.size();
-    scratch.assets.assign(parts, model.material);
-    scratch.created.clear();
-    for (std::size_t part = 0; part < parts; ++part) {
-        const core::asset::AssetId own =
-            part < model.materials.size() ? model.materials.at(part) : core::asset::AssetId{};
-        const shader::ShaderHandles::Material* created =
-            materialOf(own, *context.meshes, *context.handles, *context.shaders);
-        if (own != core::asset::AssetId{}) {
-            scratch.assets.at(part) = own;
-        }
-        first = first != nullptr ? first : created;
-        scratch.created.push_back(created != nullptr ? created->material : contract::renderer::MaterialId{});
-    }
-    if (first != nullptr) {
-        draw.instanceValues = instance != nullptr ? instance->values : first->instanceDefaults;
-    }
-    draw.partMaterials = scratch.created;
-    renderer.drawStaticMesh(draw);
-    drawNextPasses(renderer, draw, scratch, *context.meshes, *context.materials, *context.handles, *context.shaders);
-}
-
 /// @brief Render: creates the meshes whose textures are ready, then draws each MeshRenderer whose mesh is loaded, at
 /// its GlobalTransform3D, in the pose of its AnimatorPose if it has one (drawModel()). One system, placed among the
 /// GraphicsPlugin's own, so no other plugin's use of the backend needs an order with it.
@@ -370,14 +254,15 @@ void drawMeshes(
     if (!renderer->supports3D()) {
         return;
     }
-    PassScratch scratch;
+    ModelScratch scratch;
+    const auto draw = [renderer](const contract::renderer::StaticMeshDraw& made) { renderer->drawStaticMesh(made); };
     const ModelContext context{
         .meshes = &*meshes, .materials = &*materials, .handles = &*handles, .shaders = &*shaders};
     for (auto [entity, global, model, instance, pose] : renderers) {
         if (const std::optional<contract::renderer::StaticMeshId> mesh = meshes->getMesh(model.mesh)) {
             const std::span<const glm::mat4> joints =
                 pose != nullptr ? std::span<const glm::mat4>{pose->joints} : std::span<const glm::mat4>{};
-            drawModel(*renderer, *mesh, transform::toMatrix(global), model, instance, joints, scratch, context);
+            drawModel(draw, *mesh, transform::toMatrix(global), model, instance, joints, scratch, context);
         }
     }
 }

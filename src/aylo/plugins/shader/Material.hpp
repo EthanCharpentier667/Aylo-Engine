@@ -68,12 +68,16 @@ struct AYLO_PLUGIN_SHADER_API Material {
     struct Value {
         std::string name;     ///< As declared in the shader.
         MaterialValue value;  ///< Its type must be the declared one.
+
+        [[nodiscard]] bool operator==(const Value& other) const = default;
     };
 
     /// @brief One texture set by name.
     struct Texture {
         std::string name;              ///< As declared in the shader (`uniform sampler2D <name>;`).
         core::asset::AssetId texture;  ///< From TextureAssets::load().
+
+        [[nodiscard]] bool operator==(const Texture& other) const = default;
     };
 
     core::asset::AssetId shader;      ///< From ShaderAssets::load() or add().
@@ -89,6 +93,8 @@ struct AYLO_PLUGIN_SHADER_API Material {
     /// @brief Sets the texture @p name, replacing a previous one.
     /// @return This material, to chain.
     Material& setTexture(const std::string& name, core::asset::AssetId texture);
+
+    [[nodiscard]] bool operator==(const Material& other) const = default;
 };
 
 /// @return The material block of @p material for @p shader: the shader's defaults, with every value @p material sets

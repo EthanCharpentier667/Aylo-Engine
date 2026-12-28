@@ -9,9 +9,7 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstdint>
-#include <glm/ext/vector_float2.hpp>
 #include <span>
 #include <string>
 #include <string_view>
@@ -29,6 +27,7 @@
 #include "plugins/graphics/BackendRegistry.hpp"
 #include "plugins/graphics/GraphicsPlugin.hpp"
 #include "plugins/graphics/GraphicsResources.hpp"  // IWYU pragma: keep
+#include "plugins/shape/ShapeDrawing.hpp"
 #include "plugins/shape/ShapeRenderer.hpp"
 #include "plugins/transform/Transform.hpp"
 #include "plugins/transform/TransformPlugin.hpp"
@@ -36,26 +35,6 @@
 namespace aylo::plugins::shape {
 
 namespace {
-/// @return The shape @p shape draws for an entity at @p global.
-contract::renderer::Shape shapeOf(const transform::GlobalTransform2D& global, const ShapeRenderer& shape) {
-    const float cosine = std::cos(global.rotation);
-    const float sine = std::sin(global.rotation);
-    const glm::vec2 end = shape.end * global.scale;
-    return contract::renderer::Shape{
-        .kind = shape.kind,
-        .position = global.position,
-        .end = global.position + glm::vec2{(end.x * cosine) - (end.y * sine), (end.x * sine) + (end.y * cosine)},
-        .size = shape.size * global.scale,
-        .radius = shape.radius * global.scale.x,
-        .halfHeight = shape.halfHeight * global.scale.x,
-        .cornerRadius = shape.cornerRadius * global.scale.x,
-        .rotation = global.rotation,
-        .fillColor = shape.fillColor,
-        .outlineColor = shape.outlineColor,
-        .outlineThickness = shape.outlineThickness * global.scale.x,
-        .blend = shape.blend};
-}
-
 /// @brief Render, client: draws the entities with a GlobalTransform2D and a ShapeRenderer, by layer, over the sprites.
 void drawShapes(ecs::NonSendMut<plugins::graphics::Backend> backend,
                 ecs::Query<const transform::GlobalTransform2D, const ShapeRenderer, ecs::Enabled> shapes) {
@@ -64,7 +43,7 @@ void drawShapes(ecs::NonSendMut<plugins::graphics::Backend> backend,
     }
     std::vector<std::pair<std::int32_t, contract::renderer::Shape>> drawn;
     for (auto [entity, global, shape] : shapes) {
-        drawn.emplace_back(shape.layer, shapeOf(global, shape));
+        drawn.emplace_back(shape.layer, toShape(global, shape));
     }
     std::ranges::stable_sort(drawn, {}, &std::pair<std::int32_t, contract::renderer::Shape>::first);
     for (const auto& [layer, shape] : drawn) {

@@ -14,7 +14,6 @@
 #include <string_view>
 
 #include "aylo/contract/renderer/drawing/Sprite.hpp"
-#include "aylo/contract/renderer/drawing/Texture.hpp"
 #include "aylo/ecs/app/App.hpp"
 #include "aylo/ecs/query/Query.hpp"
 #include "aylo/ecs/query/QueryTerms.hpp"
@@ -28,6 +27,7 @@
 #include "plugins/shader/MaterialInstance.hpp"
 #include "plugins/shader/ShaderHandles.hpp"
 #include "plugins/shader/ShaderPlugin.hpp"
+#include "plugins/sprite/SpriteDrawing.hpp"
 #include "plugins/sprite/SpritePlugin.hpp"
 #include "plugins/sprite/SpriteRenderer.hpp"
 #include "plugins/transform/Transform.hpp"
@@ -44,23 +44,10 @@ void drawEntities(ecs::Res<graphics::TextureAssets> textures, ecs::Res<shader::S
                              ecs::Optional<const shader::MaterialInstance>, ecs::Enabled>
                       sprites) {
     for (auto [entity, global, sprite, instance] : sprites) {
-        const std::optional<contract::renderer::TextureId> texture = textures->getTexture(sprite.texture);
-        if (!texture) {
-            continue;
+        if (const std::optional<contract::renderer::Sprite> drawn =
+                toSprite(global, sprite, instance, *textures, *handles)) {
+            queue->push(sprite.layer, *drawn, entity.getIndex());
         }
-        contract::renderer::Sprite drawn{.texture = *texture,
-                                         .source = sprite.source,
-                                         .position = global.position,
-                                         .scale = global.scale,
-                                         .origin = sprite.origin,
-                                         .rotation = global.rotation,
-                                         .color = sprite.color,
-                                         .blend = sprite.blend};
-        if (const shader::ShaderHandles::Material* material = handles->getMaterial(sprite.material)) {
-            drawn.material = material->material;
-            drawn.instanceValues = instance != nullptr ? instance->values : material->instanceDefaults;
-        }
-        queue->push(sprite.layer, drawn, entity.getIndex());
     }
 }
 }  // namespace

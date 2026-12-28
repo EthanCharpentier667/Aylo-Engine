@@ -35,6 +35,7 @@
 #include "aylo/contract/renderer/particle/ParticleSystemDesc.hpp"
 #include "aylo/contract/renderer/shaders/CompiledShader.hpp"
 #include "aylo/contract/renderer/shaders/ScreenEffect.hpp"
+#include "aylo/contract/renderer/view/Picture.hpp"
 #include "aylo/contract/renderer/view/View.hpp"
 #include "aylo/ecs/app/App.hpp"
 #include "core/config/Settings.hpp"
@@ -103,6 +104,8 @@ struct FakeBackendState {
     std::vector<std::optional<glm::uvec2>> sceneSizeRequests;  ///< Every setSceneSize() call.
     std::optional<glm::uvec2> sceneSize;                       ///< What getSceneSize() returns: the last request.
     aylo::contract::renderer::TextureId sceneTexture;          ///< What getSceneTexture() returns.
+    bool drawsPictures{false};                                 ///< What supportsPictures() returns.
+    std::vector<aylo::contract::renderer::Picture> pictures;   ///< Every drawPicture() call.
     std::vector<std::vector<aylo::contract::renderer::MaterialId>>
         screenMaterials;  ///< Every setScreenMaterials() call.
     std::vector<std::vector<aylo::contract::renderer::ScreenEffectPass>>
@@ -288,6 +291,19 @@ class FakeRenderer : public aylo::contract::renderer::IRenderer {
     }
     [[nodiscard]] std::optional<glm::uvec2> getSceneSize() const override { return _state->sceneSize; }
     [[nodiscard]] aylo::contract::renderer::TextureId getSceneTexture() const override { return _state->sceneTexture; }
+    [[nodiscard]] bool supportsPictures() const noexcept override { return _state->drawsPictures; }
+    [[nodiscard]] aylo::contract::renderer::TextureId drawPicture(
+        aylo::contract::renderer::Picture picture, aylo::contract::renderer::TextureId texture) override {
+        if (!_state->drawsPictures) {
+            return IRenderer::drawPicture(std::move(picture), texture);
+        }
+        _state->pictures.push_back(std::move(picture));
+        constexpr std::uint32_t kFirst = 1000;  // apart from createTexture()'s
+        return texture != aylo::contract::renderer::TextureId{}
+                   ? texture
+                   : aylo::contract::renderer::TextureId{
+                         .index = kFirst + static_cast<std::uint32_t>(_state->pictures.size()), .generation = 1};
+    }
 
   private:
     std::shared_ptr<FakeBackendState> _state;  ///< Shared with the test.

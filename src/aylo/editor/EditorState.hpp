@@ -33,6 +33,7 @@
 #include "editor/gui/GuiContext.hpp"
 #include "editor/gui/GuiInput.hpp"
 #include "editor/play/PlaySession.hpp"
+#include "editor/preview/Thumbnails.hpp"
 #include "editor/process/ClientLauncher.hpp"
 #include "editor/scene/Gizmo.hpp"
 #include "editor/scene/History.hpp"
@@ -203,6 +204,7 @@ struct AYLO_EDITOR_API EditorState {
     bool materialUnsaved{false};  ///< Whether it changed since it was read or saved.
     std::string materialError;    ///< Why it could not be read; "": it could.
     float assetIconSize{64.0F};   ///< How big the Assets panel draws an icon, in pixels.
+    preview::Thumbnails thumbnails;          ///< The pictures of the files in the Assets panel.
     std::array<char, 256> textField{};       ///< The text the popups and the rename fields edit.
     std::array<char, 64> filter{};           ///< What the Hierarchy keeps while playing: a component name.
     std::array<char, 64> componentFilter{};  ///< What the Inspector's "Add component" list keeps.
@@ -247,6 +249,8 @@ struct AYLO_EDITOR_API EditorState {
     double lastTime{0.0};       ///< The platform's time at the previous frame, in seconds.
     bool buildLayout{true};     ///< Whether the first frame docks the panels as by default, if no layout was kept.
     bool dockActor{false};      ///< Whether focusActor's tab is new, so it docks next to the Game panel.
+    bool keepTabs{false};       ///< Whether this frame is the first: the tabs in front stay those of the layout.
+    int framesToFront{0};       ///< Frames before the Assets and the Scene panels come in front of a default layout.
     bool resetLayout{false};    ///< Whether the next frame docks them as by default anyway.
     bool showGame{true};        ///< Whether the Game panel is open.
     bool showScene{true};       ///< Whether the Scene panel is open.

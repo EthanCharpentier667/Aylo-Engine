@@ -46,6 +46,7 @@
 #include "aylo/contract/renderer/shaders/ScreenEffect.hpp"
 #include "aylo/contract/renderer/stats/FrameStats.hpp"
 #include "aylo/contract/renderer/view/CameraView.hpp"
+#include "aylo/contract/renderer/view/Picture.hpp"
 #include "aylo/contract/renderer/view/ScenePreview.hpp"
 #include "aylo/contract/renderer/view/View.hpp"
 #include "aylo/contract/renderer/view/View3D.hpp"
@@ -336,6 +337,16 @@ class AYLO_RENDER_VULKAN_API VulkanRenderer final : public contract::renderer::I
     /// @return The preview's texture, stable across resizes; none while there is no preview.
     [[nodiscard]] contract::renderer::TextureId getPreviewTexture() const override;
 
+    /// @return true.
+    [[nodiscard]] bool supportsPictures() const noexcept override;
+
+    /// @brief Makes @p picture's texture, or the one of @p texture again if its size changed, and keeps the picture for
+    /// endFrame() (recordPictures()): the next frame shown, if beginFrame() skipped this one.
+    /// @throws std::logic_error If init() was not called.
+    /// @throws std::invalid_argument If a side of its size is 0.
+    [[nodiscard]] contract::renderer::TextureId drawPicture(contract::renderer::Picture picture,
+                                                            contract::renderer::TextureId texture = {}) override;
+
     /// @return What the last frame ended drew.
     [[nodiscard]] contract::renderer::FrameStats getFrameStats() const override;
 
@@ -363,6 +374,23 @@ class AYLO_RENDER_VULKAN_API VulkanRenderer final : public contract::renderer::I
         std::optional<contract::renderer::ParticleSystemId> system;  ///< A GPU system, drawn indirectly.
         contract::renderer::MaterialId material;                     ///< Its material; the default one if 0.
         contract::renderer::ShaderInstanceValues instanceValues{};   ///< Of its material.
+    };
+
+    /// @brief A picture waiting for the end of a frame, and its texture.
+    struct PictureRequest {
+        contract::renderer::Picture picture;    ///< As given.
+        contract::renderer::TextureId texture;  ///< Drawn into; skipped if it was destroyed since.
+    };
+
+    /// @brief What a picture is drawn with. The passes keep one upload per frame in flight, so the second picture of a
+    /// frame needs a second set of them.
+    struct PictureSlot {
+        std::unique_ptr<rendering::StaticMeshPass> models;  ///< Its models and its lights.
+        std::unique_ptr<rendering::SpritePass> sprites;     ///< Its sprites.
+        std::unique_ptr<rendering::ShapePass> shapes;       ///< Its shapes.
+        std::unique_ptr<frame::FrameGlobals> globals;       ///< The uniforms of its 2D view.
+        std::unique_ptr<frame::FrameGlobals> globals3D;     ///< The uniforms of its 3D view.
+        std::unique_ptr<memory::Image> depth;               ///< Its depth buffer, the size of its last picture.
     };
 
     /// @return The platform's IVulkanSurfaceSource.
@@ -511,6 +539,29 @@ class AYLO_RENDER_VULKAN_API VulkanRenderer final : public contract::renderer::I
     /// @brief Records the frame's preview into its texture, before the scene: its own rendering scope.
     void recordPreview(const vk::raii::CommandBuffer& commandBuffer, std::size_t frameIndex);
 
+    /// @brief Adds to @p draws one draw per part of @p draw's mesh (each has its material, and a blended part is sorted
+    /// on its own), with @p partMaterials; none if the mesh was destroyed.
+    void addParts(std::vector<rendering::StaticMeshPass::Draw>& draws, const contract::renderer::StaticMeshDraw& draw,
+                  std::span<const contract::renderer::MaterialId> partMaterials, std::size_t frameIndex);
+
+    /// @return How a static mesh pass finds and allocates the textures of the parts it draws.
+    [[nodiscard]] rendering::StaticMeshPass::PartTextureSource getPartTextures() const;
+
+    /// @brief Records the pictures asked for (drawPicture()) into their textures, each with a slot of its own.
+    void recordPictures(const vk::raii::CommandBuffer& commandBuffer, std::size_t frameIndex);
+
+    /// @brief Records @p picture into @p target, with @p slot: its models, then its sprites and shapes over them.
+    void recordPicture(const vk::raii::CommandBuffer& commandBuffer, std::size_t frameIndex,
+                       const contract::renderer::Picture& picture, const texture::Texture& target, PictureSlot& slot);
+
+    /// @brief Records the 3D part of recordPicture(), which clears the target.
+    void recordPictureModels(const vk::raii::CommandBuffer& commandBuffer, std::size_t frameIndex,
+                             const contract::renderer::Picture& picture, const texture::Texture& target,
+                             PictureSlot& slot);
+
+    /// @return Slot @p index, made the first time.
+    [[nodiscard]] PictureSlot& acquirePictureSlot(std::size_t index);
+
     /// @brief Records the frame's meshes into the window, in the dynamic rendering scope already begun.
     void recordMeshes(const vk::raii::CommandBuffer& commandBuffer, std::size_t frameIndex, glm::uvec2 framebufferSize);
 
@@ -609,6 +660,7 @@ class AYLO_RENDER_VULKAN_API VulkanRenderer final : public contract::renderer::I
     std::size_t _sceneLineVertices{0};              ///< The frame's line vertices; the preview's own come after them.
     std::optional<glm::uvec2> _previewSize;         ///< The preview texture's size now; empty: no preview.
     contract::renderer::TextureId _previewTexture;  ///< The preview's texture in _textures.
+    std::vector<PictureRequest> _pictures;          ///< From drawPicture(): drawn by the next endFrame() that shows.
     contract::renderer::FrameStats _stats;          ///< What the last frame drew.
     std::vector<contract::renderer::ScreenEffectPass> _screenEffects;  ///< From setScreenEffects() (or materials).
     std::string _screenEffectsProblem;  ///< Why the effects last refused to run, said once.
@@ -673,6 +725,7 @@ class AYLO_RENDER_VULKAN_API VulkanRenderer final : public contract::renderer::I
     std::unique_ptr<memory::Image> _sceneDepth;              ///< The 3D world's depth buffer, the scene's size.
     std::unique_ptr<memory::Image> _previewDepth;            ///< The preview's depth buffer, its size.
     std::unique_ptr<frame::FrameGlobals> _previewGlobals3D;  ///< The frame uniforms of the preview's 3D view.
+    std::vector<PictureSlot> _pictureSlots;                  ///< As many as the most pictures a frame drew.
     std::unique_ptr<rendering::ParticlePass> _particlePass;  ///< Draws _particleRanges at endFrame(), among _sprites.
     std::unique_ptr<particle::ParticleSimulationPass> _particleSimulation;  ///< Runs _simulations at endFrame().
     std::unique_ptr<postprocess::ScreenPass> _screenPass;  ///< Runs the screen effects and shows the result.
