@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <format>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -74,6 +75,12 @@ constexpr auto kSsaoApply = std::to_array<char>({
 constexpr auto kFog = std::to_array<char>({
 #include "fog.glsl.h"
 });
+constexpr auto kLit = std::to_array<char>({
+#include "lit.glsl.h"
+});
+constexpr auto kUnlit = std::to_array<char>({
+#include "unlit.glsl.h"
+});
 constexpr auto kNoise = std::to_array<char>({
 #include "noise.glsl.h"
 });
@@ -91,7 +98,7 @@ constexpr std::string_view text(const std::array<char, N>& file) noexcept {
 }
 
 /// @brief Every shader the engine gives, by the name after kBuiltinShaderPrefix.
-constexpr std::array<std::pair<std::string_view, std::string_view>, 18> kShaders{{
+constexpr std::array<std::pair<std::string_view, std::string_view>, 20> kShaders{{
     {"bloom.glsl", text(kBloom)},
     {"tonemap.glsl", text(kTonemap)},
     {"bloom_prefilter.glsl", text(kBloomPrefilter)},
@@ -110,6 +117,8 @@ constexpr std::array<std::pair<std::string_view, std::string_view>, 18> kShaders
     {"ssao.glsl", text(kSsao)},
     {"ssao_apply.glsl", text(kSsaoApply)},
     {"fog.glsl", text(kFog)},
+    {"lit.glsl", text(kLit)},
+    {"unlit.glsl", text(kUnlit)},
 }};
 
 /// @brief Every library the engine gives, by the name after kBuiltinShaderPrefix.
@@ -138,6 +147,11 @@ std::optional<std::string_view> findIn(const std::array<std::pair<std::string_vi
 }  // namespace
 
 std::optional<std::string_view> findBuiltinShader(std::string_view name) noexcept { return findIn(kShaders, name); }
+
+std::span<const std::string_view> getModelShaderNames() noexcept {
+    static constexpr std::array<std::string_view, 2> kNames{kDefaultModelShader, "@aylo/unlit.glsl"};
+    return kNames;
+}
 
 std::string listBuiltinShaders() {
     std::string names;
