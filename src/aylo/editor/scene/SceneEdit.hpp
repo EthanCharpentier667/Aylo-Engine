@@ -18,6 +18,7 @@
 #include <string_view>
 #include <vector>
 
+#include "SceneCamera.hpp"
 #include "editor/Export.hpp"
 #include "plugins/capsule/Capsule.hpp"
 
@@ -147,9 +148,11 @@ AYLO_EDITOR_API std::optional<std::string> save(const ecs::World& world, plugins
 
 /// @brief Creates the capsule file @p path (in the assets, with a capsule file's extension), with a root only, and
 /// reads it into the world's Capsules.
+/// @param placed The world its root is placed in: it then moves with what it is put in; none: the root is empty.
 /// @return Why it could not be made: a bad extension, a file that exists, a folder that cannot be made.
 AYLO_EDITOR_API std::optional<std::string> createCapsuleFile(ecs::World& world, const std::filesystem::path& assets,
-                                                             std::string_view path);
+                                                             std::string_view path,
+                                                             std::optional<SceneMode> placed = std::nullopt);
 
 /// @brief Reads the capsule files @p paths names (in the assets) again into the world's Capsules (CapsuleFiles).
 /// @return The errors of the files that could not be read.

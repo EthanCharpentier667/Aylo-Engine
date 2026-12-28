@@ -616,11 +616,15 @@ void newBehaviour(EditorState& state, const std::string& text) {
 void newCapsule(EditorState& state, const std::string& text) {
     const std::string_view extension = state.assetAction == AssetAction::kNewScene ? ".scene" : ".actor";
     const std::string path = join(state.assetTarget, text.ends_with(extension) ? text : text + std::string{extension});
-    if (const auto failure = scene::createCapsuleFile(*state.world, state.assets, path)) {
+    if (const auto failure = scene::createCapsuleFile(*state.world, state.assets, path, state.sceneCamera.mode)) {
         state.status = *failure;
         return;
     }
-    openScene(state, path);
+    if (state.assetAction == AssetAction::kNewScene) {
+        openScene(state, path);
+    } else {
+        openPrefab(state, path);  // in a tab of its own: the scene stays open
+    }
 }
 
 /// @brief Does what the popup asked for, once confirmed.
