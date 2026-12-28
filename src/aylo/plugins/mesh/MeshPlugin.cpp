@@ -47,6 +47,7 @@
 #include "plugins/graphics/GraphicsPlugin.hpp"
 #include "plugins/graphics/GraphicsResources.hpp"  // IWYU pragma: keep
 #include "plugins/graphics/TextureAssets.hpp"
+#include "plugins/mesh/BuiltinMeshes.hpp"
 #include "plugins/mesh/MeshAssets.hpp"
 #include "plugins/mesh/MeshCalls.hpp"
 #include "plugins/mesh/MeshRenderer.hpp"
@@ -123,12 +124,36 @@ std::vector<std::array<std::optional<core::asset::AssetId>, kPartMaps>> loadMaps
     return parts;
 }
 
+/// @brief Makes the engine's mesh @p entry names (BuiltinMeshes.hpp), or fails it, naming the ones there are.
+void makeBuiltin(MeshAssets::Entry& entry) {
+    std::optional<contract::renderer::StaticMeshDesc> mesh = makeBuiltinMesh(entry.path);
+    if (!mesh) {
+        std::string names;
+        for (const std::string_view name : getBuiltinMeshNames()) {
+            names += std::format("{}{}", names.empty() ? "" : ", ", name);
+        }
+        fail(entry, std::format("Mesh '{}': the engine has no such mesh; it has {}", entry.path, names));
+        return;
+    }
+    auto model = std::make_shared<model::Model>();
+    model->mesh = std::move(*mesh);
+    entry.partTextures.assign(1, std::nullopt);
+    entry.partMapTextures.assign(1, {});
+    entry.partNames.assign(1, std::string{});
+    entry.model = std::move(model);
+    entry.state = MeshState::kWaitingTextures;
+}
+
 /// @brief Render, before the GraphicsPlugin loads the textures: reads the queued model files and asks for the textures
 /// of their parts (TextureAssets is appended to, as by the text and tilemap plugins).
 void readMeshes(ecs::ResMut<MeshAssets> meshes, ecs::ResAppend<graphics::TextureAssets> textures) {
     for (const core::asset::AssetId id : meshes->getIds()) {
         MeshAssets::Entry& entry = *meshes->getMut(id);
         if (entry.state != MeshState::kQueued) {
+            continue;
+        }
+        if (isBuiltinMesh(entry.path)) {
+            makeBuiltin(entry);
             continue;
         }
         if (meshes->getSource() == nullptr) {
@@ -372,9 +397,10 @@ void MeshPlugin::build(ecs::App& app) {
     resources.insertIfAbsent<MeshAssets>();
     resources.getMut<MeshAssets>()->setSource(assetSourceOf(resources));
     // A model a capsule names is loaded as engine.assets.mesh would (AssetLoaders.hpp).
-    addAssetLoader(resources, {".gltf", ".glb", ".fbx", ".obj"}, [&resources](const std::filesystem::path& path) {
-        static_cast<void>(resources.requireMut<MeshAssets>()->load(path));
-    });
+    addAssetLoader(resources, {".gltf", ".glb", ".fbx", ".obj", kBuiltinMeshExtension},
+                   [&resources](const std::filesystem::path& path) {
+                       static_cast<void>(resources.requireMut<MeshAssets>()->load(path));
+                   });
     static_cast<void>(app.getWorld().getComponents().registerType<MeshRenderer>());
     addMeshCalls(app);
 

@@ -30,8 +30,9 @@ mygame/game/
 | Material | `.material` | `engine.assets.material` | `aylo.Shader` | [Materials](materials.md) |
 | Capsule | `.capsule`, `.actor`, `.scene` | `engine.capsule.spawn` and `load` | `aylo.Capsule` | [Capsules](capsules.md) |
 
-Paths are relative to `assets/`, written with `/` on every system, and cannot leave the folder. Shader paths starting
-with `@aylo/` are the engine's own (see [Shader libraries](shader-libraries.md)).
+Paths are relative to `assets/`, written with `/` on every system, and cannot leave the folder. Paths starting with
+`@aylo/` are the engine's own, not files of your game: its shaders (see [Shader libraries](shader-libraries.md)) and its
+simple shapes, such as `@aylo/cube.mesh` (see [2D and 3D](3d.md#simple-shapes-with-no-file)).
 
 ## Three ways to load an asset
 

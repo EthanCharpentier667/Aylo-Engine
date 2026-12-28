@@ -38,7 +38,7 @@ Game.assets = {
 | `engine.assets.sound(path, { stream })` | sound id | `stream = true` decodes while playing, for music |
 | `engine.assets.font(path)` | font id | a font atlas made with msdf-atlas-gen (`.json` next to its `.png`) |
 | `engine.assets.tilemap(path)` | map id | a Tiled `.tmj` |
-| `engine.assets.mesh(path)` | mesh id | a 3D model: glTF 2.0 (`.glb`, or `.gltf` with its files), FBX (`.fbx`) or Wavefront OBJ (`.obj` with its `.mtl`); needs `aylo.Mesh`, see [2D and 3D](3d.md#models-aylomeshrenderer) |
+| `engine.assets.mesh(path)` | mesh id | a 3D model: glTF 2.0 (`.glb`, or `.gltf` with its files), FBX (`.fbx`) or Wavefront OBJ (`.obj` with its `.mtl`), or a shape of the engine (`"@aylo/cube.mesh"`); needs `aylo.Mesh`, see [2D and 3D](3d.md#models-aylomeshrenderer) |
 | `engine.assets.animations(path)` | animations id | the skeleton and clips of a glTF or FBX file; needs `aylo.Animation`, both sides, see [Animation](animation.md) |
 | `engine.assets.animgraph(path)` | graph id | an `.animgraph` state machine for an `aylo.Animator`; needs `aylo.Animation`, both sides, see [Animation](animation.md#drive-it-with-a-state-machine) |
 | `engine.assets.shader(path)` | shader id | written in the engine's GLSL dialect; `@aylo/bloom.glsl` and `@aylo/tonemap.glsl` are the engine's, see [Post-processing](post-processing.md) |

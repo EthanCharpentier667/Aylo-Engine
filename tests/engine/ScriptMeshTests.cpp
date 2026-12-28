@@ -108,6 +108,33 @@ TEST(ScriptMesh, AScriptLoadsAnObjModelAsAGltfOne) {
     EXPECT_FALSE(client.state->staticMeshDraws.empty());
 }
 
+TEST(ScriptMesh, AScriptDrawsAMeshOfTheEngine) {
+    // manual/pages/3d.md: "Simple shapes, with no file".
+    ClientScripts client;
+    ASSERT_EQ(client.run(R"(
+        local cube = engine.assets.mesh("@aylo/cube.mesh")
+        engine.ecs.system("game.Setup", {
+            phase = "Startup",
+            side = "client",
+            run = function(ctx)
+                ctx.commands:spawn({
+                    ["aylo.Transform3D"] = {},
+                    ["aylo.MeshRenderer"] = { mesh = cube },
+                })
+            end,
+        })
+    )"),
+              "");
+
+    for (int frame = 0; frame < 4; ++frame) {
+        client.app.runFrame();
+    }
+
+    ASSERT_EQ(client.state->createdStaticMeshes.size(), 1U);
+    EXPECT_EQ(client.state->createdStaticMeshes.at(0).indices.size(), 36U);
+    EXPECT_FALSE(client.state->staticMeshDraws.empty());
+}
+
 TEST(ScriptMesh, TheMeshFormNamesItsMistake) {
     ClientScripts client;
     EXPECT_NE(client.run("engine.assets.mesh(42)").find("engine.assets.mesh: expected the file's path first"),
