@@ -23,7 +23,7 @@ with no network, and it is always a debug run: `engine.isDebug` is `true`, even 
 [capsules](capsules.md), so list `aylo.Capsule`; the editor adds it if you forget. A networked game works there as it
 is: you are client 1 of your own server, see [Standalone and the editor](networking.md#standalone-and-the-editor).
 
-To open a scene at once, name it in `project.luau`:
+The first time, the editor opens the scene that `project.luau` names:
 
 ```luau
 engine.settings.editor.scene = "scenes/level.scene"
@@ -32,6 +32,13 @@ engine.settings.editor.scene = "scenes/level.scene"
 An `.actor` named there opens alone (see below). A game made from `templates/game/` already names its
 `scenes/main.scene`, which holds a camera, a sun and a sky, and its scripts load that same scene: what you add and save
 there is what your players see.
+
+After that, the editor opens where you closed it: the scene and the actor tabs, what was selected, the cameras, the
+editor light and the folder of the Assets panel. Each game has its own, kept on your computer, not in the game's folder.
+Name another scene in `project.luau` and the editor opens that one the next time.
+
+!!! warning
+    Save before you close the editor (Ctrl+S): changes you have not saved are not kept.
 
 `engine.args.editor` is `true` when the game runs in the editor, if your project wants to know.
 
@@ -201,8 +208,8 @@ The editor shows those names; your scripts can read them, and give names to the 
 ### With no scene
 
 With no scene open, the Scene and Hierarchy panels say so, with two buttons: **New scene** asks for a name and makes the
-file in your `assets/`, **Open a scene** lists those you have. To open one each time the editor starts, name it in
-`project.luau`:
+file in your `assets/`, **Open a scene** lists those you have. To choose the one the editor
+opens the first time, name it in `project.luau`:
 
 ```lua
 engine.settings.editor = { scene = "scenes/main.scene" }

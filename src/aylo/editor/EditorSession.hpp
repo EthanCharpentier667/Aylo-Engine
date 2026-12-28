@@ -22,6 +22,7 @@
 #include "editor/process/ClientLauncher.hpp"
 #include "editor/project/ProjectPanelState.hpp"
 #include "editor/scene/KeptEditor.hpp"
+#include "editor/scene/KeptEditorFile.hpp"
 #include "editor/server/ServerPanelState.hpp"
 #include "editor/server/ServerSupervisor.hpp"
 #include "editor/shipping/GameExport.hpp"
@@ -40,7 +41,7 @@ struct EditorState;
 struct AYLO_EDITOR_API EditorSession {
     /// @param captureOutput Whether the Console shows the program's output (console::OutputCapture).
     explicit EditorSession(bool captureOutput);
-    ~EditorSession() = default;
+    ~EditorSession();
     EditorSession(const EditorSession& other) = delete;
     EditorSession& operator=(const EditorSession& other) = delete;
     EditorSession(EditorSession&& other) = delete;
@@ -62,6 +63,7 @@ struct AYLO_EDITOR_API EditorSession {
     std::function<void(EditorState&)> afterReload;
     /// What was being edited, kept at the end of each frame spent editing; the next App's editor opens it again.
     std::optional<scene::KeptEditor> kept;
+    scene::KeptEditorWriter keptWriter;  ///< Writes it for the next run of the editor.
     /// Where the editor's window is, for the window of the next App; none before the first one opened.
     std::optional<contract::platform::WindowPlacement> window;
 };

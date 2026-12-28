@@ -216,7 +216,7 @@ Read when the game runs in the [editor](editor.md) (`aylo-editor`), ignored othe
 
 | Key | Meaning |
 |---|---|
-| `scene` | The capsule file, in the assets, the editor opens at start: `"scenes/level.scene"`, or an actor, which opens alone |
+| `scene` | The capsule file, in the assets, the editor opens the first time: `"scenes/level.scene"`, or an actor, which opens alone. After that, it opens what you had open, until you name another one here |
 | `textEditor` | What opens a file from the editor: `"vscode"`, `"vscodium"`, `"cursor"`, `"zed"`, `"sublime"`, `"notepad++"`, `"system"` (your system's own), or a command such as `"subl -n"`. By default, the first of them that is installed |
 
 ## Window, renderer and audio (client)

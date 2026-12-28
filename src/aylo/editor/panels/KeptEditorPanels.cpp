@@ -75,6 +75,17 @@ void restoreActors(EditorState& state, const scene::KeptEditor& kept) {
     }
 }
 
+/// @brief Has the panels show the world, and the Assets panel its folder, as @p kept says.
+void restoreView(EditorState& state, const scene::KeptView& kept) {
+    state.editorLight = kept.light;
+    state.showGrid = kept.showGrid;
+    state.showCameraInset = kept.showCameraInset;
+    state.showColliders = kept.showColliders;
+    state.showAllColliders = kept.showAllColliders;
+    state.assetRoot = kept.inScripts ? AssetRoot::kScripts : AssetRoot::kAssets;
+    state.assetFolder = kept.folder;
+}
+
 /// @brief Selects the nodes @p kept names in the capsule edited, if it is the one they were in.
 void restoreSelection(EditorState& state, const capsule::Capsules& capsules, const scene::KeptSelection& kept) {
     const std::optional<capsule::CapsuleId> edited = state.getEdited();
@@ -114,7 +125,15 @@ void keepEditor(EditorState& state) {
     kept.camera = state.sceneCamera;
     kept.gizmoTool = state.gizmoTool;
     kept.views = state.actorViews;
+    kept.view = {.light = state.editorLight,
+                 .showGrid = state.showGrid,
+                 .showCameraInset = state.showCameraInset,
+                 .showColliders = state.showColliders,
+                 .showAllColliders = state.showAllColliders,
+                 .inScripts = state.assetRoot == AssetRoot::kScripts,
+                 .folder = state.assetFolder};
     keepUnsaved(state, *capsules, kept);
+    state.session->keptWriter.update(kept);
 }
 
 void restoreEditor(EditorState& state) {
@@ -125,6 +144,7 @@ void restoreEditor(EditorState& state) {
     state.sceneCamera = kept.camera;
     state.gizmoTool = kept.gizmoTool;
     state.actorViews = kept.views;
+    restoreView(state, kept.view);
     scene::RestoredCapsules restored;
     {
         auto capsules = state.world->getResources().getMut<capsule::Capsules>();

@@ -155,7 +155,15 @@ state opens it on its first frame (`restoreEditor()`) instead of `editor.scene`:
 first (`restoreCapsules()`, twice, so one instancing another starts from its kept values) and marked unsaved, then the
 scene, the actors and the selection (`findSelection()`). A capsule that no longer reads (a component gone from the
 scripts), a scene, an actor or a node that no longer exists is dropped with a Console line. The undo history is not
-kept: its steps hold the old world's values.
+kept: its steps hold the old world's values. The editor light, the choices of the View button and the folder of the
+Assets panel (`KeptView`) are kept too.
+
+The next run of the editor opens the same things. `scene::KeptEditorWriter` writes what is kept in a file per game,
+`<cache>/aylo/editor/games/<folder>-<hash of its path>.txt` (`scene/KeptEditorFile.hpp`), a line per thing, when it
+changed, twice a second at most, and once more as the session ends. The unsaved capsules are not in it: closing the
+editor without saving loses them, as before. `EditorPlugin::build()` reads the file when the session has nothing kept.
+`editor.scene` is opened instead when there is no file, when nothing of what it names exists any more, or when the
+settings named another scene as it was written (its `start` line): a scene the user names in the settings since, wins.
 
 ### The Server panel
 
@@ -594,7 +602,7 @@ particles run in PostUpdate and Render, they play while editing.
 
 `ToolFrame` runs `runFrame()` in `EditorPlugin.cpp`:
 
-1. Open `editor.scene` on the first frame (the capsule files are read once every plugin is built).
+1. Open what was open the last time, or `editor.scene`, on the first frame (the capsule files are read once every plugin is built).
 2. Tell ImGui the size of the window, the density of its pixels, the last frame's duration and the clipboard, and
    scale the panels to the screen (`gui::interfaceScale()`): the platform's content scale (2 on a screen set to 200%)
    over the framebuffer to window ratio. Where the window is measured in points (macOS, Wayland) that ratio already
@@ -623,7 +631,7 @@ particles run in PostUpdate and Render, they play while editing.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `editor.scene` | none | The capsule file, in the assets, opened at start: a `.scene` as the level, anything else alone |
+| `editor.scene` | none | The capsule file, in the assets, opened the first time the editor runs on the game, or once this names another one: a `.scene` as the level, anything else alone. After that, the editor opens what was open |
 | `editor.textEditor` | the first one installed | The text editor that opens a file: a name (`"vscode"`), or a command, its arguments included (`"subl -n"`) |
 
 The section is read when the editor is built (`readEditorOptions()`), and an unknown key in it is an error.

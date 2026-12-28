@@ -33,4 +33,14 @@ EditorSession::EditorSession(const bool captureOutput) {
     clients = std::make_unique<process::ClientLauncher>(console);
 }
 
+EditorSession::~EditorSession() {
+    try {
+        if (kept) {
+            keptWriter.flush(*kept);  // what changed since the last write, less than a second ago
+        }
+    } catch (const std::exception& error) {
+        std::cerr << "[editor] warning: what was open is not kept: " << error.what() << '\n';
+    }
+}
+
 }  // namespace aylo::editor
