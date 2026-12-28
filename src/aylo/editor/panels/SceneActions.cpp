@@ -30,6 +30,7 @@
 #include "aylo/ecs/system/Side.hpp"
 #include "aylo/ecs/world/World.hpp"
 #include "editor/EditorState.hpp"
+#include "editor/scene/Instance.hpp"
 #include "editor/scene/NodeCopy.hpp"
 #include "editor/scene/ObjectTemplates.hpp"
 #include "editor/scene/Picking.hpp"
@@ -442,6 +443,77 @@ bool saveAsCapsule(EditorState& state, std::uint32_t node, const std::string& pa
             lost, path));
     }
     return true;
+}
+
+void applyToCapsule(EditorState& state, std::uint32_t node, const std::vector<ecs::ComponentId>& components) {
+    const capsule::Capsule* current = editedCapsule(state);
+    const auto* capsules = state.world->getResources().get<capsule::Capsules>();
+    if (current == nullptr || capsules == nullptr || node >= current->getNodes().size()) {
+        return;
+    }
+    const capsule::CapsuleNode& instance = nodeAt(*current, node);
+    const capsule::Capsule* source = scene::instancedBy(*capsules, instance);
+    if (source == nullptr) {
+        return;
+    }
+    std::vector<ecs::ComponentId> applied;
+    std::string refused;
+    for (const ecs::ComponentId component : components) {
+        if (std::optional<std::string> why = scene::whyNotApplied(*current, instance, component)) {
+            refused = std::format("Not applied: {}", *why);
+        } else {
+            applied.push_back(component);
+        }
+    }
+    if (applied.empty()) {
+        state.status = refused;
+        return;
+    }
+    const ecs::Components& registered = state.world->getComponents();
+    const capsule::CapsuleId id = source->getId();
+    const std::string path{source->getPath()};
+    const std::string label = std::format("Apply '{}' to {}", nameOf(*current, node), path);
+    const bool waiting = std::ranges::find(state.unsaved, id) != state.unsaved.end();
+    static_cast<void>(state.history.endStep(*source, registered));  // what an undo in its tab goes back to
+    if (!waiting) {
+        state.history.markSaved(id);
+    }
+    scene::commit(*state.world, scene::applyChanges(*capsules, instance, registered, applied));
+    state.history.changed(id, label, ++state.editClock);
+    static_cast<void>(state.history.endStep(*capsules->find(id), registered));
+    state.keptChanged = true;
+    std::optional<std::string> failure;
+    if (!waiting) {
+        failure = scene::save(*state.world, id, state.assets);
+        if (failure) {
+            state.unsaved.push_back(id);
+        } else {
+            state.history.markSaved(id);
+        }
+    }
+    revertToCapsule(state, node, applied);
+    if (failure) {
+        state.status = *failure;
+    } else if (!refused.empty()) {
+        state.status = refused;
+    } else {
+        state.status = std::format("Applied to {}{}", path, waiting ? " (not saved)" : "");
+    }
+}
+
+void revertToCapsule(EditorState& state, std::uint32_t node, const std::vector<ecs::ComponentId>& components) {
+    const capsule::Capsule* current = editedCapsule(state);
+    if (current == nullptr || node >= current->getNodes().size()) {
+        return;
+    }
+    changeScene(state, std::format("Revert '{}' to its capsule", nameOf(*current, node)),
+                [&](capsule::Capsule& copy) -> Selected {
+                    bool removed = false;
+                    for (const ecs::ComponentId component : components) {
+                        removed = copy.editNode(node).values.remove(component) || removed;
+                    }
+                    return removed ? Selected{std::vector{node}} : std::nullopt;
+                });
 }
 
 std::string freeCapsulePath(const EditorState& state, const std::string& folder, std::string_view node) {

@@ -83,6 +83,7 @@ std::vector<std::uint32_t> EditorState::getSelectedNodes() const {
 
 void EditorState::selectNodes(std::span<const std::uint32_t> nodes) {
     alsoSelected.reset();
+    selectedInner.reset();
     if (nodes.empty()) {
         selectedNode.reset();
         return;
@@ -94,6 +95,13 @@ void EditorState::selectNodes(std::span<const std::uint32_t> nodes) {
     if (edited && capsule != nullptr && nodes.size() > 1) {
         alsoSelected = NodeSelection{
             .capsule = *edited, .version = capsule->getVersion(), .nodes = {std::next(nodes.begin()), nodes.end()}};
+    }
+}
+
+void EditorState::selectInner(const std::uint32_t instance, const std::span<const std::uint32_t> path) {
+    selectNodes(std::array{instance});
+    if (const auto edited = getEdited(); edited && !path.empty()) {
+        selectedInner = InnerSelection{.capsule = *edited, .instance = instance, .path = {path.begin(), path.end()}};
     }
 }
 

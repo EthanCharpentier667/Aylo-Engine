@@ -25,6 +25,7 @@
 #include "plugins/animation/AnimGraph.hpp"
 #include "plugins/animation/AnimGraphAssets.hpp"
 #include "plugins/capsule/Capsule.hpp"
+#include "plugins/capsule/CapsuleFiles.hpp"
 #include "plugins/capsule/Capsules.hpp"
 #include "plugins/particle/ParticleEffect.hpp"
 #include "plugins/particle/ParticleEffectAssets.hpp"
@@ -325,6 +326,10 @@ std::optional<std::string> nextEditText(const EditorState& state, bool redo) {
 }
 
 void endEditStep(EditorState& state) {
+    // A file saved here is read again by hot reload, with those that instance it: not the ones with changes to keep.
+    if (auto files = state.world->getResources().getMut<capsule::CapsuleFiles>()) {
+        files->setUnsaved(state.unsaved);
+    }
     if (ImGui::IsAnyItemActive() || state.sceneDrag) {
         return;
     }

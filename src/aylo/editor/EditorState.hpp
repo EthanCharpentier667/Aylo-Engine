@@ -108,6 +108,14 @@ struct NodeSelection {
     std::vector<std::uint32_t> nodes;     ///< The nodes, besides EditorState::selectedNode.
 };
 
+/// @brief A node inside an instance, unfolded in the Hierarchy and shown by the Inspector: it is its capsule's, so it
+/// is read here and edited there.
+struct InnerSelection {
+    plugins::capsule::CapsuleId capsule;  ///< The capsule edited, which has the instance.
+    std::uint32_t instance{0};            ///< The node of it that is the instance.
+    std::vector<std::uint32_t> path;      ///< The way to the node from there (scene::findInner()).
+};
+
 /// @brief A node being renamed in place in the Hierarchy.
 struct NodeRename {
     std::uint32_t node{0};         ///< The node, of the capsule edited.
@@ -175,16 +183,19 @@ struct AYLO_EDITOR_API EditorState {
     std::optional<plugins::capsule::CapsuleId> focusActor;  ///< The actor whose tab to bring to the front next frame.
     std::optional<std::uint32_t> selectedNode;              ///< The node of the edited capsule the Inspector shows.
     std::optional<NodeSelection> alsoSelected;              ///< The other nodes selected (Ctrl+click, Shift+click).
-    std::vector<std::uint32_t> hierarchyOrder;              ///< The nodes the Hierarchy drew last, top to bottom.
-    std::optional<NodeRename> renaming;                     ///< The node being renamed in place; none: none is.
-    std::optional<plugins::capsule::Capsule> copied;        ///< The nodes copied (scene::copyNodes()); none: none were.
-    scene::ObjectAssets objectAssets;                       ///< What the objects of the Create menu show at first.
-    Dialog dialog{Dialog::kNone};                           ///< What the editor's popup asks.
-    bool openDialog{false};                                 ///< Whether that popup opens this frame.
-    std::uint32_t dialogNode{0};                            ///< Dialog::kSaveCapsule: the node saved.
-    std::array<char, 256> dialogText{};                     ///< The text its field starts with, then what is typed.
-    std::vector<plugins::capsule::CapsuleId> unsaved;       ///< The capsules changed since they were saved or opened.
-    scene::History history;                                 ///< The undo and redo of the capsules edited.
+    std::optional<InnerSelection> selectedInner;            ///< The node inside the instance selected; none: itself.
+    std::string openNext;  ///< The capsule the Inspector's buttons open alone, once it is drawn; "": none.
+    std::optional<std::uint32_t> openNextNode;         ///< The node to select in it; none: its root.
+    std::vector<std::uint32_t> hierarchyOrder;         ///< The nodes the Hierarchy drew last, top to bottom.
+    std::optional<NodeRename> renaming;                ///< The node being renamed in place; none: none is.
+    std::optional<plugins::capsule::Capsule> copied;   ///< The nodes copied (scene::copyNodes()); none: none were.
+    scene::ObjectAssets objectAssets;                  ///< What the objects of the Create menu show at first.
+    Dialog dialog{Dialog::kNone};                      ///< What the editor's popup asks.
+    bool openDialog{false};                            ///< Whether that popup opens this frame.
+    std::uint32_t dialogNode{0};                       ///< Dialog::kSaveCapsule: the node saved.
+    std::array<char, 256> dialogText{};                ///< The text its field starts with, then what is typed.
+    std::vector<plugins::capsule::CapsuleId> unsaved;  ///< The capsules changed since they were saved or opened.
+    scene::History history;                            ///< The undo and redo of the capsules edited.
     scene::KeyedHistory<core::asset::AssetId, plugins::shader::Material>
         materialHistory;  ///< The undo and redo of the materials edited in the Inspector.
     scene::KeyedHistory<core::asset::AssetId, plugins::particle::ParticleEffect>
@@ -303,6 +314,10 @@ struct AYLO_EDITOR_API EditorState {
     /// @return The nodes of the edited capsule selected: selectedNode first, then the others still valid (alsoSelected,
     /// while the capsule keeps its version); empty when no node is.
     [[nodiscard]] std::vector<std::uint32_t> getSelectedNodes() const;
+
+    /// @brief Selects the instance @p instance of the edited capsule, and the node @p path leads to inside it
+    /// (scene::findInner()): the one the Inspector shows.
+    void selectInner(std::uint32_t instance, std::span<const std::uint32_t> path);
 
     /// @brief Selects @p nodes of the edited capsule: the first is the one the Inspector shows; none selects nothing.
     void selectNodes(std::span<const std::uint32_t> nodes);
