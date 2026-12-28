@@ -1035,9 +1035,12 @@ bool VulkanRenderer::supports3D() const noexcept { return true; }
 void VulkanRenderer::setView3D(const contract::renderer::View3D& view) { _view3D = view; }
 
 void VulkanRenderer::drawLines3D(const contract::renderer::Lines3D& lines) {
-    if (!_acquiredImage) {
-        return;
+    if (_acquiredImage) {
+        addLines(lines);
     }
+}
+
+void VulkanRenderer::addLines(const contract::renderer::Lines3D& lines) {
     const std::size_t count = lines.points.size() - (lines.points.size() % 2);
     _lines3D.reserve(_lines3D.size() + count);
     for (std::size_t index = 0; index < count; ++index) {
@@ -1257,7 +1260,7 @@ void VulkanRenderer::uploadWorld(std::size_t frameIndex, glm::vec2 viewSize, glm
     _sceneLineVertices = _lines3D.size();
     if (_preview3D && _previewRequest) {
         for (const contract::renderer::Lines3D& lines : _previewRequest->lines) {
-            drawLines3D(lines);
+            addLines(lines);  // not drawLines3D(): the frame is ending, it takes no more drawings
         }
     }
     _lines3DPass->upload(frameIndex, _lines3D);
