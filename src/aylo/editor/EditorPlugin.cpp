@@ -229,6 +229,7 @@ void runFrame(EditorState& state, contract::platform::IPlatform& platform, contr
     panels::drawPluginsPanel(state);
     panels::drawBehavioursPanel(state);
     panels::drawExportPanel(state);
+    panels::drawDialogs(state);
     panels::endEditStep(state);
     panels::keepEditor(state);
     state.session->online.update(*state.supervisor);

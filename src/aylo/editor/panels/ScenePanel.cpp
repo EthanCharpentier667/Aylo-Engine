@@ -26,7 +26,9 @@
 #include <vector>
 
 #include "FieldEditor.hpp"
+#include "Notice.hpp"
 #include "Panels.hpp"
+#include "SceneActions.hpp"
 #include "aylo/contract/renderer/IRenderer.hpp"
 #include "aylo/contract/renderer/drawing/Lines3D.hpp"
 #include "aylo/contract/renderer/drawing/Texture.hpp"
@@ -45,13 +47,13 @@
 #include "editor/gui/Text.hpp"
 #include "editor/scene/Gizmo.hpp"
 #include "editor/scene/LightGizmos.hpp"
+#include "editor/scene/ObjectTemplates.hpp"
 #include "editor/scene/Picking.hpp"
 #include "editor/scene/SceneCamera.hpp"
 #include "editor/scene/SceneEdit.hpp"
 #include "plugins/capsule/Capsule.hpp"
 #include "plugins/capsule/Capsules.hpp"
 #include "plugins/capsule/ComponentValues.hpp"
-#include "plugins/capsule/format/CapsuleText.hpp"
 #include "plugins/transform/Transform.hpp"
 
 namespace aylo::editor::panels {
@@ -87,7 +89,7 @@ struct Selection {
 };
 
 /// @return The capsule edited, if any.
-plugins::capsule::Capsule* editedCapsule(EditorState& state) {
+plugins::capsule::Capsule* editCapsule(EditorState& state) {
     const auto id = state.getEdited();
     auto capsules = state.world->getResources().getMut<plugins::capsule::Capsules>();
     if (!id || !capsules || capsules->find(*id) == nullptr) {
@@ -104,7 +106,7 @@ std::optional<Selection> selectionOf(EditorState& state) {
         }
         return std::nullopt;
     }
-    const plugins::capsule::Capsule* capsule = editedCapsule(state);
+    const plugins::capsule::Capsule* capsule = editCapsule(state);
     if (capsule == nullptr || !state.selectedNode) {
         return std::nullopt;
     }
@@ -122,7 +124,7 @@ void select(EditorState& state, std::optional<ecs::Entity> entity) {
         state.selected = entity.value_or(ecs::Entity{});
         return;
     }
-    const plugins::capsule::Capsule* capsule = editedCapsule(state);
+    const plugins::capsule::Capsule* capsule = editCapsule(state);
     if (capsule == nullptr) {
         return;
     }
@@ -135,7 +137,7 @@ void select(EditorState& state, std::optional<ecs::Entity> entity) {
 /// those with a Transform3D for a drag in 3D (@p spatial), a Transform2D in 2D.
 std::vector<SceneFollower> followersOf(EditorState& state, const Selection& selection, bool spatial) {
     std::vector<SceneFollower> followers;
-    const plugins::capsule::Capsule* capsule = editedCapsule(state);
+    const plugins::capsule::Capsule* capsule = editCapsule(state);
     if (capsule == nullptr || state.play.isPlaying()) {
         return followers;
     }
@@ -384,7 +386,7 @@ void endDrag(EditorState& state) {
     if (!drag || !drag->node || state.play.isPlaying()) {
         return;
     }
-    plugins::capsule::Capsule* capsule = editedCapsule(state);
+    plugins::capsule::Capsule* capsule = editCapsule(state);
     if (capsule == nullptr || *drag->node >= capsule->getNodes().size()) {
         return;
     }
@@ -529,39 +531,42 @@ glm::vec3 groundUnder(const contract::renderer::Ray3D& ray, const scene::SceneCa
     return ray.origin + (ray.direction * camera.distance);
 }
 
-/// @brief A capsule file dropped from the Assets panel on the picture: an instance of it under the root of the scene
-/// being edited, at the point under the mouse, selected.
-void acceptCapsuleDrop(EditorState& state, const Picture& picture) {
+/// @brief A file dropped from the Assets panel on the picture: placed under the root of the scene being edited, at the
+/// point under the mouse, and selected (placeAsset()); a material goes to the model under the mouse.
+void acceptAssetDrop(EditorState& state, const Picture& picture) {
     if (state.play.isPlaying() || !ImGui::BeginDragDropTarget()) {
         return;
     }
-    const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(kAssetPayload);
-    const plugins::capsule::Capsule* edited = editedCapsule(state);
-    const auto* capsules = state.world->getResources().get<plugins::capsule::Capsules>();
-    if (payload == nullptr || edited == nullptr || capsules == nullptr) {
-        ImGui::EndDragDropTarget();
+    std::string dropped;
+    if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(kAssetPayload)) {
+        dropped.assign(static_cast<const char*>(payload->Data), static_cast<std::size_t>(payload->DataSize));
+    }
+    ImGui::EndDragDropTarget();  // it empties the payload it delivered
+    if (dropped.empty()) {
         return;
     }
-    const std::string path = core::asset::normalizePath(std::filesystem::path{
-        std::string{static_cast<const char*>(payload->Data), static_cast<std::size_t>(payload->DataSize)}});
-    ImGui::EndDragDropTarget();
-    if (!plugins::capsule::format::isCapsuleFile(path) || path == edited->getPath()) {
+    if (panels::editedCapsule(std::as_const(state)) == nullptr) {
+        state.status = "Open a scene first: a file is placed in one";
         return;
     }
+    const std::string path = core::asset::normalizePath(std::filesystem::path{dropped});
     const glm::vec2 pixels = picture.toPixels(ImGui::GetIO().MousePos);
+    if (std::filesystem::path{path}.extension() == ".material") {
+        select(state, picture.view3D ? scene::pick3D(*state.world, *picture.view3D, pixels) : std::nullopt);
+        if (!state.selectedNode) {
+            state.status = "Drop a material on a model";
+            return;
+        }
+        placeAsset(state, path, {.parent = *state.selectedNode});
+        return;
+    }
     scene::Placement where;
     if (picture.view3D) {
         where.at3D = groundUnder(picture.view3D->screenToRay(pixels), state.sceneCamera);
     } else if (picture.view2D) {
         where.at2D = picture.view2D->screenToWorld(pixels);
     }
-    ecs::Components& components = state.world->getComponents();
-    plugins::capsule::Capsule changed = scene::copyCapsule(*edited, components);
-    const std::uint32_t added = scene::placeInstance(changed, *capsules, components, 0, path, where);
-    scene::commit(*state.world, std::move(changed));
-    state.selectedNode = added;
-    state.inspectedMaterial.clear();
-    state.markEditedUnsaved(std::format("Place '{}'", std::filesystem::path{path}.stem().string()));
+    placeAsset(state, path, {}, where, picture.view3D ? scene::ObjectWorld::k3D : scene::ObjectWorld::k2D);
 }
 
 /// @brief W, E, R pick the tool and F frames the selection, while the panel has the keyboard.
@@ -699,14 +704,21 @@ void drawScenePanel(EditorState& state, contract::renderer::IRenderer& renderer)
         ImGui::End();
         return;
     }
+    allowNotice();
     ImGui::Image(ImTextureRef{gui::toImGuiTexture(texture)}, available);
     const bool hovered = ImGui::IsItemHovered();
     if (hovered && (ImGui::IsMouseClicked(ImGuiMouseButton_Right) || ImGui::IsMouseClicked(ImGuiMouseButton_Middle))) {
         ImGui::SetWindowFocus();  // the keys (WASD, F, W/E/R) then reach this panel
     }
-    acceptCapsuleDrop(state, picture);
+    acceptAssetDrop(state, picture);
+    if (!state.play.isPlaying() && !state.getEdited()) {
+        offerScene(state);  // the camera still moves: the scripts may have placed things
+    }
     const bool flying = moveCamera(state, picture, hovered);
     useKeys(state, flying);
+    if (!flying) {
+        useEditKeys(state);
+    }
     useGizmo(state, picture, hovered);
     ImGui::End();
 }

@@ -350,8 +350,10 @@ void drawInspectorPanel(EditorState& state) {
             drawEntity(state);
             ImGui::EndDisabled();
         } else {
+            ImGui::PushTextWrapPos();
             ImGui::TextUnformatted(edited ? "Select a node."
                                           : "Open a scene or an actor in the Assets, or select an entity.");
+            ImGui::PopTextWrapPos();
         }
     }
     ImGui::End();

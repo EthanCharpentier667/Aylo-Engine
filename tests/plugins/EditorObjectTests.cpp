@@ -1,0 +1,344 @@
+/*
+** EPITECH PROJECT, 2026
+** aylo
+** File description:
+** EditorObjectTests
+*/
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <glm/ext/vector_float2.hpp>
+#include <glm/ext/vector_float3.hpp>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+#include "FakeAudioDevice.hpp"
+#include "FakeBackend.hpp"
+#include "aylo/ecs/app/App.hpp"
+#include "aylo/ecs/hierarchy/Disabled.hpp"
+#include "aylo/ecs/resource/Resources.hpp"
+#include "aylo/ecs/schedule/RunMode.hpp"
+#include "aylo/ecs/system/Side.hpp"
+#include "aylo/ecs/world/World.hpp"
+#include "editor/EditorSession.hpp"
+#include "editor/EditorState.hpp"
+#include "editor/panels/Panels.hpp"
+#include "editor/panels/SceneActions.hpp"
+#include "editor/scene/CameraCheck.hpp"
+#include "editor/scene/ObjectTemplates.hpp"
+#include "editor/scene/SceneCamera.hpp"
+#include "editor/scene/SceneEdit.hpp"
+#include "plugins/AssetDirectory.hpp"
+#include "plugins/animation/AnimationPlugin.hpp"
+#include "plugins/audio/AudioPlugin.hpp"
+#include "plugins/capsule/Capsule.hpp"
+#include "plugins/capsule/CapsulePlugin.hpp"
+#include "plugins/capsule/Capsules.hpp"
+#include "plugins/graphics/Camera.hpp"
+#include "plugins/mesh/MeshPlugin.hpp"
+#include "plugins/mesh/MeshRenderer.hpp"
+#include "plugins/physics/Collider3D.hpp"
+#include "plugins/physics/PhysicsPlugin.hpp"
+#include "plugins/shape/ShapeRenderer.hpp"
+#include "plugins/sprite/SpriteRenderer.hpp"
+#include "plugins/transform/Transform.hpp"
+#include "plugins/ui/UiComponents.hpp"
+#include "plugins/ui/UiPlugin.hpp"
+
+namespace {
+namespace capsule = aylo::plugins::capsule;
+namespace panels = aylo::editor::panels;
+namespace scene = aylo::editor::scene;
+using aylo::plugins::mesh::MeshRenderer;
+using aylo::plugins::transform::Transform2D;
+using aylo::plugins::transform::Transform3D;
+
+/// @brief An App with every plugin the objects use over a game folder of its own, and an editor on an empty scene.
+class EditorObjectTest : public ::testing::Test {
+  protected:
+    void SetUp() override {
+        std::filesystem::remove_all(_game);
+        std::filesystem::create_directories(assets());
+        build();
+        ASSERT_EQ(scene::createCapsuleFile(app->getWorld(), assets(), "level.scene"), std::nullopt);
+        panels::openScene(*editor, "level.scene");
+        ASSERT_TRUE(editor->scene) << editor->status;
+        endStep();
+    }
+
+    void TearDown() override {
+        editor.reset();
+        std::error_code error;
+        std::filesystem::remove_all(_game, error);
+    }
+
+    [[nodiscard]] std::filesystem::path assets() const { return _game / "assets"; }
+
+    /// @brief Writes an empty file of the assets.
+    void touch(const std::string& path) const {
+        std::filesystem::create_directories((assets() / path).parent_path());
+        std::ofstream{assets() / path} << "";
+    }
+
+    /// @return The scene edited.
+    const capsule::Capsule& level() { return *panels::editedCapsule(*editor); }
+    /// @return Its node at @p path.
+    const capsule::CapsuleNode& node(std::string_view path) {
+        const std::optional<std::uint32_t> index = level().findNode(path);
+        EXPECT_TRUE(index) << path;
+        return level().getNodes()[index.value_or(0)];
+    }
+    /// @return The object named @p name in @p group.
+    static const scene::ObjectTemplate& object(std::string_view group, std::string_view name) {
+        return *std::ranges::find_if(scene::getObjectTemplates(), [&](const scene::ObjectTemplate& candidate) {
+            return candidate.group == group && candidate.name == name;
+        });
+    }
+    /// @return The paths of the nodes of the scene, in order.
+    std::vector<std::string> paths() {
+        std::vector<std::string> all;
+        for (std::size_t index = 0; index < level().getNodes().size(); ++index) {
+            all.push_back(level().getNodePath(index));
+        }
+        return all;
+    }
+    /// @brief Ends the step of the history, as the editor does each frame.
+    void endStep() { static_cast<void>(editor->history.endStep(level(), components())); }
+    aylo::ecs::Components& components() { return app->getWorld().getComponents(); }
+
+    std::optional<aylo::ecs::App> app;
+    std::unique_ptr<aylo::editor::EditorState> editor;
+
+  private:
+    void build() {
+        app.emplace(aylo::ecs::RunMode::kStandalone);
+        app->insertResource(aylo::plugins::AssetDirectory{.path = assets()});
+        const auto state = std::make_shared<aylo::test::plugins::FakeBackendState>();
+        aylo::test::plugins::addDrawingPlugins(*app, aylo::test::plugins::makeFakeRegistry(state),
+                                               aylo::test::plugins::makeFakeSettings());
+        app->addPlugin(capsule::CapsulePlugin{});
+        app->addPlugin(aylo::plugins::animation::AnimationPlugin{});
+        app->addPlugin(aylo::plugins::mesh::MeshPlugin{});
+        app->addPlugin(aylo::plugins::ui::UiPlugin{});
+        app->addPlugin(aylo::plugins::physics::PhysicsPlugin{});
+        app->addPlugin(aylo::plugins::audio::AudioPlugin{
+            aylo::test::plugins::makeFakeAudioRegistry(std::make_shared<aylo::test::plugins::FakeAudioState>()),
+            aylo::test::plugins::makeFakeAudioSettings()});
+        app->finishPlugins();
+        editor = std::make_unique<aylo::editor::EditorState>(*app, std::filesystem::path{},
+                                                             std::make_shared<aylo::editor::EditorSession>(false));
+    }
+
+    const std::filesystem::path _game{
+        std::filesystem::temp_directory_path() /
+        ("aylo-editor-objects-" + std::string{::testing::UnitTest::GetInstance()->current_test_info()->name()})};
+};
+
+TEST_F(EditorObjectTest, EveryObjectOfTheMenuIsMade) {
+    touch("fonts/a.png");
+    std::ofstream{assets() / "fonts/a.json"} << R"({"metrics": {}, "glyphs": []})";
+    touch("hero.png");
+    touch("smoke.particles");
+    editor->objectAssets = scene::findObjectAssets(assets());
+    EXPECT_EQ(editor->objectAssets.font, "fonts/a.json");
+    EXPECT_EQ(editor->objectAssets.image, "hero.png");
+    EXPECT_EQ(editor->objectAssets.effect, "smoke.particles");
+    auto capsules = app->getWorld().getResources().getMut<capsule::Capsules>();
+    for (const scene::ObjectTemplate& candidate : scene::getObjectTemplates()) {
+        SCOPED_TRACE(candidate.name);
+        ASSERT_EQ(scene::whyUnavailable(candidate, components(), editor->objectAssets), std::nullopt);
+        const capsule::Capsule made =
+            scene::makeObject(candidate, components(), *capsules, editor->objectAssets);  // throws on a wrong field
+        ASSERT_GT(made.getNodes().size(), 1U);
+        EXPECT_NE(made.getNodes()[1].side, aylo::ecs::Side::kServer);  // the players see it, or hear it
+    }
+}
+
+TEST_F(EditorObjectTest, AnObjectWithoutItsAssetSaysWhatToAdd) {
+    const std::optional<std::string> reason = scene::whyUnavailable(object("2D object", "Text"), components(), {});
+    ASSERT_TRUE(reason);
+    EXPECT_NE(reason->find("no font"), std::string::npos);
+}
+
+TEST_F(EditorObjectTest, AnObjectWithoutItsPluginNamesIt) {
+    aylo::ecs::App bare;
+    bare.addPlugin(capsule::CapsulePlugin{});
+    const auto& known = bare.getWorld().getComponents();
+    const std::optional<std::string> cube = scene::whyUnavailable(object("3D object", "Cube"), known, {});
+    ASSERT_TRUE(cube);
+    EXPECT_NE(cube->find("engine.settings.plugins"), std::string::npos) << *cube;
+    const std::optional<std::string> button = scene::whyUnavailable(object("UI", "Slider"), known, {});
+    ASSERT_TRUE(button);
+    EXPECT_NE(button->find("aylo.Ui:"), std::string::npos) << *button;
+}
+
+TEST_F(EditorObjectTest, CreatesACubeWhereTheSceneCameraLooks) {
+    editor->sceneCamera.pivot = {4.0F, 1.0F, 2.0F};
+    panels::createObject(*editor, object("3D object", "Cube"), 0);
+    EXPECT_EQ(paths(), (std::vector<std::string>{".", "Cube"}));
+    EXPECT_EQ(node("Cube").values.get<Transform3D>(components())->position, (glm::vec3{4.0F, 1.0F, 2.0F}));
+    EXPECT_NE(node("Cube").values.get<MeshRenderer>(components()), nullptr);
+    EXPECT_NE(node("Cube").values.get<aylo::plugins::physics::Collider3D>(components()), nullptr);
+    EXPECT_EQ(editor->selectedNode, 1U);
+    ASSERT_TRUE(editor->renaming);
+    EXPECT_STREQ(editor->renaming->text.data(), "Cube");
+    EXPECT_TRUE(editor->isEditedUnsaved());
+
+    panels::undoEdit(*editor);  // one step
+    EXPECT_EQ(paths(), (std::vector<std::string>{"."}));
+}
+
+TEST_F(EditorObjectTest, PutsUiObjectsInOneCanvas) {
+    panels::createObject(*editor, object("UI", "Panel"), 0);
+    panels::createObject(*editor, object("UI", "Slider"), 0);
+    EXPECT_EQ(paths(), (std::vector<std::string>{".", "Canvas", "Canvas/Panel", "Canvas/Slider"}));
+    panels::createObject(*editor, object("UI", "Toggle"), 2);
+    EXPECT_EQ(paths(),
+              (std::vector<std::string>{".", "Canvas", "Canvas/Panel", "Canvas/Panel/Toggle", "Canvas/Slider"}));
+}
+
+TEST_F(EditorObjectTest, AnEmptyNodeHasTheTransformOfTheWorldShownAndTheSideOfItsParent) {
+    panels::createEmpty(*editor, 0);
+    EXPECT_NE(node("Node").values.get<Transform3D>(components()), nullptr);
+    EXPECT_EQ(node("Node").side, aylo::ecs::Side::kBoth);
+    editor->sceneCamera.mode = scene::SceneMode::k2D;
+    panels::createObject(*editor, object("2D object", "Circle"), 0);
+    panels::createEmpty(*editor, *level().findNode("Circle"));
+    EXPECT_NE(node("Circle/Node").values.get<Transform2D>(components()), nullptr);
+    EXPECT_EQ(node("Circle/Node").side, aylo::ecs::Side::kClient);
+}
+
+TEST_F(EditorObjectTest, PlacesAModelWhereItIsDropped) {
+    panels::placeAsset(*editor, "props/crate.glb", {}, {.at3D = glm::vec3{1.0F, 0.0F, -2.0F}}, scene::ObjectWorld::k3D);
+    EXPECT_EQ(node("crate").values.get<Transform3D>(components())->position, (glm::vec3{1.0F, 0.0F, -2.0F}));
+    const auto mesh = node("crate").values.get<MeshRenderer>(components())->mesh;
+    EXPECT_EQ(mesh, aylo::core::asset::AssetId::fromPath("props/crate.glb"));
+    EXPECT_EQ(*app->getWorld().getResources().get<capsule::Capsules>()->findAssetPath(mesh), "props/crate.glb");
+}
+
+TEST_F(EditorObjectTest, AnImageIsASpriteInTheWorldAndAnImageInTheInterface) {
+    panels::placeAsset(*editor, "hero.png", {}, {.at2D = glm::vec2{10.0F, 20.0F}}, scene::ObjectWorld::k2D);
+    EXPECT_EQ(node("hero").values.get<Transform2D>(components())->position, (glm::vec2{10.0F, 20.0F}));
+    EXPECT_NE(node("hero").values.get<aylo::plugins::sprite::SpriteRenderer>(components()), nullptr);
+    panels::createObject(*editor, object("UI", "Panel"), 0);
+    panels::placeAsset(*editor, "hero.png", {.parent = *level().findNode("Canvas/Panel")});
+    EXPECT_NE(node("Canvas/Panel/hero").values.get<aylo::plugins::ui::UiImage>(components()), nullptr);
+}
+
+TEST_F(EditorObjectTest, RefusesAFileThatIsNoObjectAndSaysWhy) {
+    panels::placeAsset(*editor, "notes.txt", {});
+    EXPECT_NE(editor->status.find("cannot be placed"), std::string::npos);
+    panels::placeAsset(*editor, "hero.png", {}, {.at3D = glm::vec3{0.0F}}, scene::ObjectWorld::k3D);
+    EXPECT_NE(editor->status.find("2D"), std::string::npos);
+    panels::placeAsset(*editor, "gold.material", {});
+    EXPECT_NE(editor->status.find("MeshRenderer"), std::string::npos);
+    EXPECT_EQ(paths(), (std::vector<std::string>{"."}));
+    EXPECT_FALSE(editor->isEditedUnsaved());
+}
+
+TEST_F(EditorObjectTest, AMaterialGoesToTheModelItIsDroppedOn) {
+    panels::createObject(*editor, object("3D object", "Sphere"), 0);
+    panels::placeAsset(*editor, "gold.material", {.parent = 1});
+    EXPECT_EQ(node("Sphere").values.get<MeshRenderer>(components())->material,
+              aylo::core::asset::AssetId::fromPath("gold.material"));
+}
+
+TEST_F(EditorObjectTest, PlacesAFileBetweenTwoNodes) {
+    panels::createEmpty(*editor, 0);
+    panels::createEmpty(*editor, 0);
+    panels::placeAsset(*editor, "crate.glb", {.parent = 0, .before = 2U});
+    EXPECT_EQ(paths(), (std::vector<std::string>{".", "Node", "crate", "Node2"}));
+    EXPECT_EQ(editor->selectedNode, 2U);
+}
+
+TEST_F(EditorObjectTest, CutsCopiesAndPastesTheSelection) {
+    panels::createObject(*editor, object("3D object", "Cube"), 0);
+    panels::createEmpty(*editor, 1);
+    editor->selectNodes(std::vector<std::uint32_t>{1});
+    panels::cutSelection(*editor);
+    EXPECT_EQ(paths(), (std::vector<std::string>{"."}));
+    panels::pasteCopied(*editor);
+    panels::pasteCopied(*editor);  // beside the node selected: the one just pasted
+    EXPECT_EQ(paths(), (std::vector<std::string>{".", "Cube", "Cube/Node", "Cube2", "Cube2/Node"}));
+    panels::pasteCopied(*editor, 1);
+    EXPECT_EQ(paths().at(3), "Cube/Cube");
+}
+
+TEST_F(EditorObjectTest, MovesTheSelectionTogetherAndUndoesItInOneStep) {
+    for (int count = 0; count < 3; ++count) {
+        panels::createEmpty(*editor, 0);
+    }
+    endStep();
+    panels::moveNodes(*editor, {3, 2}, {.parent = 1});
+    EXPECT_EQ(paths(), (std::vector<std::string>{".", "Node", "Node/Node2", "Node/Node3"}));
+    EXPECT_EQ(editor->getSelectedNodes(), (std::vector<std::uint32_t>{2, 3}));
+    panels::moveNodes(*editor, {1}, {.parent = 2});
+    EXPECT_NE(editor->status.find("inside itself"), std::string::npos);
+    panels::undoEdit(*editor);
+    EXPECT_EQ(paths(), (std::vector<std::string>{".", "Node", "Node2", "Node3"}));
+}
+
+TEST_F(EditorObjectTest, RenamesOrSaysWhyNot) {
+    panels::createEmpty(*editor, 0);
+    panels::createEmpty(*editor, 0);
+    panels::renameNode(*editor, 1, "Player");
+    EXPECT_EQ(paths().at(1), "Player");
+    panels::renameNode(*editor, 2, "Player");
+    EXPECT_NE(editor->status.find("named 'Player'"), std::string::npos);
+    panels::renameNode(*editor, 2, "a/b");
+    EXPECT_NE(editor->status.find("cannot name"), std::string::npos);
+    EXPECT_EQ(paths().at(2), "Node2");
+}
+
+TEST_F(EditorObjectTest, SavesANodeAsACapsuleAndUndoesItWithoutTheFile) {
+    panels::createObject(*editor, object("3D object", "Cube"), 0);
+    panels::createEmpty(*editor, 1);
+    endStep();
+    EXPECT_EQ(panels::freeCapsulePath(*editor, "props", "Cube"), "props/Cube.capsule");
+    ASSERT_TRUE(panels::saveAsCapsule(*editor, 1, "props/Cube.capsule")) << editor->status;
+    EXPECT_EQ(paths(), (std::vector<std::string>{".", "Cube"}));
+    ASSERT_TRUE(node("Cube").instance);
+    EXPECT_TRUE(std::filesystem::exists(assets() / "props/Cube.capsule"));
+    EXPECT_EQ(panels::freeCapsulePath(*editor, "props", "Cube"), "props/Cube2.capsule");
+    const auto* saved = app->getWorld().getResources().get<capsule::Capsules>()->find("props/Cube.capsule");
+    ASSERT_NE(saved, nullptr);
+    EXPECT_EQ(saved->getNodes().size(), 2U);
+
+    panels::undoEdit(*editor);
+    EXPECT_EQ(paths(), (std::vector<std::string>{".", "Cube", "Cube/Node"}));
+    EXPECT_FALSE(node("Cube").instance);
+    EXPECT_TRUE(std::filesystem::exists(assets() / "props/Cube.capsule"));
+}
+
+TEST_F(EditorObjectTest, DoesNothingWhilePlaying) {
+    editor->play.play(*app);
+    panels::createObject(*editor, object("3D object", "Cube"), 0);
+    panels::placeAsset(*editor, "crate.glb", {});
+    static_cast<void>(editor->play.stop(*app, editor->scene));
+    EXPECT_EQ(paths(), (std::vector<std::string>{"."}));
+}
+
+TEST_F(EditorObjectTest, TellsWhenNoCameraShowsTheWorld) {
+    aylo::ecs::World& world = app->getWorld();
+    EXPECT_EQ(scene::checkCamera(world), scene::ViewProblem::kNothingSeen);
+    const auto shape = world.spawn(Transform2D{}, aylo::plugins::shape::ShapeRenderer{});
+    EXPECT_EQ(scene::checkCamera(world), scene::ViewProblem::kNone);  // the 2D world needs no camera
+    static_cast<void>(world.spawn(Transform3D{}, MeshRenderer{}));
+    EXPECT_EQ(scene::checkCamera(world), scene::ViewProblem::kNoCamera3D);
+    const auto camera = world.spawn(Transform3D{}, aylo::plugins::graphics::Camera3D{});
+    app->runFrame();  // places it
+    EXPECT_EQ(scene::checkCamera(world), scene::ViewProblem::kNone);
+    components().add(camera, aylo::ecs::Disabled{});
+    EXPECT_EQ(scene::checkCamera(world), scene::ViewProblem::kNoCamera3D);
+    static_cast<void>(shape);
+}
+}  // namespace

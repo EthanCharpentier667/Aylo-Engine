@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "Panels.hpp"
+#include "SceneActions.hpp"
 #include "aylo/contract/platform/IPlatform.hpp"
 #include "aylo/ecs/app/App.hpp"
 #include "aylo/ecs/resource/Resources.hpp"
@@ -27,6 +28,7 @@
 #include "editor/gui/Text.hpp"
 #include "editor/gui/Theme.hpp"
 #include "editor/play/OnlinePlay.hpp"
+#include "editor/scene/ObjectTemplates.hpp"
 #include "editor/scene/SceneEdit.hpp"
 #include "plugins/capsule/Capsules.hpp"
 
@@ -180,6 +182,14 @@ void drawViewMenuItems(EditorState& state) {
 
 /// @brief The items of the File menu.
 void drawFileMenuItems(EditorState& state, contract::platform::IPlatform& platform) {
+    const bool canOpen = !state.play.isPlaying() && !state.assets.empty();
+    if (ImGui::MenuItem("New scene...", nullptr, false, canOpen)) {
+        askNewScene(state);
+    }
+    if (ImGui::MenuItem("Open scene...", nullptr, false, canOpen)) {
+        askOpenScene(state);
+    }
+    ImGui::Separator();
     if (ImGui::MenuItem("Save", gui::shortcutText("S").c_str(), false,
                         state.getEdited().has_value() || state.materialUnsaved)) {
         saveShown(state);
@@ -208,6 +218,19 @@ void drawEditMenuItems(EditorState& state) {
     ImGui::Separator();
     const std::vector<std::uint32_t> selected = editing ? state.getSelectedNodes() : std::vector<std::uint32_t>{};
     const bool anyNode = std::ranges::any_of(selected, [](std::uint32_t node) { return node != 0; });
+    if (ImGui::MenuItem("Cut", gui::shortcutText("X").c_str(), false, anyNode)) {
+        cutSelection(state);
+    }
+    if (ImGui::MenuItem("Copy", gui::shortcutText("C").c_str(), false, anyNode)) {
+        static_cast<void>(copySelection(state));
+    }
+    if (ImGui::MenuItem("Paste", gui::shortcutText("V").c_str(), false, editing && state.copied)) {
+        pasteCopied(state);
+    }
+    if (ImGui::MenuItem("Rename", "F2", false, anyNode)) {
+        startRename(state);
+        state.showHierarchy = true;
+    }
     if (ImGui::MenuItem("Duplicate", gui::shortcutText("D").c_str(), false, anyNode)) {
         duplicateSelection(state);
     }
@@ -216,8 +239,23 @@ void drawEditMenuItems(EditorState& state) {
     }
 }
 
+/// @brief The items of the Create menu: what the Hierarchy's right-click makes, under the node selected.
+void drawCreateMenuItems(EditorState& state) {
+    if (editedCapsule(state) == nullptr) {
+        gui::textDisabled(state.play.isPlaying() ? "Stop the game to change the scene" : "Open a scene first");
+        return;
+    }
+    const std::uint32_t parent = state.selectedNode.value_or(0);
+    if (ImGui::MenuItem("Empty")) {
+        createEmpty(state, parent);
+    }
+    if (const scene::ObjectTemplate* object = createObjectItems(state)) {
+        createObject(state, *object, parent);
+    }
+}
+
 /// @brief The popups of the toolbar's menus, for drawMenu() to know if another is open.
-constexpr std::array<const char*, 3> kMenus{"##fileMenu", "##editMenu", "##viewMenu"};
+constexpr std::array<const char*, 4> kMenus{"##fileMenu", "##editMenu", "##createMenu", "##viewMenu"};
 
 /// @brief A menu of the toolbar: a flat button that opens a popup of items under it. While another menu is open,
 /// hovering this one opens it instead, as in a menu bar.
@@ -280,6 +318,8 @@ void drawToolbarItems(EditorState& state, contract::platform::IPlatform& platfor
     drawMenu("File", "##fileMenu", [&] { drawFileMenuItems(state, platform); });
     ImGui::SameLine();
     drawMenu("Edit", "##editMenu", [&] { drawEditMenuItems(state); });
+    ImGui::SameLine();
+    drawMenu("Create", "##createMenu", [&] { drawCreateMenuItems(state); });
     ImGui::SameLine();
     drawMenu("View", "##viewMenu", [&] { drawViewMenuItems(state); });
     gui::endToolbarGroup();

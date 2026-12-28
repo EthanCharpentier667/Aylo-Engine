@@ -55,9 +55,11 @@ The window opens where you left it, at the size you gave it, also when your proj
 `window.fullscreen` are for your players, not for the editor.
 
 Drag a panel by its tab to dock it elsewhere. The editor remembers where they are, and **View**, **Reset layout** docks
-them as they were the first time. **File**, **Save scene** (Ctrl+S) saves the scene; **File**, **Quit** closes the editor.
+them as they were the first time. **File**, **New scene** and **Open scene** make and open a scene, **Save** (Ctrl+S)
+saves it, **Quit** closes the editor.
 **Edit**, **Undo** (Ctrl+Z) and **Redo** (Ctrl+Shift+Z or Ctrl+Y) go back and forth through your changes to the scene or
-actor you are editing, the material, the particle effect and the animation graph; **Edit**, **Duplicate** (Ctrl+D) and **Delete** act on the selected nodes. On macOS, press Cmd
+actor you are editing, the material, the particle effect and the animation graph; **Edit**, **Cut**, **Copy**, **Paste**, **Rename**, **Duplicate** and **Delete** act on the selected nodes, and **Create**
+adds [an object](#create-objects). On macOS, press Cmd
 wherever this page says Ctrl (Ctrl+Z does nothing there); the editor's menus show Cmd+Z, Cmd+S and so on.
 
 ## The Scene panel
@@ -112,18 +114,24 @@ scene looks as it will.
 |---|---|
 | Select a node | Click it in the Hierarchy |
 | Select several nodes | Ctrl+click adds a node to the selection or takes it out; Shift+click selects every row between the last node you clicked and this one |
-| Duplicate nodes | Ctrl+D, or right-click, **Duplicate**: each selected node is copied with what is below it, next to itself, named like it with a number (`Crate2`). An entity field of a copy that names a node copied with it names that node's copy |
-| Add a node | Right-click a node, **Add child** |
-| Delete nodes | Right-click, **Delete**, or the Delete key in the Hierarchy: the selected nodes go, with what is below them |
-| Move a node | Drag it onto its new parent |
-| Place a prefab | Drag an `.actor` (or any capsule file) from the Assets onto a node: it becomes an instance of it |
-| Place a prefab where you look | Drag a capsule file from the Assets onto the **Scene** view: it goes under the root of the scene, at the point under the mouse (in 3D, on the ground, `y = 0`). Only its position changes: its rotation and scale stay the capsule's |
-| Rename a node | Type its name in the Inspector, then Enter |
-| Spawn it on one side | Pick **Side** in the Inspector: `server` (the default), `client` or `both` |
+| Create an object | Right-click where there is no node, or a node to put the object below it; or the **Create** menu (see [Create objects](#create-objects)) |
+| Create an empty node | **Create empty** in the same menus |
+| Rename a node | F2, or right-click, **Rename**; Enter keeps the name, Escape gives it up. Two nodes of one parent cannot have the same name |
+| Copy, cut, paste | Ctrl+C, Ctrl+X, Ctrl+V: pasted next to the selected node. Ctrl+Shift+V pastes below it. What you copied stays until the next copy, so it goes from one scene to another |
+| Duplicate nodes | Ctrl+D, or right-click, **Duplicate**: each selected node is copied with what is below it, named like it with a number (`Crate2`) |
+| Delete nodes | The Delete key, or right-click, **Delete**: the selected nodes go, with what is below them |
+| Put nodes under another | Drag them onto it. They stay where they are on the screen: their transforms change to fit the new parent |
+| Reorder nodes | Drag them between two rows: a line shows where they go. Below the last row, they go to the end, under the root |
+| Place an asset | Drag a file from the Assets onto a row, between two rows or onto the **Scene** view (see [Place assets](#place-assets)) |
+| Make a capsule of a node | Drag it onto a folder of the Assets, or right-click, **Save as capsule...** (see [Turn a node into a capsule](#turn-a-node-into-a-capsule)) |
+| Spawn it on one side | Pick **Side** in the Inspector: `server`, `client` or `both` |
 | Change a component | Drag a number, tick a box, type a text |
-| Give an asset | Drag a file from the Assets onto the field: an image is loaded as a texture at once |
+| Give an asset | Pick it in the list of the field, or drag a file from the Assets onto it: an image is loaded as a texture at once |
 | Add a component | **Add component**, then pick it (search by name); your [Behaviours](#behaviours) are under their own heading |
 | Remove a component | The cross on its header |
+
+An entity field of a copy (pasted or duplicated) that names a node copied with it names that node's copy. One that
+names another node keeps it when you duplicate, and is emptied when you paste.
 
 Every change shows in the Game panel at once. The Hierarchy says *not saved* until you save: **File**, **Save scene**, or
 Ctrl+S. The file is written by the engine, as described in
@@ -150,6 +158,71 @@ Console says what was dropped. The undo list starts empty again.
 
 Each entity a capsule spawns is named after its node (the file's name for the root), in the component `aylo.Name`.
 The editor shows those names; your scripts can read them, and give names to the entities they spawn.
+
+### With no scene
+
+With no scene open, the Scene and Hierarchy panels say so, with two buttons: **New scene** asks for a name and makes the
+file in your `assets/`, **Open a scene** lists those you have. To open one each time the editor starts, name it in
+`project.luau`:
+
+```lua
+engine.settings.editor = { scene = "scenes/main.scene" }
+```
+
+The Game panel shows what your players see, so it needs a camera to show a 3D scene: without one it says **No camera**,
+and **Add a camera** puts a `Camera3D` in the scene. The Scene panel has its own camera and always shows the scene. A 2D
+game needs none: the default view shows its origin.
+
+### Create objects
+
+Right-click in the Hierarchy, or open the **Create** menu at the top:
+
+| Group | Objects |
+|---|---|
+| **3D object** | **Cube**, **Sphere**, **Capsule**, **Cylinder**, **Plane**: one of the [engine's meshes](3d.md), with a collider of its size when the game has `aylo.Physics` |
+| **Light** | **Sun**, **Point light**, **Spot light**, and **Sky**, the ambient light and the background |
+| **Camera** | **Camera 3D**, **Camera 2D** |
+| **2D object** | **Rectangle**, **Circle**, **Sprite**, **Text** |
+| **UI** | **Canvas**, **Panel**, **Text**, **Image**, **Button**, **Toggle**, **Slider**, **Text field** |
+| **Effect** | **Particles**, **Sound** |
+
+The new node is selected, and its name is ready to type over. It goes where the Scene view looks, or on its parent when
+you right-clicked a node. A thing of the interface goes in the **Canvas** of the scene, which is made if there is none.
+
+An object in gray needs something your game does not have: hover it to read what. A plugin is missing from
+`engine.settings.plugins` ([Project settings](project-settings.md)), or your `assets/` have no font, no image or no
+particle effect to show.
+
+An object is a start: a node with components, as if you had added them one by one. Change them, add yours, then save.
+
+!!! note
+    A collider has its own size, which the scale of the node does not change. When you scale a cube, set the `size` of
+    its `Collider3D` too.
+
+### Place assets
+
+| File | Dropped on the Scene view or the Hierarchy |
+|---|---|
+| A capsule (`.scene`, `.actor`, `.capsule`) | An instance of it |
+| A model (`.glb`, `.gltf`, `.fbx`, `.obj`) | A node with a `MeshRenderer` that shows it |
+| An image | A node with a `SpriteRenderer` that draws it; under a node of the interface, one with a `UiImage` |
+| A sound | A node with an `AudioSource` |
+| A particle effect (`.particles`) | A node with a `ParticleEmitter` |
+| A material (`.material`) | No new node: the model under the mouse, or the row you drop it on, takes it |
+
+On the Scene view, it goes at the point under the mouse: in 3D on the ground, `y = 0`. An instance of a capsule keeps the
+capsule's own rotation and scale.
+
+### Turn a node into a capsule
+
+Drag a node from the Hierarchy onto a folder of the Assets. The node and what is below it become a `.capsule` file, and
+the node becomes an instance of it, in the same place: from then on you can place others, and
+[edit it alone](#edit-an-actor-alone) to change them all. If a file has that name already, the editor asks for another
+one. **Save as capsule...**, in the node's menu, asks for the name first, and takes an `.actor` too.
+
+The file is written at once; the scene is changed too, so save it. Undo puts the node back in the scene and leaves the
+file. An entity field that named a node on the other side is emptied, and the Console says how many were: a capsule can
+only name its own nodes.
 
 ### Edit an actor alone
 
@@ -220,7 +293,7 @@ its lifecycle in (`game.Spinner.Started`, `game.Spinner.Active`) never show.
 | Numbers, `bool`, `vec2`, `vec3`, `vec4` | Edit them: drag a number, or double-click it to type |
 | Fixed arrays | One line per value, `name[0]`, `name[1]`... |
 | Text of 255 bytes at most (`string`) | Edit it |
-| Assets | The path of the file, or the name of a particle effect; drop a file from the Assets to change it |
+| Assets | The path of the file, or the name of a particle effect. Pick another in the list (the files of its kind in your `assets/`, and the [engine's own meshes](3d.md) for a `mesh`), or drop a file from the Assets on it |
 | Entity references | In a scene or an actor: the path of the node they name. Pick another node in the list, drop a node from the Hierarchy on it, or pick **(none)**. **(missing)** means the node it named was removed (saving writes it as none). While playing: read only |
 | Lists (an engine list, or a [list field](components.md#list-fields) of yours) | One line per item, with **^** and **v** to move it, **x** to remove it, and **+ Add** for a new one at the end |
 | Text of any length | Edit it |
@@ -456,6 +529,8 @@ hand are not kept.
 - An entity with no component does not appear in the Hierarchy.
 - A material read again by hot reload keeps its undo list: an undo can bring back a value from before the reload.
 - A scene cannot be opened while playing: press Stop first.
+- A node turned, under a parent scaled differently on each axis, moves a little when you drag it out or in: a transform
+  cannot hold the shear.
 - The editor draws through the renderer you named. It needs one that can draw into a texture, which `vulkan` does.
 - The Scene panel, the Animation panel and an Actor tab share one picture: when several are in front, the Actor tab
   keeps it, then the Animation panel. Dock them together so one is in front at a time.

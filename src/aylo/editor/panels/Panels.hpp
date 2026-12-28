@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <optional>
 #include <string>
 
@@ -14,6 +15,7 @@
 #include "aylo/contract/renderer/IRenderer.hpp"
 #include "editor/EditorState.hpp"
 #include "editor/Export.hpp"
+#include "editor/scene/ObjectTemplates.hpp"
 #include "editor/server/ServerSupervisor.hpp"
 #include "plugins/capsule/Capsule.hpp"
 
@@ -44,6 +46,30 @@ AYLO_EDITOR_API void duplicateSelection(EditorState& state);
 /// @brief Removes the nodes selected in the capsule being edited, with their subtrees (Edit > Delete, the Delete key
 /// in the Hierarchy), and selects the root. Nothing while playing; the root stays.
 AYLO_EDITOR_API void deleteSelection(EditorState& state);
+
+/// @brief The submenus of the Create menu, one per group of scene::getObjectTemplates(), to draw in a menu; an object
+/// the project cannot make is greyed out, its tooltip saying what is missing.
+/// @return The object clicked; null: none.
+[[nodiscard]] AYLO_EDITOR_API const scene::ObjectTemplate* createObjectItems(EditorState& state);
+
+/// @brief The keys that act on the nodes selected, while the current window has the keyboard and no text is typed:
+/// Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+Shift+V (as a child), F2 and Delete.
+AYLO_EDITOR_API void useEditKeys(EditorState& state);
+
+/// @brief Asks which file to save @p node in (saveAsCapsule()), a free one in @p folder of the assets proposed.
+AYLO_EDITOR_API void askSaveCapsule(EditorState& state, std::uint32_t node, const std::string& folder);
+
+/// @brief Asks the name of a new scene, then makes and opens it.
+AYLO_EDITOR_API void askNewScene(EditorState& state);
+
+/// @brief Shows the scenes of the assets, to open one.
+AYLO_EDITOR_API void askOpenScene(EditorState& state);
+
+/// @brief Says over the last item that no scene is open, with buttons to make one and to open one.
+AYLO_EDITOR_API void offerScene(EditorState& state);
+
+/// @brief The popup these open. Called once a frame, after the panels.
+AYLO_EDITOR_API void drawDialogs(EditorState& state);
 
 /// @brief Ends the step of the history of the capsule being edited once no widget is held and no gizmo dragged, so a
 /// slider dragged over many frames undoes in one go. Called once a frame, after the panels.
