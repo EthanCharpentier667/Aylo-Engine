@@ -235,7 +235,7 @@ end
 
 | Key | Meaning |
 |---|---|
-| `platform`, `renderer` | the backends by name; required on a client. Platforms: `"glfw"`, `"sdl"` (SDL3) or `"raylib"`. Renderers: `"vulkan"` or `"raylib"`. `"raylib"` goes with `"raylib"` only: its window and its drawing come together. `"sdl"` and `"glfw"` both work with `"vulkan"` |
+| `platform`, `renderer` | the backends by name; required on a client. Platforms: `"glfw"`, `"sdl"` (SDL3) or `"raylib"`. Renderers: `"vulkan"` or `"raylib"`. `"raylib"` goes with `"raylib"` only: its window and its drawing come together. `"sdl"` and `"glfw"` both work with `"vulkan"`. `"null"` for both: no window and nothing drawn, for a test or a bot |
 | `window.size`, `window.title`, `window.resizable`, `window.fullscreen` | the window |
 | `window.captureCursor` | `true` captures the cursor from the start, for mouse-look (default `false`), see [Capture the cursor](input.md#capture-the-cursor-mouse-look) |
 | `graphics.clearColor` | `{ r, g, b }` or `{ r, g, b, a }`, each from 0 to 1: the colour each frame starts from, see [The background colour](drawing-2d.md#the-background-colour-ayloclearcolor) |

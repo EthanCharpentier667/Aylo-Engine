@@ -49,7 +49,8 @@ struct SelectionRequest {
 /// plugin and which backend. A library is kept when it brings:
 /// - a plugin the side names under `plugins`, the transform plugin every game has, or a plugin one of those requires
 ///   (Plugin::getDependencies(), followed until nothing is added; a plugin is created to read it, never built);
-/// - on the client, a backend a backend setting names (Engine::kBackendSettings);
+/// - on the client, a backend a backend setting names (Engine::kBackendSettings), and with them the null one, which a
+///   game names under a flag for a client without a window;
 /// - anything, when it is one of the game's own libraries.
 ///
 /// Then a library kept needs the plugin libraries it links, which its `<file>.links` names (written by the build), and

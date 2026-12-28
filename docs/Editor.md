@@ -14,6 +14,9 @@ a game developer does with it, see `manual/pages/editor.md`.
 engine.settings.editor.scene = "scenes/level.scene"  -- optional: the scene opened at start
 ```
 
+The template of an empty game (`examples/games/template/game/`) names its `scenes/main.scene` and lists the plugins of
+every object of the Create menu, so a new project opens on a scene that can be filled at once.
+
 ## Where it lives, and why
 
 A program of its own, not a feature of a game and not a mode of the runtime. Game developers make their game in

@@ -36,7 +36,7 @@ aylo-engine-<version>-<os>-<arch>/
   editor/                 the editor: aylo-editor, with its own copy of the engine. Never shipped.
   tools/aylo-export       exports your game: what you ship (aylo-export.exe on Windows)
   tools/aylo-sign         makes the signatures of native plugins
-  templates/game/         a small game to start from
+  templates/game/         an empty game to start from: a scene, and the plugins to fill it
   templates/star_catcher/ the game the Quickstart builds, finished
   templates/atelier/      the 3D demo, a mannequin that paints
   manual/                 this manual, to read offline
@@ -122,8 +122,9 @@ the engine, or in a clean virtual machine, before you publish it.
 
 !!! warning
     The export reads `project.luau` with no flags, as a player starts the game. If a flag changes the plugins or the
-    backends you name (`engine.args.headless` in the template), name in the default branch everything the other
-    branches need, or the export leaves it out and that branch stops with `unknown plugin`.
+    backends you name, name in the default branch everything the other branches need, or the export leaves it out and
+    that branch stops with `unknown plugin`. The `"null"` platform, renderer and audio are always kept, for a client
+    without a window (`engine.args.headless` in the template).
 
 ### A single-player game
 

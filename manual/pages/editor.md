@@ -29,7 +29,9 @@ To open a scene at once, name it in `project.luau`:
 engine.settings.editor.scene = "scenes/level.scene"
 ```
 
-An `.actor` named there opens alone (see below).
+An `.actor` named there opens alone (see below). A game made from `templates/game/` already names its
+`scenes/main.scene`, which holds a camera, a sun and a sky, and its scripts load that same scene: what you add and save
+there is what your players see.
 
 `engine.args.editor` is `true` when the game runs in the editor, if your project wants to know.
 

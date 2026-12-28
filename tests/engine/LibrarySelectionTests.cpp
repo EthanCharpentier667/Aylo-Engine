@@ -134,6 +134,21 @@ TEST_F(LibrarySelectionTest, KeepsOnlyTheBackendsTheClientNames) {
     EXPECT_EQ(backends, 1);
 }
 
+TEST_F(LibrarySelectionTest, KeepsTheNullBackendWithTheOthersForAClientWithoutAWindow) {
+    writeProject(R"(
+        engine.settings.plugins = { "aylo.audio" }
+        if engine.isClient then
+            engine.settings.audio.backend = "miniaudio"
+        end
+    )");
+    const std::vector<SelectedLibrary> selected = select();
+
+    EXPECT_NE(find(selected, "aylo-audio-miniaudio"), nullptr);
+    const SelectedLibrary* null = find(selected, "aylo-backend-null");
+    ASSERT_NE(null, nullptr);
+    EXPECT_EQ(null->reasons, (std::vector<std::string>{"a client without a window"}));
+}
+
 TEST_F(LibrarySelectionTest, RefusesAPluginNoLibraryRegisters) {
     writeProject(R"(engine.settings.plugins = { "game.Missing" })");
     try {

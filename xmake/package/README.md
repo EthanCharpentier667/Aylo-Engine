@@ -10,7 +10,7 @@ to be installed, apart from the graphics driver of the machine (Vulkan) for a ga
 | `runtime/` | The engine: `aylo-runtime`, `lib/` (its libraries), `plugins/` (its plugins). **This is the folder you ship with your game.** |
 | `editor/` | The editor, `aylo-editor`, with its own copy of the engine. **Never ship it.** |
 | `tools/aylo-sign` | Makes the keys and signatures of the native plugins of a game |
-| `templates/game/` | A game that runs: copy it to start yours |
+| `templates/game/` | An empty game, with a scene to fill in the editor: copy it to start yours |
 | `templates/star_catcher/` | The game the manual's Quickstart builds, finished, with the font and the sound it uses |
 | `templates/atelier/` | The 3D demo: a wooden mannequin you walk around a painter's studio, painting it with two brushes |
 | `manual/` | The manual, to read offline: open `manual/index.html` |
