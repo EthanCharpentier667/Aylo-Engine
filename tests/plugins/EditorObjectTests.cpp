@@ -40,6 +40,7 @@
 #include "editor/EditorState.hpp"
 #include "editor/panels/AssetKind.hpp"
 #include "editor/panels/FieldEditor.hpp"
+#include "editor/panels/MaterialDrop.hpp"
 #include "editor/panels/Panels.hpp"
 #include "editor/panels/SceneActions.hpp"
 #include "editor/scene/CameraCheck.hpp"
@@ -583,4 +584,35 @@ TEST_F(EditorInstanceTest, AListFieldGoesBackToAnotherValueAlone) {
     base.materials.push_back(aylo::core::asset::AssetId::fromPath("a.material"));
     panels::copyField(*list, std::as_writable_bytes(std::span{&shown, 1}), std::as_bytes(std::span{&base, 1}));
     EXPECT_EQ(shown.materials, base.materials);
+}
+
+TEST_F(EditorObjectTest, AModelWearsTheMaterialHeldOverItUntilItLeaves) {
+    std::filesystem::create_directories(assets() / "materials");
+    std::ofstream{assets() / "materials/red.material"} << R"({"shader": "@aylo/lit.glsl"})";
+    const aylo::core::asset::AssetId red = aylo::core::asset::AssetId::fromPath("materials/red.material");
+    const aylo::ecs::Entity model = app->getWorld().spawn(MeshRenderer{});
+    const auto material = [&] { return components().get<MeshRenderer>(model)->material; };
+    EXPECT_TRUE(panels::tryMaterial(*editor, model, "materials/red.material"));
+    EXPECT_EQ(material(), red);
+    panels::settleMaterial(*editor);  // the end of a frame it was held over the model
+    EXPECT_EQ(material(), red);
+    panels::settleMaterial(*editor);  // the next one, where it was not
+    EXPECT_EQ(material(), aylo::core::asset::AssetId{});
+    // From one model to another.
+    const aylo::ecs::Entity other = app->getWorld().spawn(MeshRenderer{});
+    EXPECT_TRUE(panels::tryMaterial(*editor, model, "materials/red.material"));
+    EXPECT_TRUE(panels::tryMaterial(*editor, other, "materials/red.material"));
+    EXPECT_EQ(material(), aylo::core::asset::AssetId{});
+    EXPECT_FALSE(panels::tryMaterial(*editor, app->getWorld().spawn(Transform3D{}), "materials/red.material"));
+    EXPECT_FALSE(panels::tryMaterial(*editor, model, "materials/missing.material"));
+}
+
+TEST_F(EditorInstanceTest, AMaterialDroppedOnAnInstanceIsItsOwn) {
+    capsules()->edit(crateId).editNode(0).values.set(components(), MeshRenderer{.castShadows = false});
+    touch("materials/red.material");
+    panels::placeAsset(*editor, "materials/red.material", {.parent = *level().findNode("crate")});
+    const auto* own = node("crate").values.get<MeshRenderer>(components());
+    ASSERT_NE(own, nullptr) << editor->status;
+    EXPECT_EQ(own->material, aylo::core::asset::AssetId::fromPath("materials/red.material"));
+    EXPECT_FALSE(own->castShadows);  // the rest as its capsule has it
 }
