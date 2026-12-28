@@ -12,7 +12,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <iterator>
-#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -32,7 +31,8 @@ void centredText(std::string_view text, float x, float width) {
     const float size = ImGui::GetFontSize();
     std::span<const char> rest{text};
     while (!rest.empty()) {
-        const char* const next = font->CalcWordWrapPosition(size, rest.data(), std::to_address(rest.end()), width);
+        const char* const next =
+            font->CalcWordWrapPosition(size, rest.data(), std::next(rest.data(), std::ssize(rest)), width);
         const auto length = static_cast<std::size_t>(std::max<std::ptrdiff_t>(std::distance(rest.data(), next), 1));
         const std::string line{rest.data(), length};
         ImGui::SetCursorScreenPos({x - (ImGui::CalcTextSize(line.c_str()).x * 0.5F), ImGui::GetCursorScreenPos().y});
