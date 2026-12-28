@@ -133,6 +133,7 @@ void keepEditor(EditorState& state) {
                  .inScripts = state.assetRoot == AssetRoot::kScripts,
                  .folder = state.assetFolder};
     keepUnsaved(state, *capsules, kept);
+    state.session->keptWriter.update(kept);
 }
 
 void restoreEditor(EditorState& state) {

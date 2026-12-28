@@ -14,7 +14,10 @@
 #include <array>
 #include <filesystem>
 #include <format>
+#include <fstream>
 #include <glm/ext/vector_uint2.hpp>
+#include <ios>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <span>
@@ -43,6 +46,8 @@
 #include "editor/play/OnlinePlay.hpp"
 #include "editor/play/PlaySession.hpp"
 #include "editor/scene/Isolation.hpp"
+#include "editor/scene/KeptEditor.hpp"
+#include "editor/scene/KeptEditorFile.hpp"
 #include "editor/shell/TextEditor.hpp"
 #include "editor/shell/WindowFile.hpp"
 #include "plugins/capsule/CapsulePlugin.hpp"
@@ -159,6 +164,22 @@ void keepWindow(EditorState& state, const contract::platform::IPlatform& platfor
     }
     kept = next;
     state.windowChanged = true;
+}
+
+/// @return What was open the last time the editor ran on this game, whose settings name the scene @p start; nothing the
+/// first time, when the settings name another scene since, or when none of it is left. From now on, what is open is
+/// kept there.
+std::optional<scene::KeptEditor> readLastRun(EditorState& state, const std::string& start) {
+    if (state.windowFile.empty() || state.assets.empty()) {
+        return std::nullopt;
+    }
+    const std::filesystem::path file =
+        scene::keptEditorFile(state.windowFile.parent_path(), state.assets.parent_path());
+    state.session->keptWriter.follow(file, start);
+    std::ifstream stream{file, std::ios::binary};
+    const std::string text{std::istreambuf_iterator<char>{stream}, std::istreambuf_iterator<char>{}};
+    std::optional<scene::KeptEditor> kept = scene::readKeptEditor(text, start);
+    return kept && scene::keepExisting(*kept, state.assets) ? std::move(kept) : std::nullopt;
 }
 
 /// @brief Writes the kept placement once the window is still: not at every pixel of a drag.
@@ -300,7 +321,11 @@ void EditorPlugin::build(ecs::App& app) {
         }
         // The editor starts editing: the gameplay waits for Play (Startup still runs, so the game sets itself up).
         play::PlaySession::edit(app);
-        // Rebuilt (a reload, back from an online Play): what was edited is opened again. Else the scene to start on.
+        if (!state->session->kept && state->session->reopenScene.empty()) {
+            state->session->kept = readLastRun(*state, _options.scene);
+        }
+        // Rebuilt (a reload, back from an online Play), or run again: what was edited is opened again. Else the scene
+        // to start on.
         state->restoreKept = state->session->kept.has_value();
         if (!state->restoreKept) {
             state->startScene =
