@@ -41,6 +41,7 @@
 #include "plugins/capsule/Capsule.hpp"
 #include "plugins/capsule/Capsules.hpp"
 #include "plugins/capsule/format/CapsuleText.hpp"
+#include "plugins/shader/BuiltinShaders.hpp"
 #include "plugins/shader/MaterialFile.hpp"
 
 namespace aylo::editor::panels {
@@ -592,7 +593,8 @@ void newMaterial(EditorState& state, const std::string& text) {
         state.status = std::format("{} exists already", path);
         return;
     }
-    std::ofstream{state.assets / path} << plugins::shader::MaterialFile{}.write();
+    std::ofstream{state.assets / path}
+        << plugins::shader::MaterialFile{.shader = std::string{plugins::shader::kDefaultModelShader}}.write();
     state.inspectAsset(path, AssetKind::kMaterial);
 }
 

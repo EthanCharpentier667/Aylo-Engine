@@ -131,6 +131,13 @@ struct LockedAsset {};
 /// @brief What the Inspector keeps showing whatever is selected: a node, a file, or an entity while playing.
 using InspectorLock = std::variant<LockedNode, LockedAsset, ecs::Entity>;
 
+/// @brief A material held over a model, which wears it until the drop or until it leaves (panels::tryMaterial()).
+struct MaterialTried {
+    ecs::Entity entity;           ///< The model, in the world.
+    core::asset::AssetId before;  ///< The material it had.
+    bool held{false};             ///< Whether the material was over it this frame.
+};
+
 /// @brief A node being renamed in place in the Hierarchy.
 struct NodeRename {
     std::uint32_t node{0};         ///< The node, of the capsule edited.
@@ -230,18 +237,21 @@ struct AYLO_EDITOR_API EditorState {
     std::string inspectedAsset;  ///< The file the Inspector shows, in the assets; "": none (a node or an entity).
     panels::AssetKind inspectedKind{panels::AssetKind::kOther};  ///< What that file is.
     std::optional<InspectorLock> inspectorLock;  ///< What the Inspector is locked on; none: it shows what is selected.
-    std::string inspectedMaterial;           ///< The same file, when it is a `.material`, edited there; "": it is not.
-    bool materialUnsaved{false};             ///< Whether it changed since it was read or saved.
-    std::string materialError;               ///< Why it could not be read; "": it could.
-    float assetIconSize{64.0F};              ///< How big the Assets panel draws an icon, in pixels.
-    preview::Thumbnails thumbnails;          ///< The pictures of the files in the Assets panel.
-    preview::AssetPreview assetPreview;      ///< The picture of inspectedAsset, in the Inspector.
-    float previewHeight{240.0F};             ///< How high the Inspector draws it, in pixels.
-    std::array<char, 256> textField{};       ///< The text the popups and the rename fields edit.
-    std::array<char, 64> filter{};           ///< What the Hierarchy keeps while playing: a component name.
-    std::array<char, 64> componentFilter{};  ///< What the Inspector's "Add component" list keeps.
-    std::string status;                      ///< The last thing that happened, shown in the menu bar.
-    bool cursorCaptured{false};              ///< Whether the game held the cursor captured last frame.
+    std::string inspectedMaterial;  ///< The same file, when it is a `.material`, edited there; "": it is not.
+    std::optional<MaterialTried> materialTried;  ///< The material held over a model; none: none is.
+    bool materialUnsaved{false};                 ///< Whether it changed since it was read or saved.
+    std::string materialError;                   ///< Why it could not be read; "": it could.
+    std::vector<std::string> shaderChoices;      ///< What the list of shaders of a material offers, read when it opens.
+    std::vector<std::string> imageChoices;       ///< The same for a texture of a material.
+    float assetIconSize{64.0F};                  ///< How big the Assets panel draws an icon, in pixels.
+    preview::Thumbnails thumbnails;              ///< The pictures of the files in the Assets panel.
+    preview::AssetPreview assetPreview;          ///< The picture of inspectedAsset, in the Inspector.
+    float previewHeight{240.0F};                 ///< How high the Inspector draws it, in pixels.
+    std::array<char, 256> textField{};           ///< The text the popups and the rename fields edit.
+    std::array<char, 64> filter{};               ///< What the Hierarchy keeps while playing: a component name.
+    std::array<char, 64> componentFilter{};      ///< What the Inspector's "Add component" list keeps.
+    std::string status;                          ///< The last thing that happened, shown in the menu bar.
+    bool cursorCaptured{false};                  ///< Whether the game held the cursor captured last frame.
     std::filesystem::path windowFile;  ///< Where the window's placement is kept (WindowFile.hpp); empty: it is not.
     bool windowChanged{false};         ///< Whether the window moved or changed size this frame.
     bool windowUnwritten{false};       ///< Whether its placement is still to be written to windowFile.

@@ -6,6 +6,7 @@
 */
 
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include <algorithm>
 #include <cctype>
@@ -29,6 +30,7 @@
 #include <utility>
 #include <variant>
 
+#include "AssetChoices.hpp"
 #include "AssetKind.hpp"
 #include "FieldEditor.hpp"
 #include "Panels.hpp"
@@ -41,6 +43,7 @@
 #include "editor/gui/Shortcut.hpp"
 #include "editor/gui/Text.hpp"
 #include "plugins/graphics/TextureAssets.hpp"
+#include "plugins/shader/BuiltinShaders.hpp"
 #include "plugins/shader/Material.hpp"
 #include "plugins/shader/MaterialAssets.hpp"
 #include "plugins/shader/MaterialFile.hpp"
@@ -163,23 +166,88 @@ std::optional<core::asset::AssetId> loadShown(EditorState& state, const Material
     }
 }
 
-/// @brief The shader row: its file, a drop target for another one.
-void drawShader(EditorState& state, const MaterialResources& resources, core::asset::AssetId id,
-                const shader::Material& material) {
+/// @brief Gives the material shown the shader @p path. The values and textures the new one also declares stay; the
+/// others go, or the material could not be drawn (shader::fitMaterial()).
+void changeShader(EditorState& state, const MaterialResources& resources, const shader::Material& material,
+                  const std::string& path) {
+    shader::Material changed = material;
+    changed.shader = resources.shaders->load(path);
+    if (changed.shader == material.shader) {
+        return;
+    }
+    std::size_t dropped = 0;
+    if (const cr::CompiledShader* compiled = resources.shaders->get(changed.shader)) {
+        shader::FittedMaterial fitted = shader::fitMaterial(*compiled, std::move(changed));
+        changed = std::move(fitted.material);
+        dropped = fitted.dropped.size();
+    }
+    static_cast<void>(resources.materials->define(state.inspectedMaterial, std::move(changed)));
+    state.markMaterialChanged(std::format("Change the shader to {}", path));
+    state.status = dropped == 0 ? std::format("{} uses {}", state.inspectedMaterial, path)
+                                : std::format("{} uses {}: {} value{} it does not have went away",
+                                              state.inspectedMaterial, path, dropped, dropped == 1 ? "" : "s");
+}
+
+/// @brief The shader row: a list of the engine's and the game's, and where a file can be dropped.
+void drawShader(EditorState& state, const MaterialResources& resources, const shader::Material& material) {
     const shader::ShaderAssets::Entry* entry = resources.shaders->getEntry(material.shader);
-    const std::string shown = entry != nullptr ? entry->path : std::string{"(none: drop a .glsl here)"};
-    ImGui::TextUnformatted("Shader");
-    ImGui::SameLine();
-    ImGui::Button(std::format("{}  {}", toUtf8(iconOf(AssetKind::kShader)), shown).c_str());
-    if (const std::optional<std::string> dropped = droppedFile(AssetKind::kShader)) {
-        resources.materials->setShader(id, resources.shaders->load(*dropped));
-        state.markMaterialChanged("Change the shader");
+    const std::string icon = toUtf8(iconOf(AssetKind::kShader));
+    const std::string shown = std::format("{}  {}", icon, entry != nullptr ? entry->path : "(none: pick one)");
+    std::optional<std::string> picked;
+    if (ImGui::BeginCombo("Shader", shown.c_str())) {
+        if (ImGui::IsWindowAppearing()) {
+            state.shaderChoices = findShaderChoices(state.assets);
+        }
+        bool engine = false;
+        for (const std::string& choice : state.shaderChoices) {
+            const bool isEngine = choice.starts_with(shader::kBuiltinShaderPrefix);
+            if (isEngine != engine || &choice == &state.shaderChoices.front()) {
+                ImGui::SeparatorText(isEngine ? "Engine" : "This game");
+                engine = isEngine;
+            }
+            if (ImGui::Selectable(choice.c_str(), entry != nullptr && entry->path == choice)) {
+                picked = choice;
+            }
+        }
+        ImGui::EndCombo();
+    }
+    if (ImGui::IsItemHovered()) {
+        gui::tooltip("Pick a shader, or drop a .glsl file anywhere on this panel");
+    }
+    if (picked) {
+        changeShader(state, resources, material, *picked);
     }
     if (entry != nullptr && !entry->error.empty()) {
         ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(240, 110, 110, 255));
         ImGui::TextWrapped("%s", entry->error.c_str());  // NOLINT(cppcoreguidelines-pro-type-vararg)
         ImGui::PopStyleColor();
     }
+}
+
+/// @brief The list of the images of the game for the texture @p name, @p shown now.
+/// @return The one picked, "" for none; nothing when none was.
+std::optional<std::string> pickImage(EditorState& state, const std::string& name, const std::string& shown) {
+    std::optional<std::string> picked;
+    const std::string label =
+        shown.empty() ? "(none)" : std::format("{}  {}", toUtf8(iconOf(AssetKind::kImage)), shown);
+    if (ImGui::BeginCombo(name.c_str(), label.c_str())) {
+        if (ImGui::IsWindowAppearing()) {
+            state.imageChoices = findAssetChoices(state.assets, "texture");
+        }
+        if (ImGui::Selectable("(none)", shown.empty())) {
+            picked = std::string{};
+        }
+        for (const std::string& choice : state.imageChoices) {
+            if (ImGui::Selectable(choice.c_str(), choice == shown)) {
+                picked = choice;
+            }
+        }
+        ImGui::EndCombo();
+    }
+    if (ImGui::IsItemHovered()) {
+        gui::tooltip(shown.empty() ? "Pick an image, or drop one here" : shown);
+    }
+    return picked;
 }
 
 /// @brief The values and textures the shader declares, edited in place.
@@ -211,17 +279,21 @@ void drawValues(EditorState& state, const MaterialResources& resources, core::as
         const auto set = std::ranges::find(material.textures, declared.name, &shader::Material::Texture::name);
         const plugins::graphics::TextureAssets::Entry* image =
             set != material.textures.end() ? resources.textures->get(set->texture) : nullptr;
-        ImGui::TextUnformatted(declared.name.c_str());
-        ImGui::SameLine();
-        ImGui::PushID(declared.name.c_str());
-        ImGui::Button(std::format("{}  {}", toUtf8(iconOf(AssetKind::kImage)),
-                                  image != nullptr ? image->path : std::string{"(none: drop an image here)"})
-                          .c_str());
-        ImGui::PopID();
-        if (const std::optional<std::string> dropped = droppedFile(AssetKind::kImage)) {
-            resources.materials->setTexture(id, declared.name, resources.textures->load(*dropped));
-            state.markMaterialChanged(std::format("Set the texture '{}'", declared.name));
+        std::optional<std::string> picked = pickImage(state, declared.name, image != nullptr ? image->path : "");
+        if (std::optional<std::string> dropped = droppedFile(AssetKind::kImage)) {
+            picked = std::move(dropped);
         }
+        if (!picked) {
+            continue;
+        }
+        if (picked->empty()) {
+            shader::Material cleared = material;
+            std::erase_if(cleared.textures, [&](const auto& one) { return one.name == declared.name; });
+            static_cast<void>(resources.materials->define(state.inspectedMaterial, std::move(cleared)));
+        } else {
+            resources.materials->setTexture(id, declared.name, resources.textures->load(*picked));
+        }
+        state.markMaterialChanged(std::format("Set the texture '{}'", declared.name));
     }
 }
 /// @return The name of the value @p index among @p names.
@@ -344,7 +416,7 @@ void drawMaterialInspector(EditorState& state) {
         return;
     }
     const shader::Material material = *resources.materials->get(*id);  // a copy: editing replaces it
-    drawShader(state, resources, *id, material);
+    drawShader(state, resources, material);
     if (const cr::CompiledShader* compiled = resources.shaders->get(material.shader)) {
         drawValues(state, resources, *id, material, *compiled);
         drawRenderState(state, resources, *id, material, *compiled);
@@ -359,6 +431,29 @@ void drawMaterialInspector(EditorState& state) {
     if (state.materialUnsaved) {
         ImGui::SameLine();
         gui::textDisabled("changed: every drawing using it shows it already");
+    }
+}
+
+void dropOnMaterial(EditorState& state) {
+    const MaterialResources resources = resourcesOf(state);
+    const ImGuiPayload* held = ImGui::GetDragDropPayload();
+    if (held == nullptr || !held->IsDataType(kAssetPayload) || !resources.complete() ||
+        state.inspectedMaterial.empty()) {
+        return;
+    }
+    const std::string path{static_cast<const char*>(held->Data), static_cast<std::size_t>(held->DataSize)};
+    if (kindOf(path, false) != AssetKind::kShader) {
+        return;  // the images and the materials have their own places in it
+    }
+    ImGuiWindow* const window = ImGui::GetCurrentWindow();
+    if (!ImGui::BeginDragDropTargetCustom(window->InnerRect, window->GetID("##dropShader"))) {
+        return;
+    }
+    const bool dropped = ImGui::AcceptDragDropPayload(kAssetPayload) != nullptr;
+    ImGui::EndDragDropTarget();
+    const core::asset::AssetId id = core::asset::AssetId::fromPath(state.inspectedMaterial);
+    if (const shader::Material* material = resources.materials->get(id); dropped && material != nullptr) {
+        changeShader(state, resources, shader::Material{*material}, path);
     }
 }
 

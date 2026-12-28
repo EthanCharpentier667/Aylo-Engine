@@ -36,6 +36,7 @@
 #include "editor/gui/GuiContext.hpp"
 #include "editor/gui/GuiInput.hpp"
 #include "editor/gui/GuiMesh.hpp"
+#include "editor/panels/MaterialDrop.hpp"
 #include "editor/panels/Panels.hpp"
 #include "editor/play/OnlinePlay.hpp"
 #include "editor/play/PlaySession.hpp"
@@ -252,6 +253,7 @@ void runFrame(EditorState& state, contract::platform::IPlatform& platform, contr
             ImGui::SetWindowFocus("Scene");
         }
     }
+    panels::settleMaterial(state);
     panels::endEditStep(state);
     panels::keepEditor(state);
     state.session->online.update(*state.supervisor);

@@ -104,10 +104,13 @@ AYLO_EDITOR_API void drawHierarchyPanel(EditorState& state);
 /// playing, with their fields editable in place, and components to add and remove.
 AYLO_EDITOR_API void drawInspectorPanel(EditorState& state);
 
-/// @brief The Inspector's view of a material file (EditorState::inspectedMaterial): its shader (drop a `.glsl` to
-/// change it), the shader's uniforms by type, starting from its defaults, and its textures (drop an image), applied at
-/// once to every drawing using it; Save writes the file.
+/// @brief The Inspector's view of a material file (EditorState::inspectedMaterial): its shader (picked in a list), the
+/// shader's uniforms by type, starting from its defaults, and its textures (drop an image), applied at once to every
+/// drawing using it; Save writes the file.
 AYLO_EDITOR_API void drawMaterialInspector(EditorState& state);
+/// @brief Makes the whole window being drawn, the Inspector, take a `.glsl` file dropped on it as the shader of the
+/// material it shows.
+AYLO_EDITOR_API void dropOnMaterial(EditorState& state);
 /// @brief The Inspector's view of a file of the assets (EditorState::inspectedAsset): what it is, the material edited
 /// if it is one, and at the bottom, in a part whose height can be dragged, its picture (preview::AssetPreview).
 AYLO_EDITOR_API void drawAssetInspector(EditorState& state);

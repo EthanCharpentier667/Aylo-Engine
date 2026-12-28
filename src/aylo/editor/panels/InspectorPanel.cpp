@@ -585,6 +585,7 @@ void drawInspectorPanel(EditorState& state) {
         const ecs::Entity entity = locked != nullptr ? *locked : state.selected;
         if (!state.inspectedAsset.empty()) {
             drawAssetInspector(state);
+            dropOnMaterial(state);
         } else if (!state.play.isPlaying() && edited && node) {
             drawNode(state, *edited, *node);
         } else if (lockedElsewhere(state)) {

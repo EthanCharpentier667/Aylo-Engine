@@ -28,6 +28,7 @@
 #include "aylo/ecs/entity/Entity.hpp"
 #include "aylo/ecs/resource/Resources.hpp"
 #include "aylo/ecs/system/Side.hpp"
+#include "aylo/ecs/type/TypeTraits.hpp"
 #include "aylo/ecs/world/World.hpp"
 #include "editor/EditorState.hpp"
 #include "editor/scene/Instance.hpp"
@@ -40,6 +41,7 @@
 #include "plugins/capsule/Capsules.hpp"
 #include "plugins/capsule/exceptions/CapsuleException.hpp"
 #include "plugins/capsule/format/CapsuleText.hpp"
+#include "plugins/mesh/MeshRenderer.hpp"
 #include "plugins/transform/Transform.hpp"
 #include "plugins/transform/TransformMath.hpp"
 
@@ -236,7 +238,15 @@ void placeAsset(EditorState& state, const std::string& path, const TreePlace& pl
     if (std::filesystem::path{path}.extension() == ".material") {
         changeScene(state, std::format("Give '{}' the material '{}'", nameOf(*current, place.parent), name),
                     [&](capsule::Capsule& copy) -> Selected {
-                        if (!scene::setMaterial(copy.editNode(place.parent), components, *capsules, path)) {
+                        // An instance has the renderer of its capsule: its own copy takes the material.
+                        capsule::CapsuleNode& model = copy.editNode(place.parent);
+                        if (const auto renderer = components.find(ecs::TypeTraits<plugins::mesh::MeshRenderer>::kName);
+                            renderer && !model.values.has(*renderer)) {
+                            if (const auto inherited = scene::inheritedValue(*capsules, model, *renderer)) {
+                                model.values.set(components, *renderer, *inherited);
+                            }
+                        }
+                        if (!scene::setMaterial(model, components, *capsules, path)) {
                             state.status = std::format(
                                 "'{}' is not a model: drop a material on a node with an "
                                 "aylo.MeshRenderer",
