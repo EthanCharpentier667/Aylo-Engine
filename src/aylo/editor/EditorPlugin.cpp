@@ -298,8 +298,10 @@ void EditorPlugin::build(ecs::App& app) {
         play::PlaySession::edit(app);
         // Rebuilt (a reload, back from an online Play): what was edited is opened again. Else the scene to start on.
         state->restoreKept = state->session->kept.has_value();
-        state->startScene =
-            state->session->reopenScene.empty() ? _options.scene : std::move(state->session->reopenScene);
+        if (!state->restoreKept) {
+            state->startScene =
+                state->session->reopenScene.empty() ? _options.scene : std::move(state->session->reopenScene);
+        }
         state->session->reopenScene.clear();
     }
     state->windowTitle =
