@@ -26,6 +26,11 @@ function names()
         editorFolder = "editor",
         editorProgram = "aylo-editor",
 
+        -- The number of what the AYLO Launcher relies on: the names of the assets of a release, the folders of the zip,
+        -- the programs it starts and their arguments, the manifest (docs/release/package.md#the-launcher). Raise it when
+        -- a launcher that knows this number could no longer install the engine or start it.
+        launcherContract = 1,
+
         -- Next to a plugin library.
         linksExtension = ".links",
         signatureExtension = ".sig",

@@ -421,6 +421,7 @@ task("package-release")
             arch = arch,
             toolchain = field("toolchain"),
             library_abi = tonumber(field("library ABI")),
+            launcher_contract = layout.launcherContract,
             files = files,
         })
 

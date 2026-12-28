@@ -97,6 +97,11 @@ try {
     } elseif ($bad -eq 0) {
         Ok "manifest: $present files match their hash"
     }
+    if ($manifest.launcher_contract -ge 1) {
+        Ok "the manifest says launcher contract $($manifest.launcher_contract)"
+    } else {
+        Fail "the manifest has no launcher_contract (a number): '$($manifest.launcher_contract)'"
+    }
 
     # --- Nothing outside the runtime folder ---------------------------------------------------------------------------
     $check = Join-Path $here 'check-self-contained.ps1'
