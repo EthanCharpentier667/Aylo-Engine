@@ -89,6 +89,9 @@ struct Selection {
     std::optional<std::uint32_t> node;  ///< While editing, its node.
 };
 
+/// @return Whether @p node is the root of the actor shown alone, which stays at its anchor (scene::Isolation).
+bool isHeldRoot(const EditorState& state, std::optional<std::uint32_t> node) { return state.prefab && node == 0U; }
+
 /// @return The capsule edited, if any.
 plugins::capsule::Capsule* editCapsule(EditorState& state) {
     const auto id = state.getEdited();
@@ -396,12 +399,21 @@ void endDrag(EditorState& state) {
             return;
         }
         plugins::capsule::ComponentValues& values = capsule->editNode(node).values;
-        if (drag->spatial) {
-            if (const auto* moved = components.get<transform::Transform3D>(entity)) {
-                values.set(components, *moved);
+        const auto write = [&]<typename Local>(const Local* moved) {
+            if (moved == nullptr) {
+                return;
             }
-        } else if (const auto* moved = components.get<transform::Transform2D>(entity)) {
-            values.set(components, *moved);
+            Local written = *moved;
+            if (isHeldRoot(state, node)) {  // shown at the origin, wherever its capsule says it is
+                const auto* own = values.get<Local>(components);
+                written.position = own != nullptr ? own->position : written.position;
+            }
+            values.set(components, written);
+        };
+        if (drag->spatial) {
+            write(components.get<transform::Transform3D>(entity));
+        } else {
+            write(components.get<transform::Transform2D>(entity));
         }
     };
     writeBack(*drag->node, drag->entity);
@@ -466,7 +478,9 @@ void useGizmo(EditorState& state, const scene::SceneCamera& camera, const Pictur
     const glm::vec2 mouse{io.MousePos.x, io.MousePos.y};
     const std::optional<Selection> selection = selectionOf(state);
     std::size_t count = 0;
-    const auto handles = selection
+    // The root of an actor alone has nowhere to go: it turns and scales only.
+    const bool held = selection && isHeldRoot(state, selection->node) && state.gizmoTool == GizmoTool::kMove;
+    const auto handles = selection && !held
                              ? handlesOf(camera, picture, placeOf(state, *selection, picture.view3D.has_value()), count)
                              : std::nullopt;
     const std::span<const GizmoHandle> shown =
@@ -518,19 +532,6 @@ void useGizmo(EditorState& state, const scene::SceneCamera& camera, const Pictur
     }
 }
 
-/// @return The point of the ground (y = 0) under @p ray; when the ray never meets it ahead, the point as far along it
-/// as the camera is from its pivot.
-glm::vec3 groundUnder(const contract::renderer::Ray3D& ray, const scene::SceneCamera& camera) {
-    constexpr float kFlat = 1.0e-4F;  ///< Below this, the ray runs along the ground.
-    if (std::abs(ray.direction.y) > kFlat) {
-        const float along = -ray.origin.y / ray.direction.y;
-        if (along > 0.0F) {
-            return ray.origin + (ray.direction * along);
-        }
-    }
-    return ray.origin + (ray.direction * camera.distance);
-}
-
 /// @brief A file dropped from the Assets panel on the picture: placed under the root of the scene being edited, at the
 /// point under the mouse, and selected (placeAsset()); a material goes to the model under the mouse.
 void acceptAssetDrop(EditorState& state, const scene::SceneCamera& camera, const Picture& picture) {
@@ -562,7 +563,7 @@ void acceptAssetDrop(EditorState& state, const scene::SceneCamera& camera, const
     }
     scene::Placement where;
     if (picture.view3D) {
-        where.at3D = groundUnder(picture.view3D->screenToRay(pixels), camera);
+        where.at3D = scene::groundUnder(picture.view3D->screenToRay(pixels), camera);
     } else if (picture.view2D) {
         where.at2D = picture.view2D->screenToWorld(pixels);
     }

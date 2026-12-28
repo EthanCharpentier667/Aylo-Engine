@@ -71,4 +71,9 @@ struct AYLO_EDITOR_API SceneCamera {
     void frame(glm::vec3 target, float radius);
 };
 
+/// @return The point of the ground (y = 0) under @p ray, where a file dropped on the picture goes. A ray that meets it
+/// too far to be what the user points at (it is near the horizon), or never, gives the point of the ground as far
+/// ahead as @p camera is from its pivot.
+[[nodiscard]] AYLO_EDITOR_API glm::vec3 groundUnder(const contract::renderer::Ray3D& ray, const SceneCamera& camera);
+
 }  // namespace aylo::editor::scene
