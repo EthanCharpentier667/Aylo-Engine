@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "editor/Export.hpp"
+#include "editor/scene/EditorLight.hpp"
 #include "editor/scene/Gizmo.hpp"
 #include "editor/scene/Isolation.hpp"
 #include "editor/scene/SceneCamera.hpp"
@@ -42,8 +43,22 @@ struct KeptSelection {
     std::vector<std::string> nodes;  ///< Their paths in it ("." for the root), the one the Inspector shows first.
 };
 
+/// @brief How the panels show the world, and the folder the Assets panel browses.
+struct KeptView {
+    EditorLight light;             ///< What lights the panels.
+    bool showGrid{true};           ///< The grid of the 3D world.
+    bool showCameraInset{true};    ///< What the selected camera shows, in a corner.
+    bool showColliders{true};      ///< The colliders of what is selected.
+    bool showAllColliders{false};  ///< Every collider.
+    bool inScripts{false};         ///< Whether the Assets panel browses the scripts, not the assets.
+    std::string folder;            ///< The folder it shows there; "": the root.
+
+    [[nodiscard]] bool operator==(const KeptView& other) const = default;
+};
+
 /// @brief What the editor was editing, kept in the EditorSession so a rebuild of the App (a reload, `project.luau`
-/// saved) opens it again: the scene, the actor tabs, the unsaved capsules, the selection and the Scene camera.
+/// saved) opens it again: the scene, the actor tabs, the unsaved capsules, the selection and the Scene camera. But for
+/// the unsaved capsules, it is written in a file too (KeptEditorFile.hpp), for the next run of the editor.
 struct KeptEditor {
     std::string scene;                      ///< The path of the scene open; "": none.
     std::vector<std::string> actors;        ///< The paths of the actors open, one tab each, in order.
@@ -53,6 +68,7 @@ struct KeptEditor {
     SceneCamera camera;                     ///< The Scene panel's camera.
     GizmoTool gizmoTool{GizmoTool::kMove};  ///< The Scene panel's tool.
     std::unordered_map<plugins::capsule::CapsuleId, ActorView> views;  ///< What each actor open is seen through.
+    KeptView view;                                                     ///< How the panels show it.
 };
 
 /// @return @p nodes of @p capsule by their paths; the nodes it does not have are left out.
