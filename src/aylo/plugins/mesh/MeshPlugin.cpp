@@ -229,6 +229,7 @@ void uploadMeshes(contract::renderer::IRenderer& renderer, MeshAssets& meshes,
         }
         try {
             entry.mesh = renderer.createStaticMesh(desc);
+            entry.bounds = contract::renderer::computeBounds(desc);
             entry.state = MeshState::kLoaded;
             entry.model.reset();
         } catch (const std::exception& error) {

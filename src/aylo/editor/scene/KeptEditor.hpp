@@ -10,14 +10,16 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "editor/Export.hpp"
 #include "editor/scene/Gizmo.hpp"
+#include "editor/scene/Isolation.hpp"
 #include "editor/scene/SceneCamera.hpp"
+#include "plugins/capsule/Capsule.hpp"
 
 namespace aylo::plugins::capsule {
-class Capsule;
 class Capsules;
 }  // namespace aylo::plugins::capsule
 
@@ -50,7 +52,7 @@ struct KeptEditor {
     KeptSelection selection;                ///< The nodes selected.
     SceneCamera camera;                     ///< The Scene panel's camera.
     GizmoTool gizmoTool{GizmoTool::kMove};  ///< The Scene panel's tool.
-    float prefabZoom{2.0F};                 ///< How big the Actor tabs show a capsule.
+    std::unordered_map<plugins::capsule::CapsuleId, ActorView> views;  ///< What each actor open is seen through.
 };
 
 /// @return @p nodes of @p capsule by their paths; the nodes it does not have are left out.

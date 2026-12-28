@@ -723,6 +723,7 @@ void openPrefab(EditorState& state, const std::string& path) {
 
 void closeActor(EditorState& state, capsule::CapsuleId id) {
     std::erase(state.actors, id);
+    state.actorViews.erase(id);
     if (state.focusActor == id) {
         state.focusActor.reset();
     }
@@ -735,6 +736,7 @@ void closeActor(EditorState& state, capsule::CapsuleId id) {
 
 void closePrefab(EditorState& state) {
     state.actors.clear();
+    state.actorViews.clear();
     state.focusActor.reset();
     if (!state.prefab) {
         return;

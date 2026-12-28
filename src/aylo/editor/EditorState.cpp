@@ -27,6 +27,7 @@
 #include "editor/EditorSession.hpp"
 #include "editor/gui/GuiContext.hpp"
 #include "editor/gui/GuiInput.hpp"
+#include "editor/scene/SceneCamera.hpp"
 #include "plugins/AssetDirectory.hpp"
 #include "plugins/capsule/Capsule.hpp"
 #include "plugins/capsule/Capsules.hpp"
@@ -54,6 +55,11 @@ EditorState::EditorState(ecs::App& app, const std::filesystem::path& layoutFile,
 
 std::optional<plugins::capsule::CapsuleId> EditorState::getEdited() const noexcept {
     return prefab ? std::optional{prefab->capsule} : scene;
+}
+
+const scene::SceneCamera& EditorState::getEditCamera() const {
+    const auto view = prefab ? actorViews.find(prefab->capsule) : actorViews.end();
+    return view != actorViews.end() ? view->second.camera : sceneCamera;
 }
 
 std::vector<std::uint32_t> EditorState::getSelectedNodes() const {

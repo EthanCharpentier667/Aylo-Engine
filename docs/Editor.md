@@ -43,7 +43,7 @@ A program of its own, not a feature of a game and not a mode of the runtime. Gam
 | `editor/` | `EditorPlugin` (the two hooks, the frame, the default layout), `EditorState` (everything kept between frames) |
 | `gui/` | `GuiContext` (the ImGui context and the UI fonts), `Theme` (the Catppuccin Mocha colors, shapes and tone widgets), `GuiInput` (the window's events to ImGui and to the game), `GameViewport`, `GuiMesh` (ImGui's draw data and textures for the renderer) |
 | `play/` | `PlaySession`: Play, Pause, Step and Stop; `OnlinePlay`: the steps of Play online |
-| `scene/` | `SceneEdit`: the capsule changes (copy a tree with nodes removed or moved, add, rename), commit, open, save, new files; `NodeCopy`: nodes copied, pasted, duplicated, taken out as a capsule; `ObjectTemplates`: what the Create menu and a dropped asset make; `CameraCheck`: whether a camera shows the game; `Isolation`: a capsule shown alone (prefab mode); `Timeline` / `KeyedHistory`: undo and redo of any document by whole copies, and `History`, the capsules' |
+| `scene/` | `SceneEdit`: the capsule changes (copy a tree with nodes removed or moved, add, rename), commit, open, save, new files; `NodeCopy`: nodes copied, pasted, duplicated, taken out as a capsule; `ObjectTemplates`: what the Create menu and a dropped asset make; `CameraCheck`: whether a camera shows the game; `Isolation`: a capsule shown alone (prefab mode); `Extent`: how big an entity is, to frame it; `Timeline` / `KeyedHistory`: undo and redo of any document by whole copies, and `History`, the capsules' |
 | `console/` | `ConsoleLog` (the last lines, from any thread), `OutputCapture` (the process's output into it) |
 | `fonts/` | JetBrains Mono Nerd Font, Regular (the text) and Bold (`gui::pushEmphasisFont()`: dark text on a filled button or chip, where thin strokes look faded), with its OFL license. Embedded in the program by `utils.bin2c`, so the editor needs no file at run time; the Nerd Font icons (Font Awesome in the Play controls) come with it |
 | `shell/` | `TextEditor`: a file opened in an external text editor |
@@ -207,11 +207,17 @@ its file, and a respawn after an edit keeps it isolated (a reload keeps the root
 included).
 
 Each capsule opened has its own tab (`closeActor()` closes one); opening one already open brings its tab to the
-front. Only the tab in front is spawned and edited: clicking another tab swaps the isolation. The tab shows the
-renderer's **preview** (`IRenderer::setScenePreview()`): every frame, the world is drawn a second
-time, from a view centred on the capsule's root (`scene::centerOf()`, its GlobalTransform) at `EditorState::prefabZoom`
-pixels per world unit (the wheel changes it), into a texture of the window's size. The game's camera is untouched. The
-Hierarchy and the Inspector edit the capsule (`EditorState::getEdited()`), Save writes it, and its instances in the scene
+front. Only the tab in front is spawned and edited: clicking another tab swaps the isolation. The tab is the Scene panel's
+view (`panels::drawSceneView()`: 2D or 3D, the grid, the gizmos, the drops) from a camera of its own, kept per actor in
+`EditorState::actorViews`. `scene::frameActor()` puts it in front of the actor when the tab opens: in 2D on its root, in 3D
+far enough to see it whole (`scene::extentOf()`, from the boxes of its models, so it waits for them to load). An actor with
+a `Transform3D` anywhere is a 3D one. The game's camera is untouched.
+
+In 3D the anchor is at `kIsolatedOrigin3D` (20000, 0, 20000): a unit is a metre there, and a float still places a model to two
+millimetres. `panels::placeInRoot()` takes a point of the picture back to the axes of the capsule's root, so what is
+created or dropped goes where the tab shows it. The actor is lit by the lights and the sky of the game's world.
+
+The Hierarchy and the Inspector edit the capsule (`EditorState::getEdited()`), Save writes it, and its instances in the scene
 respawn with it. **Back**, the window's cross, opening a scene or Play end it (`scene::endIsolation()`). A `.scene` opens
 as the level.
 
@@ -416,7 +422,7 @@ background it would fail out of sight.
 | Panel | File | What it does |
 |---|---|---|
 | Toolbar | `panels/ToolbarPanel.cpp` | One padded row (`gui::beginToolbar()`): on the left File (New scene, Open scene, Save, Ctrl+S; Quit, through `IPlatform::close()`), Edit (Undo, Ctrl+Z; Redo, Ctrl+Shift+Z or Ctrl+Y: `panels/EditHistory.cpp`; Cut, Copy, Paste, Rename, Duplicate and Delete of the selected nodes: `panels/SceneActions.cpp`), Create (`panels/CreateMenu.cpp`). The shortcuts use `ImGuiMod_Ctrl`, which Dear ImGui turns into Cmd on macOS (`ImGuiIO::ConfigMacOSXBehaviors`); the menus and buttons name them with `gui::shortcutText()` (`gui/Shortcut.hpp`), so they read Cmd+Z there and Ctrl+Z elsewhere and View (panels, Reset layout), as flat buttons opening popups; in the center the mode chip and the last message; on the right the Standalone / Online choice and Play / Pause / Step / Stop. The three groups are placed by `gui::beginToolbarGroup()` |
-| Actor | `panels/ActorPanel.cpp` | One tab per capsule opened alone (`EditorState::actors`), docked with the Game panel; the one in front is drawn from the renderer's preview, centred; the wheel zooms; a tab's cross closes it |
+| Actor | `panels/ActorPanel.cpp` | One tab per capsule opened alone (`EditorState::actors`), docked with the Game panel; the one in front is the Scene panel's view of it, from a camera of its own; a tab's cross closes it |
 | Game | `panels/GamePanel.cpp` | Asks for a scene texture as big as its content, draws it as an image, tells the input bridge where it is (`GameViewport`); says when no camera shows the game (`scene::checkCamera()`) |
 | Scene | `panels/ScenePanel.cpp` | The world from the editor's camera (`scene::SceneCamera`, in `EditorState::sceneCamera`) through the renderer's preview, with a grid (the preview's own `lines`) in 3D; Unity's controls; click to pick (`scene::pick3D`, `pick2D`), F to frame; the W/E/R gizmo (`scene::Gizmo`) drawn over the picture with ImGui. See [The Scene panel](#the-scene-panel) |
 | Hierarchy | `panels/HierarchyPanel.cpp` | Editing: the scene's node tree. A row takes a drop in three parts (before, in, after it), and the space below the rows takes one at the end of the root; what is dropped is the dragged row, with the selection it is part of, or an asset. A right-click opens the menu (create, rename, cut, copy, paste, duplicate, delete, save as a capsule), `useEditKeys()` the same by keys, and a rename is typed in the row (`EditorState::renaming`). What the user asks for while the rows are drawn is done after the last one (`TreeFrame::asked`): it renumbers the nodes. Ctrl+click (Cmd on macOS) adds or takes a node from the selection, Shift+click selects the rows between the last clicked node and this one (`EditorState::hierarchyOrder`, the rows as drawn); Delete or Backspace removes the selected nodes. The selection is `EditorState::selectedNode` (the one the Inspector and the gizmo show) and `alsoSelected`, the others, kept with the capsule's version: an edit of the tree drops them, and `getSelectedNodes()` gives them all, `selectNodes()` replaces them. Several nodes are removed at once (`TreeEdit::removed`), and duplicated by `scene::duplicateNodes()`: each topmost one (`topmostNodes()`, a node under another selected one goes with it) is copied with its subtree next to itself, named free among its siblings, and an entity field of a copy naming a node copied too names its copy. Playing: the world's entities by their `Parent` and `Children`, named by their `Name`, or a flat list filtered by component name |

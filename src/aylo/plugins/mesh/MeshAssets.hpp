@@ -55,9 +55,10 @@ class AYLO_PLUGIN_MESH_API MeshAssets {
         std::vector<std::optional<core::asset::AssetId>> partTextures;  ///< Per part: its texture asset, or none.
         /// Per part: the texture assets of its other maps (model::PartMap order), or none.
         std::vector<std::array<std::optional<core::asset::AssetId>, kPartMaps>> partMapTextures;
-        std::vector<std::string> partNames;     ///< Per part: its material's name in the file, empty without one.
-        contract::renderer::StaticMeshId mesh;  ///< The renderer's id, once loaded.
-        std::string error;                      ///< Why it failed to load.
+        std::vector<std::string> partNames;           ///< Per part: its material's name in the file, empty without one.
+        contract::renderer::StaticMeshId mesh;        ///< The renderer's id, once loaded.
+        contract::renderer::StaticMeshBounds bounds;  ///< The box the model fits in, in its own axes, once loaded.
+        std::string error;                            ///< Why it failed to load.
     };
 
     MeshAssets() = default;

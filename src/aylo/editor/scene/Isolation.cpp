@@ -11,6 +11,8 @@
 #include <optional>
 #include <string>
 
+#include "Extent.hpp"
+#include "SceneCamera.hpp"
 #include "aylo/ecs/command/Commands.hpp"
 #include "aylo/ecs/entity/Name.hpp"
 #include "aylo/ecs/hierarchy/Parent.hpp"
@@ -25,6 +27,10 @@
 
 namespace aylo::editor::scene {
 
+namespace {
+constexpr float kFirstZoom = 2.0F;  ///< 2D: pixels per world unit when an actor opens.
+}  // namespace
+
 std::optional<Isolation> isolate(ecs::World& world, plugins::capsule::CapsuleId id, std::string& error) {
     const auto* capsules = world.getResources().get<plugins::capsule::Capsules>();
     if (capsules == nullptr) {
@@ -36,6 +42,7 @@ std::optional<Isolation> isolate(ecs::World& world, plugins::capsule::CapsuleId 
         ecs::Commands commands{world};
         isolation.anchor = commands.spawn()
                                .add(plugins::transform::Transform2D{.position = kIsolatedOrigin})
+                               .add(plugins::transform::Transform3D{.position = kIsolatedOrigin3D})
                                .add(ecs::Name{.value = ecs::String{"Prefab mode"}})
                                .getEntity();
         isolation.root = plugins::capsule::spawnCapsule(commands, *capsules, id)
@@ -52,6 +59,25 @@ std::optional<Isolation> isolate(ecs::World& world, plugins::capsule::CapsuleId 
 glm::vec2 centerOf(const ecs::World& world, const Isolation& isolation) {
     const auto* root = world.getComponents().get<plugins::transform::GlobalTransform2D>(isolation.root);
     return root != nullptr ? root->position : kIsolatedOrigin;
+}
+
+void frameActor(const ecs::World& world, const Isolation& isolation, ActorView& view) {
+    if (view.framed) {
+        return;
+    }
+    if (!isIn3D(world, isolation.root)) {
+        view.camera.mode = SceneMode::k2D;
+        view.camera.center = centerOf(world, isolation);
+        view.camera.zoom = kFirstZoom;
+        view.framed = world.getComponents().get<plugins::transform::GlobalTransform2D>(isolation.root) != nullptr;
+        return;
+    }
+    view.camera.mode = SceneMode::k3D;
+    view.camera.pivot = kIsolatedOrigin3D;
+    if (const std::optional<Extent> extent = extentOf(world, isolation.root)) {
+        view.camera.frame(extent->center, extent->radius);
+        view.framed = extent->settled;
+    }
 }
 
 void endIsolation(ecs::World& world, const Isolation& isolation) {

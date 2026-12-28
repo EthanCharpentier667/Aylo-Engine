@@ -25,12 +25,14 @@
 #include "Panels.hpp"
 #include "aylo/ecs/change/Mut.hpp"
 #include "aylo/ecs/component/Components.hpp"
+#include "aylo/ecs/entity/Entity.hpp"
 #include "aylo/ecs/resource/Resources.hpp"
 #include "aylo/ecs/system/Side.hpp"
 #include "aylo/ecs/world/World.hpp"
 #include "editor/EditorState.hpp"
 #include "editor/scene/NodeCopy.hpp"
 #include "editor/scene/ObjectTemplates.hpp"
+#include "editor/scene/Picking.hpp"
 #include "editor/scene/SceneCamera.hpp"
 #include "editor/scene/SceneEdit.hpp"
 #include "plugins/capsule/Capsule.hpp"
@@ -38,6 +40,7 @@
 #include "plugins/capsule/exceptions/CapsuleException.hpp"
 #include "plugins/capsule/format/CapsuleText.hpp"
 #include "plugins/transform/Transform.hpp"
+#include "plugins/transform/TransformMath.hpp"
 
 namespace aylo::editor::panels {
 
@@ -67,7 +70,8 @@ std::string labelOf(const capsule::Capsule& capsule, std::string_view verb, cons
 
 /// @return Where the Scene camera looks, in the 2D and in the 3D world.
 scene::Placement cameraPlace(const EditorState& state) {
-    return {.at2D = state.sceneCamera.center, .at3D = state.sceneCamera.pivot};
+    const scene::SceneCamera& camera = state.getEditCamera();
+    return placeInRoot(state, {.at2D = camera.center, .at3D = camera.pivot});
 }
 
 /// @return The capsules of the world; null: the game has none.
@@ -101,7 +105,28 @@ void renameMade(EditorState& state, bool made) {
         startRename(state);
     }
 }
+
+/// @return The pose of @p root, or, when it has none and is shown alone, of the anchor it is under; null: neither.
+template <typename Global>
+const Global* rootPoseOf(const EditorState& state, std::optional<ecs::Entity> root) {
+    const ecs::Components& components = state.world->getComponents();
+    const Global* pose = root ? components.get<Global>(*root) : nullptr;
+    return pose == nullptr && state.prefab ? components.get<Global>(state.prefab->anchor) : pose;
+}
 }  // namespace
+
+scene::Placement placeInRoot(const EditorState& state, const scene::Placement& world) {
+    const capsule::Capsule* capsule = editedCapsule(state);
+    const std::optional<ecs::Entity> root = capsule != nullptr ? scene::rootOf(*state.world, *capsule) : std::nullopt;
+    scene::Placement place = world;
+    if (const auto* pose = rootPoseOf<transform::GlobalTransform2D>(state, root); pose != nullptr && place.at2D) {
+        place.at2D = transform::toLocal(*pose, transform::GlobalTransform2D{.position = *place.at2D}).position;
+    }
+    if (const auto* pose = rootPoseOf<transform::GlobalTransform3D>(state, root); pose != nullptr && place.at3D) {
+        place.at3D = transform::toLocal(*pose, transform::GlobalTransform3D{.position = *place.at3D}).position;
+    }
+    return place;
+}
 
 const capsule::Capsule* editedCapsule(const EditorState& state) {
     const auto edited = state.getEdited();
@@ -156,7 +181,7 @@ void createEmpty(EditorState& state, std::uint32_t parent) {
                                       if (scene::isUiNode(nodeAt(copy, parent), components)) {
                                           return std::vector{added};  // laid out: its UiNode is the user's to add
                                       }
-                                      if (state.sceneCamera.mode == scene::SceneMode::k3D) {
+                                      if (state.getEditCamera().mode == scene::SceneMode::k3D) {
                                           node.values.set(components, transform::Transform3D{});
                                       } else {
                                           node.values.set(components, transform::Transform2D{});
