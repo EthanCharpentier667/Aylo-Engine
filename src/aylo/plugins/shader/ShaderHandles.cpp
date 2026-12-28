@@ -11,8 +11,10 @@
 #include <array>
 #include <cstddef>
 #include <exception>
+#include <format>
 #include <iostream>
 #include <optional>
+#include <string>
 #include <vector>
 
 #include "aylo/contract/renderer/IRenderer.hpp"
@@ -48,6 +50,7 @@ void ShaderHandles::update(ShaderAssets& shaders, MaterialAssets& materials, con
         destroyMaterial(id, renderer);
         std::erase(_waiting, id);
         _rejected.erase(id);
+        _leftOut.erase(id);
     }
     for (const core::asset::AssetId id : unloadedShaders) {
         destroyShader(id, renderer);
@@ -135,19 +138,40 @@ void ShaderHandles::replaceShader(core::asset::AssetId id, const ShaderAssets& s
     _shaders.insert_or_assign(id, created);
 }
 
+void ShaderHandles::reportLeftOut(const core::asset::AssetId id, const std::string& name, const std::string& shader,
+                                  const std::vector<std::string>& dropped) {
+    std::string names;
+    for (const std::string& one : dropped) {
+        names += std::format("{}'{}'", names.empty() ? "" : ", ", one);
+    }
+    if (names.empty()) {
+        _leftOut.erase(id);
+        return;
+    }
+    if (_leftOut[id] != names) {
+        std::cerr << std::format(
+            "[ShaderHandles] Material '{}': left out {}, which '{}' does not declare with that type\n", name, names,
+            shader);
+        _leftOut[id] = names;
+    }
+}
+
 bool ShaderHandles::createMaterial(core::asset::AssetId id, const ShaderAssets& shaders,
                                    const MaterialAssets& materials, const graphics::TextureAssets& textures,
                                    contract::renderer::IRenderer& renderer) {
-    const shader::Material* material = materials.get(id);
-    if (material == nullptr) {
+    const shader::Material* asked = materials.get(id);
+    if (asked == nullptr) {
         return true;
     }
     _rejected.erase(id);
-    const auto shaderId = _shaders.find(material->shader);
-    const contract::renderer::CompiledShader* compiled = shaders.get(material->shader);
+    const auto shaderId = _shaders.find(asked->shader);
+    const contract::renderer::CompiledShader* compiled = shaders.get(asked->shader);
     if (shaderId == _shaders.end() || compiled == nullptr) {
         return false;
     }
+    const FittedMaterial fitted = fitMaterial(*compiled, *asked);
+    const shader::Material* const material = &fitted.material;
+    reportLeftOut(id, materials.getEntry(id)->path, compiled->name, fitted.dropped);
     try {
         contract::renderer::MaterialDesc desc{.shader = shaderId->second,
                                               .values = packMaterialValues(*compiled, *material)};

@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -31,11 +32,12 @@ class ShaderAssets;
 /// @details update() follows the two asset resources each frame: it creates the shaders compiled since the last frame,
 /// creates or updates the materials added or changed once their shader and textures are ready, and destroys what was
 /// unloaded. A material waits (and is drawn with the default material) while its shader is not created or a texture is
-/// still queued; one whose values do not match its shader, or whose texture failed, is reported once and stays so until
-/// it changes again, or until its shader is reloaded. A shader reloaded is created again before the old one goes, and
-/// its materials with it, in the same update: drawings never fall back to the default material. If the renderer refuses
-/// the new shader, the old one stays. A texture unloaded while a material uses it must not be drawn: unload the
-/// material first.
+/// still queued; one whose texture failed is reported once and stays so until it changes again, or until its shader is
+/// reloaded. A value or a texture its shader does not declare is reported once and left out (fitMaterial()): a uniform
+/// taken out of a shader does not take the materials that set it off the screen. A shader reloaded is created again
+/// before the old one goes, and its materials with it, in the same update: drawings never fall back to the default
+/// material. If the renderer refuses the new shader, the old one stays. A texture unloaded while a material uses it
+/// must not be drawn: unload the material first.
 class AYLO_PLUGIN_SHADER_API ShaderHandles {
   public:
     /// @brief A material created in the renderer.
@@ -78,6 +80,10 @@ class AYLO_PLUGIN_SHADER_API ShaderHandles {
     /// @brief Creates the shader @p id again from its new code, then destroys the old one and requeues its materials.
     void replaceShader(core::asset::AssetId id, const ShaderAssets& shaders, contract::renderer::IRenderer& renderer);
 
+    /// @brief Says once that the material @p id, named @p name, sets @p dropped, which its @p shader does not declare.
+    void reportLeftOut(core::asset::AssetId id, const std::string& name, const std::string& shader,
+                       const std::vector<std::string>& dropped);
+
     /// @brief Creates or updates the waiting material @p id.
     /// @return Whether it is done waiting: created, updated, unknown, or reported as wrong.
     bool createMaterial(core::asset::AssetId id, const ShaderAssets& shaders, const MaterialAssets& materials,
@@ -87,6 +93,7 @@ class AYLO_PLUGIN_SHADER_API ShaderHandles {
     std::unordered_map<core::asset::AssetId, Material> _materials;                    ///< Created materials, by asset.
     std::vector<core::asset::AssetId> _waiting;  ///< Materials to create or update, once their shader is ready.
     std::unordered_map<core::asset::AssetId, core::asset::AssetId> _rejected;  ///< Reported materials: their shader.
+    std::unordered_map<core::asset::AssetId, std::string> _leftOut;  ///< What was last reported left out, by material.
 };
 AYLO_ECS_RESOURCE(ShaderHandles, "aylo.ShaderHandles");
 
