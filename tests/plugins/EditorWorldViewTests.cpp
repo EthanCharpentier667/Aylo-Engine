@@ -17,6 +17,7 @@
 #include "aylo/ecs/entity/Entity.hpp"
 #include "aylo/ecs/world/World.hpp"
 #include "editor/gui/GuiMesh.hpp"
+#include "editor/gui/Text.hpp"
 #include "editor/panels/WorldView.hpp"
 
 namespace {
@@ -91,6 +92,14 @@ TEST(EditorWorldView, IgnoresTheCaseOfTheFilter) {
     const std::vector<aylo::ecs::Entity> entities = aylo::editor::panels::collectEntities(world, "hEaLtH");
     ASSERT_EQ(entities.size(), 1U);
     EXPECT_EQ(entities[0], entity);
+}
+
+TEST(EditorText, SearchesIgnoringTheCase) {
+    using aylo::editor::gui::containsIgnoringCase;
+    EXPECT_TRUE(containsIgnoringCase("aylo.MeshRenderer", "meshr"));
+    EXPECT_TRUE(containsIgnoringCase("aylo.rigidBody", "RIGIDbody"));
+    EXPECT_TRUE(containsIgnoringCase("aylo.Collider", ""));
+    EXPECT_FALSE(containsIgnoringCase("aylo.Collider", "collision"));
 }
 
 TEST(EditorWorldView, ListsNothingWhenNoComponentMatchesTheFilter) {
