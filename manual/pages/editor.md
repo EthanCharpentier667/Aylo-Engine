@@ -213,7 +213,7 @@ An object is a start: a node with components, as if you had added them one by on
 | An image | A node with a `SpriteRenderer` that draws it; under a node of the interface, one with a `UiImage` |
 | A sound | A node with an `AudioSource` |
 | A particle effect (`.particles`) | A node with a `ParticleEmitter` |
-| A material (`.material`) | No new node: the model under the mouse, or the row you drop it on, takes it |
+| A material (`.material`) | No new node: the model under the mouse, or the row you drop it on, takes it. Over a model of the Scene panel, you see it before you let go |
 
 On the Scene view, it goes at the point under the mouse: in 3D on the ground, `y = 0`. On a row of the Hierarchy, it goes
 at the origin of that node, `(0, 0, 0)`. An instance of a capsule keeps the capsule's own rotation and scale.

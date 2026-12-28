@@ -189,6 +189,13 @@ starting with `@aylo/` names one of them instead of a file. `@aylo/bloom.glsl` (
 `threshold`, `softKnee`, `intensity`, `radius`) and `@aylo/tonemap.glsl` (`exposure`, and `mode` 0 none, 1 Reinhard,
 2 ACES). The manual's page is `manual/pages/post-processing.md`.
 
+**Materials of a model.** `lit.glsl` and `unlit.glsl` are the two shaders for a `MeshRenderer::material`
+(`getModelShaderNames()`; the first is `kDefaultModelShader`, what the editor's new material names). They are written as
+a game's would be: their colours are in sRGB, as a colour picker shows them, and converted. A normal map and the
+occlusion, roughness, metal map are images like any other for `TextureAssets`, so decoded from sRGB when sampled: the
+shader encodes them back. An unset texture reads white, which is neutral for the colour and the surface, and which no
+normal map holds, so the shader skips it there.
+
 **Standard effects.** The other shaders of `shader/builtin/` are the standard effects (`manual/pages/screen-effects.md`),
 with no renderer code of their own: a mip-chain bloom (`bloom_prefilter` with Karis-weighted taps, `bloom_down` 13 taps,
 `bloom_up` a 3x3 tent added to the level's down step, `bloom_composite`), Kuwahara (classic in one pass; anisotropic:
@@ -243,7 +250,9 @@ void spawnEnemy(ecs::ResMut<ShaderAssets> shaders, ecs::ResMut<MaterialAssets> m
   Without it, the entity gets the declared defaults. Sprites that share a material and a texture stay in one batch,
   whatever their values, so one enemy flashes without a material of its own.
 - **`ShaderHandles`** creates the shaders and materials in the renderer, in the Render phase, before the frame begins.
-  A material waits for its shader and its textures: until then, the drawing keeps the default material.
+  A material waits for its shader and its textures: until then, the drawing keeps the default material. A value or a
+  texture the shader does not declare is left out and reported once (`fitMaterial()`), so a uniform taken out of a shader
+  does not take its materials off the screen.
 
 A `Shape` has no component: it is drawn by calling `IRenderer::draw()`, so it takes its material from `ShaderHandles`.
 
