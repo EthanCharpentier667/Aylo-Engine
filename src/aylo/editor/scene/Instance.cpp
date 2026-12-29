@@ -150,4 +150,16 @@ std::optional<InnerNode> findInner(const capsule::Capsules& capsules, const caps
     return found;
 }
 
+std::optional<InnerNode> findDisabled(const capsule::Capsules& capsules, InnerNode node,
+                                      const ecs::ComponentId disabled) {
+    while (node.capsule != nullptr && node.node < node.capsule->getNodes().size()) {
+        const capsule::CapsuleNode& shown = *std::next(node.capsule->getNodes().begin(), node.node);
+        if (shown.values.has(disabled)) {
+            return node;
+        }
+        node = InnerNode{.capsule = instancedBy(capsules, shown), .node = 0};
+    }
+    return std::nullopt;
+}
+
 }  // namespace aylo::editor::scene

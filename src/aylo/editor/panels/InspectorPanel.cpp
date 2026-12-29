@@ -379,8 +379,99 @@ bool editNodeComponents(EditorState& state, const capsule::Capsules& capsules, c
     return changed;
 }
 
-/// @brief Shows the node inside an instance that the Hierarchy selected, as its capsule has it: read-only, with the
-/// button that opens the capsule.
+/// @brief Shows the "Active" box of a node of a capsule the scene instances, and, once it is changed, the buttons that
+/// apply it to that capsule or drop it.
+/// @param shown The node.
+/// @return What to apply (setActiveInCapsule()), once the nodes are drawn: it replaces the capsule.
+std::optional<ActiveChange> editActiveInCapsule(EditorState& state, const capsule::Capsules& capsules,
+                                                const scene::InnerNode& shown, ecs::ComponentId disabled) {
+    const std::optional<scene::InnerNode> off = scene::findDisabled(capsules, shown, disabled);
+    const scene::InnerNode where = off.value_or(shown);
+    std::optional<ActiveChange>& change = state.activeChange;
+    if (change && (change->capsule != where.capsule->getId() || change->node != where.node ||
+                   change->active != off.has_value())) {
+        change.reset();  // of another node, or done since
+    }
+    if (const auto active = editActive(off.has_value() == change.has_value())) {
+        change.reset();
+        if (*active == off.has_value()) {
+            change = ActiveChange{.capsule = where.capsule->getId(), .node = where.node, .active = *active};
+        }
+    }
+    if (!change) {
+        return std::nullopt;
+    }
+    const std::string path{where.capsule->getPath()};
+    ImGui::SameLine();
+    gui::textDisabled("(changed)");
+    std::optional<ActiveChange> asked;
+    if (ImGui::Button("Apply to the capsule")) {
+        asked = change;
+    }
+    if (ImGui::IsItemHovered()) {
+        gui::tooltip(std::format("Writes it in {}: every instance of it gets it", path));
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Revert")) {
+        change.reset();
+    }
+    ImGui::PushTextWrapPos();
+    gui::textDisabled(std::format("Nothing changes until you apply it: only {} can switch this on or off.", path));
+    ImGui::PopTextWrapPos();
+    return asked;
+}
+
+/// @brief What the "Active" box of a node of the scene did.
+struct ActiveEdit {
+    bool changed{false};                ///< The node changed.
+    std::optional<ActiveChange> asked;  ///< What to apply to a capsule it instances, once the node is drawn.
+};
+
+/// @brief Shows the "Active" box of node @p index of @p edited. One its capsule switches off is switched on there; one
+/// an instance switches off has a button that gives it to its capsule.
+/// @param asked What the user asked for the capsule of an instance.
+ActiveEdit editNodeActive(EditorState& state, const capsule::Capsules& capsules, capsule::Capsule& edited,
+                          std::uint32_t index, InstanceAsk& asked) {
+    const ecs::Components& components = state.world->getComponents();
+    const auto disabled = components.find(ecs::TypeTraits<ecs::Disabled>::kName);
+    if (!disabled) {
+        return {};
+    }
+    capsule::CapsuleNode& node = edited.editNode(index);
+    const scene::InnerNode source{.capsule = scene::instancedBy(capsules, node), .node = 0};
+    const std::optional<scene::InnerNode> off = scene::findDisabled(capsules, source, *disabled);
+    if (off && !node.values.has(*disabled)) {
+        return {.asked = editActiveInCapsule(state, capsules, source, *disabled)};
+    }
+    const auto active = editActive(!node.values.has(*disabled));
+    if (source.capsule != nullptr && node.values.has(*disabled) && !off) {
+        ImGui::SameLine();
+        gui::textDisabled("(changed)");
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Apply")) {
+            asked = {.ask = HeaderAsk::kApply, .components = {*disabled}};
+        }
+        if (ImGui::IsItemHovered()) {
+            gui::tooltip(
+                std::format("Switches it off in {}: in every instance of it", std::string{source.capsule->getPath()}));
+        }
+    }
+    if (!active) {
+        return {};
+    }
+    if (*active) {
+        static_cast<void>(node.values.remove(*disabled));
+        if (off) {  // its capsule switches it off too
+            state.activeChange = ActiveChange{.capsule = off->capsule->getId(), .node = off->node, .active = true};
+        }
+    } else {
+        node.values.set(components, *disabled, {});
+    }
+    return {.changed = true};
+}
+
+/// @brief Shows the node inside an instance that the Hierarchy selected, as its capsule has it: read-only but for its
+/// "Active" box, with the button that opens the capsule.
 void drawInner(EditorState& state, const capsule::Capsules& capsules, const scene::InnerNode& inner) {
     const capsule::CapsuleNode& node = *std::next(inner.capsule->getNodes().begin(), inner.node);
     const std::string path{inner.capsule->getPath()};
@@ -392,6 +483,10 @@ void drawInner(EditorState& state, const capsule::Capsules& capsules, const scen
     if (ImGui::Button("Open the capsule", ImVec2{-FLT_MIN, 0.0F})) {
         state.openNext = path;
         state.openNextNode = inner.node;
+    }
+    std::optional<ActiveChange> asked;
+    if (const auto disabled = state.world->getComponents().find(ecs::TypeTraits<ecs::Disabled>::kName)) {
+        asked = editActiveInCapsule(state, capsules, inner, *disabled);
     }
     ImGui::Separator();
     for (const ecs::ComponentId id : componentsOf(capsules, node)) {
@@ -409,6 +504,9 @@ void drawInner(EditorState& state, const capsule::Capsules& capsules, const scen
             ImGui::PopID();
         }
     }
+    if (asked) {  // last: it replaces the capsule
+        setActiveInCapsule(state, asked->capsule, asked->node, asked->active);
+    }
 }
 
 /// @return The node inside node @p index of @p edited that the Hierarchy selected; nothing: the node itself is.
@@ -419,31 +517,6 @@ std::optional<scene::InnerNode> shownInner(const EditorState& state, const capsu
         return std::nullopt;
     }
     return scene::findInner(capsules, *std::next(edited.getNodes().begin(), index), inner->path);
-}
-
-/// @brief Shows the "Active" box of node @p index of @p edited. A node its capsule switches off is switched on there.
-/// @return Whether the user changed it.
-bool editNodeActive(EditorState& state, const capsule::Capsules& capsules, capsule::Capsule& edited,
-                    std::uint32_t index) {
-    const ecs::Components& components = state.world->getComponents();
-    const auto disabled = components.find(ecs::TypeTraits<ecs::Disabled>::kName);
-    if (!disabled) {
-        return false;
-    }
-    capsule::CapsuleNode& node = edited.editNode(index);
-    const bool inherited = scene::inheritedValue(capsules, node, *disabled).has_value();
-    ImGui::BeginDisabled(inherited);
-    const auto active = editActive(!inherited && !node.values.has(*disabled));
-    ImGui::EndDisabled();
-    if (!active) {
-        return false;
-    }
-    if (*active) {
-        static_cast<void>(node.values.remove(*disabled));
-    } else {
-        node.values.set(components, *disabled, {});
-    }
-    return true;
 }
 
 /// @brief Shows node @p index of the capsule being edited, @p id: its name, side, instance and components, and applies
@@ -474,7 +547,8 @@ void drawNode(EditorState& state, capsule::CapsuleId id, std::uint32_t index) {
     if (const capsule::CapsuleNode& node = edited.editNode(index); node.instance) {
         drawInstance(state, *capsules, node, node.instance->path, asked);
     }
-    changed = editNodeActive(state, *capsules, edited, index) || changed;
+    const ActiveEdit active = editNodeActive(state, *capsules, edited, index, asked);
+    changed = active.changed || changed;
     ImGui::Separator();
     changed = editNodeComponents(state, *capsules, edited, index, asked) || changed;
     ImGui::Separator();
@@ -496,6 +570,8 @@ void drawNode(EditorState& state, capsule::CapsuleId id, std::uint32_t index) {
         applyToCapsule(state, index, asked.components);
     } else if (asked.ask == HeaderAsk::kRevert) {
         revertToCapsule(state, index, asked.components);
+    } else if (active.asked) {
+        setActiveInCapsule(state, active.asked->capsule, active.asked->node, active.asked->active);
     }
 }
 

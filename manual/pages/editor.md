@@ -329,10 +329,16 @@ component the capsule does not have. The transform is where the instance is, so 
 | Give all your changes to the capsule | **Apply to the capsule**: its file is written, and every instance follows |
 | Go back to what the capsule has | **Revert** |
 | Do it for one component | Right-click its header: **Apply to...** or **Revert to...** |
+| Switch every instance off | Untick **Active** on this one, then **Apply** next to the box |
 | Edit the capsule itself | **Open**, next to its name |
 
 If the capsule is open with changes you have not saved, Apply adds to them and leaves the Save to you. A component whose
 entity field names a node of the scene cannot be applied: the capsule does not have that node.
+
+Unfold an instance in the Hierarchy to see the nodes inside. You read them there and change them in their capsule, except
+for **Active**: tick or untick it, then click **Apply to the capsule**. A scene cannot switch off one node inside one
+instance, so nothing changes until you apply, and then every instance follows. The same buttons appear on an instance
+that its own capsule switches off.
 
 The arrow of an instance in the Hierarchy unfolds it: the nodes inside are greyed because they belong to the capsule.
 Click one to look at its components, double-click it to open the capsule and change it.

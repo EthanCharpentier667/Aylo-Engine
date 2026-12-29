@@ -589,13 +589,69 @@ TEST_F(EditorInstanceTest, DoesNotApplyAValueThatNamesANodeOfTheScene) {
     EXPECT_TRUE(editor->status.starts_with("Not applied: ")) << editor->status;
 }
 
+TEST_F(EditorInstanceTest, FindsWhatSwitchesANodeOff) {
+    const auto disabled = *components().find("aylo.Disabled");
+    auto all = capsules();
+    const capsule::Capsule& crate = *all->find(crateId);
+    const scene::InnerNode instance{.capsule = &level(), .node = *level().findNode("crate")};
+    EXPECT_FALSE(scene::findDisabled(*all, instance, disabled));
+    all->edit(crateId).editNode(1).values.set(components(), aylo::ecs::Disabled{});  // the lid, not the crate
+    EXPECT_FALSE(scene::findDisabled(*all, instance, disabled));
+    EXPECT_EQ(scene::findDisabled(*all, {.capsule = &crate, .node = 1}, disabled)->node, 1U);
+    all->edit(crateId).editNode(0).values.set(components(), aylo::ecs::Disabled{});
+    const auto off = scene::findDisabled(*all, instance, disabled);
+    ASSERT_TRUE(off);
+    EXPECT_EQ(off->capsule->getId(), crateId);  // the root of its capsule, where it can be switched on
+    EXPECT_EQ(off->node, 0U);
+    EXPECT_FALSE(scene::findDisabled(*all, {.capsule = &crate, .node = 9}, disabled));
+}
+
+TEST_F(EditorInstanceTest, SwitchesANodeInsideAnInstanceOffInItsCapsule) {
+    const auto disabled = *components().find("aylo.Disabled");
+    const auto lid = [&]() -> const capsule::CapsuleNode& { return capsules()->find(crateId)->getNodes()[1]; };
+    const auto file = [&] {
+        std::ifstream read{assets() / "actors/crate.actor"};
+        return std::string{std::istreambuf_iterator<char>{read}, {}};
+    };
+    const std::uint32_t before = level().getVersion();
+    editor->activeChange = aylo::editor::ActiveChange{.capsule = crateId, .node = 1, .active = false};
+    panels::setActiveInCapsule(*editor, crateId, 1, false);
+    EXPECT_FALSE(editor->activeChange);
+    EXPECT_TRUE(lid().values.has(disabled));
+    EXPECT_NE(file().find("aylo.Disabled"), std::string::npos) << file();
+    EXPECT_EQ(editor->status, "Applied to actors/crate.actor");
+    EXPECT_TRUE(editor->history.canUndo(crateId));
+    EXPECT_EQ(level().getVersion(), before);  // the scene itself did not change
+    // Both instances of the scene get it.
+    app->runFrame();
+    const auto* pool = std::as_const(components()).findPool(disabled);
+    ASSERT_NE(pool, nullptr);
+    EXPECT_EQ(pool->getEntities().size(), 2U);
+    panels::setActiveInCapsule(*editor, crateId, 1, true);
+    EXPECT_FALSE(lid().values.has(disabled));
+    EXPECT_EQ(file().find("aylo.Disabled"), std::string::npos) << file();
+}
+
+TEST_F(EditorInstanceTest, SwitchingANodeOffWaitsForTheSaveOfAChangedCapsule) {
+    editor->unsaved.push_back(crateId);
+    panels::setActiveInCapsule(*editor, crateId, 1, false);
+    EXPECT_TRUE(capsules()->find(crateId)->getNodes()[1].values.has(*components().find("aylo.Disabled")));
+    std::ifstream file{assets() / "actors/crate.actor"};
+    const std::string text{std::istreambuf_iterator<char>{file}, {}};
+    EXPECT_EQ(text.find("aylo.Disabled"), std::string::npos) << text;
+    EXPECT_EQ(editor->status, "Applied to actors/crate.actor (not saved)");
+    panels::setActiveInCapsule(*editor, crateId, 9, false);  // no such node: nothing happens
+}
+
 TEST_F(EditorInstanceTest, SelectingANodeLeavesTheOneInsideAnInstance) {
     const std::uint32_t first = *level().findNode("crate");
     editor->selectInner(first, std::array{1U});
     ASSERT_TRUE(editor->selectedInner);
     EXPECT_EQ(editor->selectedNode, first);
+    editor->activeChange = aylo::editor::ActiveChange{.capsule = crateId, .node = 1, .active = false};
     editor->selectNodes(std::array{first});
     EXPECT_FALSE(editor->selectedInner);
+    EXPECT_FALSE(editor->activeChange);  // not applied: dropped with the node it was for
 }
 
 TEST_F(EditorInstanceTest, ALockedInspectorKeepsItsNode) {
