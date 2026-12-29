@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <glm/ext/vector_float2.hpp>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -61,6 +62,23 @@ struct GraphCheck {
 /// @brief Adds a state playing the rest pose to the layer @p layer, at @p place.
 /// @return Its index.
 AYLO_EDITOR_API std::size_t addState(plugins::animation::AnimGraph& graph, std::size_t layer, glm::vec2 place);
+
+/// @brief What the New button writes in a file: a state playing the model's own "Idle".
+inline constexpr std::string_view kNewGraph = R"([state name="idle" clip="Idle"])";
+
+/// @brief Adds a state to the layer @p layer for each clip of @p clips, the clips of the file @p file (a path in the
+/// assets), in rows from @p place. A clip of that file the layer plays already gets none, so a file dropped again only
+/// adds its new clips.
+/// @details A state is named after its clip, without the armature Blender's FBX export puts before it
+/// (`Armature|Walk`), or after the file for the clips that Mixamo all names `mixamo.com`. A graph still as kNewGraph
+/// wrote it loses its one state, and starts in the first clip whose name holds "idle", or in the first one.
+/// @return How many states were added.
+AYLO_EDITOR_API std::size_t addClipStates(plugins::animation::AnimGraph& graph, std::size_t layer,
+                                          std::string_view file, std::span<const std::string> clips, glm::vec2 place);
+
+/// @return The clip to play once the file is one with @p clips: @p clip when the file has it (or when @p clips is
+/// empty: not known), else its first.
+[[nodiscard]] AYLO_EDITOR_API std::string clipAmong(std::span<const std::string> clips, std::string_view clip);
 
 /// @brief Removes the state @p state and the transitions that leave or enter it.
 /// @return False, and nothing changed, when it is the last state of its layer: a layer has one at least.
