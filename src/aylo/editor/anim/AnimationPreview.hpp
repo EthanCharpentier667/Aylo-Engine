@@ -33,6 +33,21 @@ namespace aylo::editor::anim {
 /// kIsolatedOrigin, so nothing else is in view of its camera.
 inline constexpr glm::vec3 kPreviewOrigin{-1.0e5F, 0.0F, 1.0e5F};
 
+/// @brief The clips of a file, or why they could not be read.
+struct FileClips {
+    std::vector<std::string> names;  ///< In the file's order.
+    std::string error;               ///< Why there is none; empty when the file was read.
+};
+
+/// @return The clips of the file @p path (glTF, FBX) of the assets, read now if it was not.
+[[nodiscard]] AYLO_EDITOR_API FileClips clipsOf(ecs::World& world, std::string_view path);
+
+/// @brief The clips of another file than the model's, offered with its own: a character's animations are often apart.
+struct AddedClips {
+    std::string file;                ///< The file, from the assets folder.
+    std::vector<std::string> names;  ///< Its clips, in the file's order.
+};
+
 /// @brief A model shown alone in the Animation panel, its clips played on demand: a model file, or the animated entity
 /// of a capsule, spawned under an anchor at kPreviewOrigin.
 /// @details Pure data and world edits, no ImGui, so tests drive it. The preview writes the animator's clip, time,
@@ -42,7 +57,9 @@ struct AnimationPreview {
     ecs::Entity anchor;              ///< At kPreviewOrigin; despawned with what is shown.
     ecs::Entity animated;            ///< The entity whose aylo.Animator plays; null: none was found.
     std::vector<std::string> clips;  ///< The clips of the animator's skeleton, in the file's order.
+    std::vector<AddedClips> added;   ///< The clips of the other files offered (addClips()).
     std::string clip;                ///< The clip played; empty: the rest pose.
+    std::string clipFile;            ///< The file of the clip played; empty: the skeleton's.
 };
 
 /// @brief Shows the model file @p path (glTF, FBX): an entity with its mesh and an animator of its skeleton.
@@ -65,9 +82,22 @@ AYLO_EDITOR_API void endPreview(ecs::World& world, const AnimationPreview& previ
 /// @return Why the file could not be read; empty when it was.
 AYLO_EDITOR_API std::string readClips(ecs::World& world, AnimationPreview& preview);
 
-/// @brief Plays the clip @p name from its start, looping as @p loop says, at @p speed; the animator's graph waits.
+/// @brief Offers the clips of the file @p path on the model shown; one offered already is left as it is.
+/// @return Why it cannot (not read, no clip, or none that moves a bone the model has); empty when it can.
+AYLO_EDITOR_API std::string addClips(ecs::World& world, AnimationPreview& preview, std::string_view path);
+
+/// @brief Offers the clips of the files the graph @p graph names, those that fit the model shown (addClips()).
+AYLO_EDITOR_API void addGraphClips(ecs::World& world, AnimationPreview& preview,
+                                   const plugins::animation::AnimGraph& graph);
+
+/// @return The graph the animator of the model shown runs or waits with, or null: a capsule may give it one.
+[[nodiscard]] AYLO_EDITOR_API const plugins::animation::AnimGraph* graphOf(ecs::World& world,
+                                                                           const AnimationPreview& preview);
+
+/// @brief Plays the clip @p name of the file @p file (empty: the model's own) from its start, looping as @p loop says,
+/// at @p speed; the animator's graph waits.
 AYLO_EDITOR_API void playClip(ecs::World& world, AnimationPreview& preview, std::string_view name, bool loop,
-                              float speed);
+                              float speed, std::string_view file = {});
 
 /// @brief Pauses (@p playing false) or plays on.
 AYLO_EDITOR_API void setPlaying(ecs::World& world, const AnimationPreview& preview, bool playing);
