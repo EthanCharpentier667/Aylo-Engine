@@ -44,7 +44,7 @@ A program of its own, not a feature of a game and not a mode of the runtime. Gam
 | Folder | Holds |
 |---|---|
 | `editor/` | `EditorPlugin` (the two hooks, the frame, the default layout), `EditorState` (everything kept between frames) |
-| `gui/` | `GuiContext` (the ImGui context and the UI fonts), `Theme` (the Catppuccin Mocha colors, shapes and tone widgets), `GuiInput` (the window's events to ImGui and to the game), `GameViewport`, `GuiMesh` (ImGui's draw data and textures for the renderer) |
+| `gui/` | `GuiContext` (the ImGui context and the UI fonts), `Theme` (the Catppuccin Mocha colors, shapes and tone widgets), `GuiInput` (the window's events to ImGui and to the game), `HeldMouse` (which picture a drag began on), `GameViewport`, `GuiMesh` (ImGui's draw data and textures for the renderer) |
 | `play/` | `PlaySession`: Play, Pause, Step and Stop; `OnlinePlay`: the steps of Play online |
 | `refactor/` | `AssetRename`: the references to a renamed file, in the text of the game's files. See [Renaming a file](#renaming-a-file) |
 | `scene/` | `SceneEdit`: the capsule changes (copy a tree with nodes removed or moved, add, rename), commit, open, save, new files; `NodeCopy`: nodes copied, pasted, duplicated, taken out as a capsule; `ObjectTemplates`: what the Create menu and a dropped asset make; `CameraCheck`: whether a camera shows the game; `Isolation`: a capsule shown alone (prefab mode); `Extent`: how big an entity is, to frame it; `Timeline` / `KeyedHistory`: undo and redo of any document by whole copies, and `History`, the capsules' |
@@ -275,6 +275,10 @@ The panel asks for the renderer's preview (`ScenePreview`) with the camera's `vi
 Actor tab, the Animation panel, the selected camera), asked for with `showPreview()`; `endPreviews()` stops those no
 panel asked for this frame. Clicking the Scene panel while an actor is edited alone edits the scene again
 (`editScene()`), and the actor keeps its tab.
+
+A drag belongs to the picture it began on, wherever the mouse goes next: `gui::isHeldFrom()` keeps, in each window, the
+press made on its picture. `ImGui::IsMouseDragging()` alone is true in every panel at once, so panning the graph of the
+Animator also moved the camera of the Animation panel.
 
 What the picture shows besides the world is chosen in the **View** button of the tool row (`panels/ScenePreviews`):
 
