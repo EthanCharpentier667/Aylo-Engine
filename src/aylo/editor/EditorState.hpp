@@ -119,6 +119,14 @@ struct InnerSelection {
     std::vector<std::uint32_t> path;      ///< The way to the node from there (scene::findInner()).
 };
 
+/// @brief The "Active" box of a node that belongs to a capsule the scene instances, changed in the Inspector and not
+/// applied to that capsule yet: a scene cannot hold it, since an instance changes only its own root.
+struct ActiveChange {
+    plugins::capsule::CapsuleId capsule;  ///< The capsule that has the node.
+    std::uint32_t node{0};                ///< The node of it to switch on or off.
+    bool active{true};                    ///< What the box says.
+};
+
 /// @brief A node the Inspector is locked on: found again by its path once the tree of its capsule changed.
 struct LockedNode {
     plugins::capsule::CapsuleId capsule;  ///< The capsule that has it.
@@ -208,6 +216,7 @@ struct AYLO_EDITOR_API EditorState {
     std::optional<std::uint32_t> selectedNode;              ///< The node of the edited capsule the Inspector shows.
     std::optional<NodeSelection> alsoSelected;              ///< The other nodes selected (Ctrl+click, Shift+click).
     std::optional<InnerSelection> selectedInner;            ///< The node inside the instance selected; none: itself.
+    std::optional<ActiveChange> activeChange;  ///< What the box of the node shown waits to apply; none: as it is.
     std::string openNext;  ///< The capsule the Inspector's buttons open alone, once it is drawn; "": none.
     std::optional<std::uint32_t> openNextNode;         ///< The node to select in it; none: its root.
     std::vector<std::uint32_t> hierarchyOrder;         ///< The nodes the Hierarchy drew last, top to bottom.

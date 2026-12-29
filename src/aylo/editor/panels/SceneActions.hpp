@@ -105,6 +105,11 @@ AYLO_EDITOR_API void applyToCapsule(EditorState& state, std::uint32_t node,
 AYLO_EDITOR_API void revertToCapsule(EditorState& state, std::uint32_t node,
                                      const std::vector<ecs::ComponentId>& components);
 
+/// @brief Switches node @p node of the capsule @p id on or off, for every instance of it: takes aylo.Disabled off it,
+/// or gives it one. Its file is written as applyToCapsule() does; the scene edited does not change.
+AYLO_EDITOR_API void setActiveInCapsule(EditorState& state, plugins::capsule::CapsuleId id, std::uint32_t node,
+                                        bool active);
+
 /// @return A path of the assets no file has, in @p folder, for @p node saved as a capsule: "props/Crate.capsule".
 [[nodiscard]] AYLO_EDITOR_API std::string freeCapsulePath(const EditorState& state, const std::string& folder,
                                                           std::string_view node);

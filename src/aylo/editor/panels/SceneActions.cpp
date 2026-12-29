@@ -28,6 +28,7 @@
 #include "aylo/ecs/component/ComponentInfo.hpp"
 #include "aylo/ecs/component/Components.hpp"
 #include "aylo/ecs/entity/Entity.hpp"
+#include "aylo/ecs/hierarchy/Disabled.hpp"
 #include "aylo/ecs/resource/Resources.hpp"
 #include "aylo/ecs/system/Side.hpp"
 #include "aylo/ecs/type/TypeTraits.hpp"
@@ -41,6 +42,7 @@
 #include "editor/scene/SceneEdit.hpp"
 #include "plugins/capsule/Capsule.hpp"
 #include "plugins/capsule/Capsules.hpp"
+#include "plugins/capsule/ComponentValues.hpp"
 #include "plugins/capsule/exceptions/CapsuleException.hpp"
 #include "plugins/capsule/format/CapsuleText.hpp"
 #include "plugins/mesh/MeshRenderer.hpp"
@@ -162,6 +164,39 @@ void giveMaterial(EditorState& state, const capsule::Capsule& current, const std
                 });
     loadAssets(state);
 }
+/// @brief How replaceCapsule() ended.
+struct ReplacedCapsule {
+    bool waiting{false};                 ///< The file is not written: the capsule had changes not saved.
+    std::optional<std::string> failure;  ///< Why the file could not be written.
+};
+
+/// @brief Puts @p changed in place of the capsule @p id, one the scene instances, as the step @p label of its own
+/// history, and writes its file, unless it already had changes not saved: they wait for a Save together.
+ReplacedCapsule replaceCapsule(EditorState& state, capsule::CapsuleId id, capsule::Capsule changed,
+                               const std::string& label) {
+    const auto* capsules = state.world->getResources().get<capsule::Capsules>();
+    const ecs::Components& components = state.world->getComponents();
+    ReplacedCapsule replaced{.waiting = std::ranges::find(state.unsaved, id) != state.unsaved.end()};
+    // What an undo in its tab goes back to.
+    static_cast<void>(state.history.endStep(*capsules->find(id), components));
+    if (!replaced.waiting) {
+        state.history.markSaved(id);
+    }
+    scene::commit(*state.world, std::move(changed));
+    state.history.changed(id, label, ++state.editClock);
+    static_cast<void>(state.history.endStep(*capsules->find(id), components));
+    state.keptChanged = true;
+    if (!replaced.waiting) {
+        replaced.failure = scene::save(*state.world, id, state.assets);
+        if (replaced.failure) {
+            state.unsaved.push_back(id);
+        } else {
+            state.history.markSaved(id);
+        }
+    }
+    return replaced;
+}
+
 }  // namespace
 
 scene::Placement placeInRoot(const EditorState& state, const scene::Placement& world) {
@@ -534,32 +569,44 @@ void applyToCapsule(EditorState& state, std::uint32_t node, const std::vector<ec
     const ecs::Components& registered = state.world->getComponents();
     const capsule::CapsuleId id = source->getId();
     const std::string path{source->getPath()};
-    const std::string label = std::format("Apply '{}' to {}", nameOf(*current, node), path);
-    const bool waiting = std::ranges::find(state.unsaved, id) != state.unsaved.end();
-    static_cast<void>(state.history.endStep(*source, registered));  // what an undo in its tab goes back to
-    if (!waiting) {
-        state.history.markSaved(id);
-    }
-    scene::commit(*state.world, scene::applyChanges(*capsules, instance, registered, applied));
-    state.history.changed(id, label, ++state.editClock);
-    static_cast<void>(state.history.endStep(*capsules->find(id), registered));
-    state.keptChanged = true;
-    std::optional<std::string> failure;
-    if (!waiting) {
-        failure = scene::save(*state.world, id, state.assets);
-        if (failure) {
-            state.unsaved.push_back(id);
-        } else {
-            state.history.markSaved(id);
-        }
-    }
+    const ReplacedCapsule replaced =
+        replaceCapsule(state, id, scene::applyChanges(*capsules, instance, registered, applied),
+                       std::format("Apply '{}' to {}", nameOf(*current, node), path));
     revertToCapsule(state, node, applied);
-    if (failure) {
-        state.refuse(*failure);
+    if (replaced.failure) {
+        state.refuse(*replaced.failure);
     } else if (!refused.empty()) {
         state.refuse(refused);
     } else {
-        state.status = std::format("Applied to {}{}", path, waiting ? " (not saved)" : "");
+        state.status = std::format("Applied to {}{}", path, replaced.waiting ? " (not saved)" : "");
+    }
+}
+
+void setActiveInCapsule(EditorState& state, capsule::CapsuleId id, std::uint32_t node, bool active) {
+    const auto* capsules = state.world->getResources().get<capsule::Capsules>();
+    const capsule::Capsule* source = capsules != nullptr ? capsules->find(id) : nullptr;
+    const ecs::Components& components = state.world->getComponents();
+    const auto disabled = components.find(ecs::TypeTraits<ecs::Disabled>::kName);
+    state.activeChange.reset();
+    if (source == nullptr || !disabled || node >= source->getNodes().size() ||
+        nodeAt(*source, node).values.has(*disabled) != active) {
+        return;  // gone, or as asked already
+    }
+    capsule::Capsule changed = scene::cloneCapsule(*source, components);
+    capsule::ComponentValues& values = changed.editNode(node).values;
+    if (active) {
+        static_cast<void>(values.remove(*disabled));
+    } else {
+        values.set(components, *disabled, {});
+    }
+    const std::string path{source->getPath()};
+    const std::string name = node == 0 ? std::filesystem::path{path}.stem().string() : nameOf(*source, node);
+    const ReplacedCapsule replaced =
+        replaceCapsule(state, id, std::move(changed), std::format("Switch '{}' {}", name, active ? "on" : "off"));
+    if (replaced.failure) {
+        state.refuse(*replaced.failure);
+    } else {
+        state.status = std::format("Applied to {}{}", path, replaced.waiting ? " (not saved)" : "");
     }
 }
 
