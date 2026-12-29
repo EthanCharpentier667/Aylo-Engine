@@ -383,6 +383,13 @@ or a capsule (`spawnCapsule()`, then its first entity with an `Animator`). Playi
 time, loop, speed and `playing`, and sets `direct`, so a capsule's graph waits. The animation runs in PostUpdate, which
 runs while editing. The editor links `plugin-mesh` and `plugin-animation` for their types.
 
+The clips of other files are in `AnimationPreview::added`: `anim::addClips()` reads a file, refuses one none of whose
+clips moves a bone of the model (`bindClip()`), and the panel lists it under its name; playing one sets the animator's
+`animations`. They come from a drop on the list, from a drop on the picture (a menu asks, as the file may be meant to
+replace the model), and from the files the model's graph names, or else the graph the Animator edits
+(`anim::addGraphClips()`). A file with no mesh shows nothing: the panel says to drop the character, and keeps the clips
+when it comes.
+
 The panel asks for the renderer's preview like the Scene panel, with the 3D world only (`world2D` false). It is drawn
 after the Actor tabs and before the Scene panel, so it keeps the preview from the Scene panel and leaves it to an Actor
 tab. Play ends the preview (it is no entity of the game, and its animator would be seen by the game's queries), and a
@@ -437,6 +444,11 @@ is edited in place in `AnimGraphAssets`, so the animators running it follow at o
   `GraphState::place` (`editorX`, `editorY` in the file) or laid out in rows (`anim::placeOf()`), and an "Any state"
   node (`kAnyStateNode`) left of the others, which the transitions from `*` leave. A drag writes the places each frame,
   one step while the button is held. A connection adds a transition with `exit=1`, valid at once.
+- **A model file dropped on the graph** gives a state per clip to the layer shown (`anim::addClipStates()`): each names
+  its clip and its file, a clip the layer plays from that file already is left out, and the untouched state of a new
+  graph (`anim::kNewGraph`) gives way to them. Dropped on the panel with no graph open, it makes the graph next to the
+  file. The clip and file fields of a state and of a motion are the same function (`drawClipFields()`): the list of
+  clips is that of the file (`anim::clipsOf()`), and a clip the new file does not have becomes its first one.
 - **The preview** runs the graph on the Animation panel's model (`anim::runGraph()`: the animator's `graph`, its
   state none so it enters the first one, `direct` false). `cursorOf()` reads where each layer is (state, part of its
   clip, the state faded out) to light the node and the arrow; the parameters column writes the animator's parameters

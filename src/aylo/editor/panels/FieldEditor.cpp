@@ -147,12 +147,8 @@ bool editAsset(ecs::World& world, const char* label, std::string_view name, std:
     } else {
         ImGui::Selectable(std::format("{}: {}", label, assetLabel(world, id)).c_str(), false);
     }
-    if (ImGui::BeginDragDropTarget()) {
-        if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(kAssetPayload)) {
-            picked = core::asset::normalizePath(std::filesystem::path{
-                std::string{static_cast<const char*>(payload->Data), static_cast<std::size_t>(payload->DataSize)}});
-        }
-        ImGui::EndDragDropTarget();
+    if (std::optional<std::string> dropped = droppedAsset()) {
+        picked = std::move(dropped);
     }
     if (!picked) {
         return false;
@@ -426,6 +422,26 @@ bool editList(ecs::World& world, const ecs::FieldInfo& field, std::span<std::byt
     return changed;
 }
 }  // namespace
+
+std::optional<std::string> draggedAsset() {
+    const ImGuiPayload* held = ImGui::GetDragDropPayload();
+    if (held == nullptr || !held->IsDataType(kAssetPayload)) {
+        return std::nullopt;
+    }
+    return core::asset::normalizePath(std::filesystem::path{
+        std::string{static_cast<const char*>(held->Data), static_cast<std::size_t>(held->DataSize)}});
+}
+
+std::optional<std::string> droppedAsset() {
+    std::optional<std::string> dropped;
+    if (ImGui::BeginDragDropTarget()) {
+        if (ImGui::AcceptDragDropPayload(kAssetPayload) != nullptr) {
+            dropped = draggedAsset();
+        }
+        ImGui::EndDragDropTarget();
+    }
+    return dropped;
+}
 
 DefaultValue::DefaultValue(const ecs::TypeInfo& type)
     : _type{&type}, _storage(((type.size + sizeof(std::max_align_t) - 1) / sizeof(std::max_align_t)) + 1) {

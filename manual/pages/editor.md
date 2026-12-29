@@ -549,9 +549,15 @@ Drag a model (`.glb`, `.gltf`, `.fbx`) or an actor (a capsule with an [`aylo.Ani
 panel onto it: the model appears on a small grid, and its first clip plays. Drop another file to swap it, **Close** to
 empty the panel.
 
+When the animations of a character are in another file (`hero.glb` and `hero_anims.glb`, or one Mixamo file per
+animation), show the character, then drop that file on the list of clips: its clips are listed under its name and play
+on the character. The bones need [the same names](animation.md#files) in both files; if none matches, the panel says so.
+The files the graph of the [Animator panel](#animator) names, or the actor's own graph, are listed without a drop.
+
 | To | Do |
 |---|---|
 | Play a clip | Click it in the list on the left; it plays from its start |
+| Add the clips of another file | Drop it on the list. Dropped on the picture, a file whose clips fit the model asks which you want: its clips on this model, or the file itself |
 | Pause or play on | **Pause** / **Play** |
 | See one instant | Drag the time slider: the clip pauses where you let go |
 | Slow it down or speed it up | **speed**, from `0` (frozen) to `4` |
@@ -586,7 +592,15 @@ game is in view, and nothing in your game sees it. Play closes the panel's model
 
 The Animator panel edits an [animation graph](animation.md#drive-it-with-a-state-machine) without opening the file.
 Double-click an `.animgraph` in the Assets panel to open it, or press **New...** and give a path under `assets/`: the
-editor writes a graph of one state there. The panel has three parts:
+editor writes a graph of one state there.
+
+The fastest way to a graph is to drop a file with animations (`.glb`, `.gltf`, `.fbx`) from the Assets panel onto the
+Animator: **each of its clips becomes a state**, with its clip and its file filled in, and the transitions are left to
+you. With no graph open, the editor makes one next to the file (`hero_anims.animgraph` for `hero_anims.glb`), which
+starts in the clip whose name holds "idle", or in the first one. The file can be the character's own or one that holds
+only animations. Drop it again after you added a clip to it: only the new clips get a state.
+
+The panel has three parts:
 
 - **Parameters**, on the left: their names, types and defaults. **+ Parameter** adds one; **x** removes it and the
   conditions that test it.
@@ -598,7 +612,9 @@ editor writes a graph of one state there. The panel has three parts:
 
 | To | Do |
 |---|---|
+| Add a state per clip of a file | Drop the file on the graph; the states go to the layer shown. A clip named `mixamo.com` gives a state named after its file |
 | Add a state | Right-click on nothing: **New state** or **New blend state** |
+| Choose what a state plays | Select it: **clip** lists the clips of its **file**. Pick the file in its list, or drop one on it; `(the model's own)` is the file of the animator's `skeleton`. Each motion of a blend state has both fields |
 | Add a transition | Right-click a state, **Make transition**, then click the state it goes to. It passes at the end of the clip (`exit=1`) until you give it conditions |
 | Choose the first state | Right-click a state, **Set as entry state** |
 | Test a parameter | Select the arrow, **+ Condition**, then pick the parameter and how it compares |
@@ -616,7 +632,8 @@ To see the graph move a model, drop the model on the [Animation panel](#animatio
 Animator: the model runs the graph from its entry state, the state playing is lit with a bar for how far its clip is,
 and the arrow of a crossfade under way is drawn thick. The parameters column then shows their live values: drag a
 number, tick a bool, press **Fire** for a trigger, and watch the transitions pass. A clip clicked in the Animation
-panel stops the preview. With the preview's model there, the clip fields offer its clips by name.
+panel stops the preview. With the preview's model there, the **clip** of a state that plays the model's own file is
+picked in the list of its clips; without it, type the clip's name.
 
 ### While the game plays
 

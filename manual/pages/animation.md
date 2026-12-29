@@ -87,6 +87,10 @@ engine.animation.play(animator, "mixamo.com", { animations = jump, loop = false 
 Mixamo names every clip `mixamo.com`, so the file tells them apart. The clip moves the bones of the same names (see
 [Files](#files)).
 
+In a [graph](#drive-it-with-a-state-machine), a state names the file the same way:
+`[state name="jump" clip="mixamo.com" animations="characters/jump.fbx"]`. The editor writes these lines for you: drop the
+file on its [Animator panel](editor.md#animator), and each clip becomes a state.
+
 ### Hear that a clip ended
 
 A clip played with `loop = false` stops on its last key: `playing` turns `false` and the event `aylo.AnimatorFinished`

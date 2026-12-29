@@ -30,6 +30,9 @@
 #include <utility>
 #include <vector>
 
+#include "AssetChoices.hpp"
+#include "AssetKind.hpp"
+#include "FieldEditor.hpp"
 #include "GraphEditor.hpp"
 #include "MissingPlugins.hpp"
 #include "Panels.hpp"
@@ -137,7 +140,7 @@ void drawNewGraphPopup(EditorState& state) {
         if (std::filesystem::path{path}.extension() != animation::kAnimGraphExtension) {
             path += animation::kAnimGraphExtension;
         }
-        const AnimGraph graph = animation::readAnimGraph(R"([state name="idle" clip="Idle"])", path);
+        const AnimGraph graph = animation::readAnimGraph(anim::kNewGraph, path);
         if (const auto error = writeGraph(state, graph, path)) {
             state.refuse(*error);
         } else {
@@ -513,6 +516,60 @@ void drawContextMenus(const GraphEditor& editor, const LayerView& view) {
     }
 }
 
+/// @return The model file dropped from the Assets panel on the last item, when one is: its path in the assets.
+std::optional<std::string> droppedModel() {
+    const std::optional<std::string> held = draggedAsset();
+    return held && kindOf(*held, false) == AssetKind::kModel ? droppedAsset() : std::nullopt;
+}
+
+/// @brief Adds the clips of the file @p file to the layer shown, a state each, from @p place.
+void addClips(const GraphEditor& editor, const std::string& file, glm::vec2 place) {
+    EditorState& state = *editor.state;
+    const anim::FileClips clips = anim::clipsOf(*state.world, file);
+    if (clips.names.empty()) {
+        state.refuse(clips.error.empty() ? std::format("{} has no animation", file) : clips.error);
+        return;
+    }
+    std::size_t added = 0;
+    const bool applied = editGraph(editor, "Add the clips of a file", [&](AnimGraph& graph) {
+        added = anim::addClipStates(graph, state.animatorLayer, file, clips.names, place);
+        return added != 0;
+    });
+    if (applied) {
+        if (state.animationPreview && previewOf(state) != nullptr) {  // so that Preview and the panel play them
+            static_cast<void>(anim::addClips(*state.world, *state.animationPreview, file));
+        }
+        state.animatorFrame = true;
+        state.status = std::format("{} {} added from {}", added, added == 1 ? "state" : "states", file);
+    } else if (added == 0) {
+        state.status = std::format("Every clip of {} has its state already", file);
+    }
+}
+
+/// @brief Opens a graph of the clips of the file @p file, made next to it; the one that is there, if there is one.
+void openGraphOf(EditorState& state, const std::string& file) {
+    const anim::FileClips clips = anim::clipsOf(*state.world, file);
+    if (clips.names.empty()) {
+        state.refuse(clips.error.empty() ? std::format("{} has no animation", file) : clips.error);
+        return;
+    }
+    const std::string path =
+        std::filesystem::path{file}.replace_extension(animation::kAnimGraphExtension).generic_string();
+    std::error_code error;
+    if (std::filesystem::exists(state.assets / path, error)) {
+        openAnimGraph(state, path);
+        state.status = std::format("{} was there already: drop the file on it to add its clips", path);
+        return;
+    }
+    AnimGraph graph = animation::readAnimGraph(anim::kNewGraph, path);
+    static_cast<void>(anim::addClipStates(graph, 0, file, clips.names, glm::vec2{0.0F}));
+    if (const auto failed = writeGraph(state, graph, path)) {
+        state.refuse(*failed);
+        return;
+    }
+    openAnimGraph(state, path);
+}
+
 /// @brief The node graph of the layer shown, and what its gestures ask.
 void drawLayerGraph(const GraphEditor& editor) {
     EditorState& state = *editor.state;
@@ -527,6 +584,10 @@ void drawLayerGraph(const GraphEditor& editor) {
     }
     const graph::GraphEvents events =
         gui::drawNodeGraph("##animatorGraph", state.animatorGraph, view.nodes, view.links, view.looks, view.linkLooks);
+    if (const auto file = droppedModel()) {
+        const ImVec2 mouse = ImGui::GetMousePos();
+        addClips(editor, *file, state.animatorGraph.view().toGraph(glm::vec2{mouse.x, mouse.y}));
+    }
     if (!events.moved.empty()) {
         moveStates(editor, view, events);
     }
@@ -570,15 +631,26 @@ std::optional<std::optional<std::size_t>> axisCombo(const AnimGraph& graph, cons
     return chosen;
 }
 
-/// @brief The clip field of a state or a motion: a combo of the preview's clips, or a text field.
-std::optional<std::string> clipField(EditorState& state, const char* label, const std::string& clip) {
+/// @return The clips to choose from for a state or a motion of the file @p file: the file's, or for one that names
+/// none, the preview's; empty when they are not known.
+std::vector<std::string> clipChoices(EditorState& state, const std::string& file) {
+    if (!file.empty()) {
+        return anim::clipsOf(*state.world, file).names;
+    }
     const anim::AnimationPreview* preview = previewOf(state);
-    if (preview == nullptr || preview->clips.empty()) {
-        return graphTextField(state, label, clip);
+    return preview != nullptr ? preview->clips : std::vector<std::string>{};
+}
+
+/// @brief The clip field of a state or a motion: a combo of the clips of its file, or a text field when they are not
+/// known.
+std::optional<std::string> clipField(EditorState& state, const std::string& clip, const std::string& file) {
+    const std::vector<std::string> clips = clipChoices(state, file);
+    if (clips.empty()) {
+        return graphTextField(state, "clip", clip);
     }
     std::optional<std::string> chosen;
-    if (ImGui::BeginCombo(label, clip.empty() ? "(rest pose)" : clip.c_str())) {
-        for (const std::string& name : preview->clips) {
+    if (ImGui::BeginCombo("clip", clip.empty() ? "(rest pose)" : clip.c_str())) {
+        for (const std::string& name : clips) {
             if (ImGui::Selectable(name.c_str(), name == clip)) {
                 chosen = name;
             }
@@ -588,6 +660,48 @@ std::optional<std::string> clipField(EditorState& state, const char* label, cons
     return chosen;
 }
 
+/// @brief The file of the clip of a state or a motion: picked in the list of the models, or dropped from the Assets.
+/// @return The one the user chose, empty for the model's own file.
+std::optional<std::string> clipFileField(const EditorState& state, const std::string& file) {
+    std::optional<std::string> chosen;
+    if (ImGui::BeginCombo("file", file.empty() ? "(the model's own)" : file.c_str())) {
+        if (ImGui::Selectable("(the model's own)", file.empty())) {
+            chosen.emplace();
+        }
+        for (const std::string& choice : findAssetChoices(state.assets, "animations")) {
+            if (ImGui::Selectable(choice.c_str(), choice == file)) {
+                chosen = choice;
+            }
+        }
+        ImGui::EndCombo();
+    }
+    if (std::optional<std::string> dropped = droppedModel()) {
+        chosen = std::move(dropped);
+    }
+    return chosen;
+}
+
+/// @brief The clip and the file of @p shown, a state or a motion, which @p pick finds again in the graph to edit.
+template <typename Played, typename Pick>
+void drawClipFields(const GraphEditor& editor, const Played& shown, const Pick& pick) {
+    EditorState& state = *editor.state;
+    if (const auto clip = clipField(state, shown.clip, shown.animationsPath)) {
+        editGraph(editor, "Change a clip", [&](AnimGraph& graph) {
+            pick(graph).clip = *clip;
+            return true;
+        });
+    }
+    if (const auto file = clipFileField(state, shown.animationsPath)) {
+        const std::vector<std::string> clips = clipChoices(state, *file);
+        editGraph(editor, "Change a clip's file", [&](AnimGraph& graph) {
+            Played& played = pick(graph);
+            played.animationsPath = *file;
+            played.clip = anim::clipAmong(clips, played.clip);
+            return true;
+        });
+    }
+}
+
 /// @brief The motions of the blend state @p index: their clips and places on the axes.
 void drawMotions(const GraphEditor& editor, std::size_t index) {
     const animation::GraphState& read = editor.current->states.at(index);
@@ -595,12 +709,9 @@ void drawMotions(const GraphEditor& editor, std::size_t index) {
     for (std::size_t motion = 0; motion < read.motions.size(); ++motion) {
         const animation::GraphMotion& shown = read.motions.at(motion);
         ImGui::PushID(static_cast<int>(motion));
-        if (const auto clip = clipField(*editor.state, "clip", shown.clip)) {
-            editGraph(editor, "Change a motion's clip", [&](AnimGraph& graph) {
-                graph.states.at(index).motions.at(motion).clip = *clip;
-                return true;
-            });
-        }
+        drawClipFields(editor, shown, [index, motion](AnimGraph& graph) -> animation::GraphMotion& {
+            return graph.states.at(index).motions.at(motion);
+        });
         glm::vec2 at{shown.x, shown.y};
         const bool moved =
             read.y ? ImGui::DragFloat2("at", &at.x, kDragSpeed) : ImGui::DragFloat("at", &at.x, kDragSpeed);
@@ -627,7 +738,9 @@ void drawMotions(const GraphEditor& editor, std::size_t index) {
             for (const animation::GraphMotion& motion : blend.motions) {
                 right = std::max(right, motion.x);
             }
-            blend.motions.push_back(animation::GraphMotion{.clip = blend.motions.front().clip, .x = right + 1.0F});
+            blend.motions.push_back(animation::GraphMotion{.clip = blend.motions.front().clip,
+                                                           .animationsPath = blend.motions.front().animationsPath,
+                                                           .x = right + 1.0F});
             return true;
         });
     }
@@ -687,18 +800,8 @@ void drawStateInspector(const GraphEditor& editor, std::size_t index) {
         });
     }
     if (!read.isBlend()) {
-        if (const auto clip = clipField(state, "clip", read.clip)) {
-            editGraph(editor, "Change a state's clip", [&](AnimGraph& graph) {
-                graph.states.at(index).clip = *clip;
-                return true;
-            });
-        }
-        if (const auto file = graphTextField(state, "animations", read.animationsPath)) {
-            editGraph(editor, "Change a state's file", [&](AnimGraph& graph) {
-                graph.states.at(index).animationsPath = *file;
-                return true;
-            });
-        }
+        drawClipFields(editor, read,
+                       [index](AnimGraph& graph) -> animation::GraphState& { return graph.states.at(index); });
     }
     float speed = read.speed;
     bool loop = read.loop;
@@ -1060,6 +1163,12 @@ void drawAnimatorPanel(EditorState& state) {
             state.graphPath.fill('\0');
             std::string{"characters/new.animgraph"}.copy(state.graphPath.data(), state.graphPath.size() - 1);
             state.openGraphPopup = true;
+        }
+        gui::textDisabled("Or drop a model or a file of animations here: each of its clips becomes a state.");
+        const ImVec2 room = ImGui::GetContentRegionAvail();
+        ImGui::InvisibleButton("##dropClips", ImVec2{std::max(room.x, 1.0F), std::max(room.y, 1.0F)});
+        if (const auto file = droppedModel()) {
+            openGraphOf(state, *file);
         }
     } else if (entry->graph == nullptr) {
         gui::textTone(entry->error, gui::Tone::kDanger);

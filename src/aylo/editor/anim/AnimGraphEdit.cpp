@@ -8,6 +8,7 @@
 #include "editor/anim/AnimGraphEdit.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -17,6 +18,7 @@
 #include <glm/ext/vector_float2.hpp>
 #include <iterator>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -33,6 +35,7 @@ using animation::AnimGraph;
 using animation::Comparison;
 using animation::ParameterType;
 
+constexpr std::string_view kMixamoClip = "mixamo.com";  ///< The name Mixamo gives to every clip.
 constexpr unsigned kHalfBits = 32;  ///< How far the high half of an id is shifted to fold it on the low one.
 
 /// @return @p base, or `<base> n` from 2, the first @p taken refuses.
@@ -73,6 +76,38 @@ void eraseState(AnimGraph& graph, std::size_t state) {
         }
     }
     graph.states.erase(std::next(graph.states.begin(), static_cast<std::ptrdiff_t>(state)));
+}
+
+/// @return The name a state playing the clip @p clip of @p file starts with (addClipStates()).
+std::string stateNameFor(std::string_view clip, std::string_view file) {
+    if (const std::size_t bar = clip.rfind('|'); bar != std::string_view::npos) {
+        clip.remove_prefix(bar + 1);
+    }
+    return clip.empty() || clip == kMixamoClip ? std::filesystem::path{file}.stem().string() : std::string{clip};
+}
+
+/// @return Whether a state of the layer @p layer plays the clip @p clip of @p file, alone or in a blend.
+bool playsClip(const AnimGraph& graph, std::size_t layer, std::string_view file, std::string_view clip) {
+    return std::ranges::any_of(graph.layers.at(layer).states, [&](std::size_t index) {
+        const animation::GraphState& state = graph.states.at(index);
+        return (state.clip == clip && state.animationsPath == file) ||
+               std::ranges::any_of(state.motions, [&](const animation::GraphMotion& motion) {
+                   return motion.clip == clip && motion.animationsPath == file;
+               });
+    });
+}
+
+/// @return Whether @p graph is still what the New button wrote.
+bool isNewGraph(const AnimGraph& graph) {
+    return animation::writeAnimGraph(graph) == animation::writeAnimGraph(animation::readAnimGraph(kNewGraph, ""));
+}
+
+/// @return Whether @p name holds "idle", in any case.
+bool isIdle(std::string_view name) {
+    constexpr std::string_view kIdle = "idle";
+    return !std::ranges::search(name, kIdle, {}, [](unsigned char letter) {
+                return static_cast<char>(std::tolower(letter));
+            }).empty();
 }
 
 /// @brief Makes @p condition compare as the type of its parameter allows.
@@ -153,6 +188,43 @@ std::size_t addState(AnimGraph& graph, std::size_t layer, glm::vec2 place) {
     graph.layers.at(layer).states.push_back(graph.states.size());
     graph.states.push_back(std::move(state));
     return graph.states.size() - 1;
+}
+
+std::size_t addClipStates(AnimGraph& graph, std::size_t layer, std::string_view file,
+                          std::span<const std::string> clips, glm::vec2 place) {
+    // The state of a new graph leaves its name to a clip, and is erased once there is another.
+    const bool replaces = isNewGraph(graph) && !clips.empty();
+    if (replaces) {
+        graph.states.front().name.clear();
+    }
+    std::vector<std::size_t> added;
+    for (const std::string& clip : clips) {
+        if (playsClip(graph, layer, file, clip)) {
+            continue;
+        }
+        const std::size_t column = added.size() % kLayoutColumns;
+        const std::size_t row = added.size() / kLayoutColumns;
+        const glm::vec2 slot{static_cast<float>(column), static_cast<float>(row)};
+        const std::size_t index = addState(graph, layer, place + (slot * kLayoutStep));
+        animation::GraphState& state = graph.states.at(index);
+        state.name.clear();  // so that its first name takes no number from a clip named "state"
+        state.name = uniqueName(graph, stateNameFor(clip, file));
+        state.id = core::asset::AssetId::fromPath(std::filesystem::path{state.name});
+        state.clip = clip;
+        state.animationsPath = file;
+        added.push_back(index);
+    }
+    if (replaces) {
+        const auto idle =
+            std::ranges::find_if(added, [&graph](std::size_t index) { return isIdle(graph.states.at(index).clip); });
+        setEntryState(graph, idle != added.end() ? *idle : added.front());
+        eraseState(graph, 0);
+    }
+    return added.size();
+}
+
+std::string clipAmong(std::span<const std::string> clips, std::string_view clip) {
+    return clips.empty() || std::ranges::contains(clips, clip) ? std::string{clip} : clips.front();
 }
 
 bool removeState(AnimGraph& graph, std::size_t state) {

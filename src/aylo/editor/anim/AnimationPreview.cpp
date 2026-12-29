@@ -9,7 +9,10 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
+#include <exception>
 #include <filesystem>
+#include <format>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -26,10 +29,13 @@
 #include "aylo/ecs/type/String.hpp"
 #include "aylo/ecs/world/World.hpp"
 #include "aylo/model/Clip.hpp"
+#include "aylo/model/Skeleton.hpp"
 #include "core/asset/AssetId.hpp"
 #include "plugins/animation/AnimGraph.hpp"
+#include "plugins/animation/AnimGraphAssets.hpp"
 #include "plugins/animation/AnimationAssets.hpp"
 #include "plugins/animation/Animator.hpp"
+#include "plugins/animation/Pose.hpp"
 #include "plugins/animation/StateMachine.hpp"
 #include "plugins/capsule/Capsule.hpp"
 #include "plugins/capsule/CapsuleSpawn.hpp"
@@ -88,6 +94,19 @@ animation::Animator* animatorOf(ecs::World& world, const AnimationPreview& previ
     }
     auto animator = world.getComponents().getMut<animation::Animator>(preview.animated);
     return animator ? &*animator : nullptr;
+}
+
+/// @return The id of the file @p path; none when it is empty.
+core::asset::AssetId fileId(std::string_view path) {
+    return path.empty() ? core::asset::AssetId{} : core::asset::AssetId::fromPath(std::filesystem::path{path});
+}
+
+/// @return Whether a clip of @p file moves a bone of @p target.
+bool movesBones(const model::Animations& file, const model::Skeleton& target) {
+    return std::ranges::any_of(file.clips, [&](const model::Clip& clip) {
+        return std::ranges::any_of(animation::bindClip(clip, file.skeleton, target).bones,
+                                   [](std::int32_t bone) { return bone >= 0; });
+    });
 }
 
 /// @return The length in seconds of the clip of the graph state @p state, from @p animator's files; 0: not read.
@@ -199,13 +218,88 @@ std::string readClips(ecs::World& world, AnimationPreview& preview) {
     return {};
 }
 
-void playClip(ecs::World& world, AnimationPreview& preview, std::string_view name, bool loop, float speed) {
+FileClips clipsOf(ecs::World& world, std::string_view path) {
+    auto assets = world.getResources().getMut<animation::AnimationAssets>();
+    if (!assets) {
+        return FileClips{.names = {}, .error = "The game does not use the aylo.Animation plugin"};
+    }
+    try {
+        const animation::AnimationAssets::Entry* entry = assets->read(assets->load(std::filesystem::path{path}));
+        if (entry == nullptr || entry->animations == nullptr) {
+            return FileClips{.names = {},
+                             .error = entry != nullptr && !entry->error.empty()
+                                          ? entry->error
+                                          : std::format("'{}' could not be read", path)};
+        }
+        FileClips clips;
+        for (const model::Clip& clip : entry->animations->clips) {
+            clips.names.push_back(clip.name);
+        }
+        return clips;
+    } catch (const std::exception& error) {  // two paths of the same id
+        return FileClips{.names = {}, .error = error.what()};
+    }
+}
+
+std::string addClips(ecs::World& world, AnimationPreview& preview, std::string_view path) {
+    const animation::Animator* animator = animatorOf(world, preview);
+    if (animator == nullptr) {
+        return "The preview has no animator";
+    }
+    if (animator->skeleton == fileId(path) || std::ranges::contains(preview.added, path, &AddedClips::file)) {
+        return {};
+    }
+    FileClips clips = clipsOf(world, path);
+    if (!clips.error.empty()) {
+        return std::move(clips.error);
+    }
+    if (clips.names.empty()) {
+        return std::format("{} has no animation", path);
+    }
+    auto assets = world.getResources().getMut<animation::AnimationAssets>();
+    const animation::AnimationAssets::Entry* model = assets->read(animator->skeleton);
+    const animation::AnimationAssets::Entry* file = assets->read(fileId(path));
+    if (model == nullptr || model->animations == nullptr ||
+        !movesBones(*file->animations, model->animations->skeleton)) {
+        return std::format("The clips of {} move no bone of {}: the bones need the same names", path, preview.source);
+    }
+    preview.added.push_back(AddedClips{.file = std::string{path}, .names = std::move(clips.names)});
+    return {};
+}
+
+void addGraphClips(ecs::World& world, AnimationPreview& preview, const animation::AnimGraph& graph) {
+    const auto add = [&](const std::string& file) {
+        if (!file.empty()) {
+            static_cast<void>(addClips(world, preview, file));  // one that does not fit is not this model's
+        }
+    };
+    for (const animation::GraphState& state : graph.states) {
+        add(state.animationsPath);
+        for (const animation::GraphMotion& motion : state.motions) {
+            add(motion.animationsPath);
+        }
+    }
+}
+
+const animation::AnimGraph* graphOf(ecs::World& world, const AnimationPreview& preview) {
+    const animation::Animator* animator = animatorOf(world, preview);
+    auto graphs = world.getResources().getMut<animation::AnimGraphAssets>();
+    if (animator == nullptr || !graphs || animator->graph == core::asset::AssetId{}) {
+        return nullptr;
+    }
+    const animation::AnimGraphAssets::Entry* entry = graphs->read(animator->graph);
+    return entry != nullptr ? entry->graph.get() : nullptr;
+}
+
+void playClip(ecs::World& world, AnimationPreview& preview, std::string_view name, bool loop, float speed,
+              std::string_view file) {
     animation::Animator* animator = animatorOf(world, preview);
     if (animator == nullptr) {
         return;
     }
     preview.clip = std::string{name};
-    animator->animations = core::asset::AssetId{};
+    preview.clipFile = std::string{file};
+    animator->animations = fileId(file);
     animator->clip = animation::clipId(name);
     animator->time = 0.0F;
     animator->loop = loop;
@@ -254,7 +348,8 @@ float lengthOf(ecs::World& world, const AnimationPreview& preview) {
     if (!assets || animator == nullptr || preview.clip.empty()) {
         return 0.0F;
     }
-    const animation::AnimationAssets::Entry* entry = assets->read(animator->skeleton);
+    const animation::AnimationAssets::Entry* entry =
+        assets->read(preview.clipFile.empty() ? animator->skeleton : fileId(preview.clipFile));
     if (entry == nullptr || entry->animations == nullptr) {
         return 0.0F;
     }

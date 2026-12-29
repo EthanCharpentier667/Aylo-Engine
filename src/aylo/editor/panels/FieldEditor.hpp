@@ -8,7 +8,9 @@
 #pragma once
 
 #include <cstddef>
+#include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -28,6 +30,12 @@ namespace aylo::editor::panels {
 
 /// @brief The ImGui drag-and-drop payload of a file of the assets: its path in them, as text without a terminator.
 inline constexpr const char* kAssetPayload = "AYLO_ASSET";
+/// @return The file of the assets being dragged, by its normalized path in them; none while none is.
+[[nodiscard]] std::optional<std::string> draggedAsset();
+
+/// @return The file of the assets dropped on the last item this frame, by its normalized path in them; none otherwise.
+[[nodiscard]] std::optional<std::string> droppedAsset();
+
 /// @brief The ImGui drag-and-drop payload of a node of the scene: its index, a std::uint32_t.
 inline constexpr const char* kNodePayload = "AYLO_NODE";
 
