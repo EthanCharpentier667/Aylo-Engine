@@ -11,8 +11,10 @@
 
 #include <cstdint>
 #include <optional>
+#include <vector>
 
 #include "ScenePicture.hpp"
+#include "aylo/contract/renderer/drawing/Lines3D.hpp"
 #include "aylo/contract/renderer/drawing/Texture.hpp"
 #include "aylo/contract/renderer/view/ScenePreview.hpp"
 #include "aylo/ecs/entity/Entity.hpp"
@@ -51,6 +53,13 @@ void drawViewButton(EditorState& state);
 
 /// @brief Draws over @p picture the outlines of the colliders of what is selected, or of everything, as the user asked.
 void drawColliders(const EditorState& state, const Picture& picture);
+
+/// @return The lines, in the 3D world, of what each selected Camera3D sees.
+[[nodiscard]] std::vector<contract::renderer::Lines3D> cameraLines(const EditorState& state,
+                                                                   const contract::renderer::IRenderer& renderer);
+
+/// @brief Draws over @p picture, when it is 2D, the rectangle each selected Camera2D shows.
+void drawCameraFrames(const EditorState& state, const contract::renderer::IRenderer& renderer, const Picture& picture);
 
 /// @brief The picture of a camera of the scene in the corner of a panel's.
 struct CameraInset {
