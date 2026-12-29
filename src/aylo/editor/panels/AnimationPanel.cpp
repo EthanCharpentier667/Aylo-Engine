@@ -30,14 +30,19 @@
 #include "aylo/contract/renderer/drawing/Lines3D.hpp"
 #include "aylo/contract/renderer/drawing/Texture.hpp"
 #include "aylo/contract/renderer/view/ScenePreview.hpp"
-#include "core/asset/AssetFiles.hpp"
+#include "aylo/ecs/resource/Resources.hpp"
+#include "aylo/ecs/world/World.hpp"
+#include "core/asset/AssetId.hpp"
 #include "editor/EditorState.hpp"
 #include "editor/anim/AnimationPreview.hpp"
 #include "editor/gui/GuiMesh.hpp"
 #include "editor/gui/Text.hpp"
+#include "editor/gui/Theme.hpp"
 #include "editor/scene/EditorLight.hpp"
 #include "editor/scene/SceneCamera.hpp"
+#include "plugins/animation/AnimGraph.hpp"
 #include "plugins/capsule/format/CapsuleText.hpp"
+#include "plugins/mesh/MeshAssets.hpp"
 
 namespace aylo::editor::panels {
 
@@ -75,10 +80,39 @@ void closePreview(EditorState& state) {
     }
 }
 
+/// @return Whether the file shown holds no mesh: an armature and its clips, with nothing to see.
+bool isMeshless(const EditorState& state) {
+    const auto* meshes = state.world->getResources().get<plugins::mesh::MeshAssets>();
+    if (meshes == nullptr || !state.animationPreview) {
+        return false;
+    }
+    const plugins::mesh::MeshAssets::Entry* mesh =
+        meshes->get(core::asset::AssetId::fromPath(std::filesystem::path{state.animationPreview->source}));
+    return mesh != nullptr && mesh->state == plugins::mesh::MeshState::kFailed;
+}
+
+/// @brief Offers the clips of the other files the model shown is animated from: its own graph's, or else the graph's
+/// the Animator panel edits.
+void offerGraphClips(EditorState& state, anim::AnimationPreview& preview) {
+    if (const plugins::animation::AnimGraph* graph = anim::graphOf(*state.world, preview)) {
+        anim::addGraphClips(*state.world, preview, *graph);
+    } else if (const std::optional<GraphEditor> editor = graphEditorOf(state)) {
+        anim::addGraphClips(*state.world, preview, *editor->current);
+    }
+}
+
+/// @brief Plays the clip @p name of @p file (empty: the model's own) as the controls say.
+void play(EditorState& state, anim::AnimationPreview& preview, const std::string& name, const std::string& file) {
+    anim::playClip(*state.world, preview, name, state.animationLoop, state.animationSpeed, file);
+}
+
 /// @brief Shows the file @p path, a model or a capsule, in place of what was shown; says why not otherwise.
 void openPreview(EditorState& state, const std::string& path) {
     std::string error;
     std::optional<anim::AnimationPreview> opened;
+    // Animations dropped before their character: their clips stay, on it.
+    const std::string clipsBefore =
+        state.animationPreview && isMeshless(state) ? state.animationPreview->source : std::string{};
     if (plugins::capsule::format::isCapsuleFile(path)) {
         closePreview(state);
         opened = anim::previewCapsule(*state.world, path, error);
@@ -95,37 +129,95 @@ void openPreview(EditorState& state, const std::string& path) {
     }
     state.animationMessage.clear();
     state.animationPreview = std::move(opened);
-    if (!state.animationPreview->clips.empty()) {
-        anim::playClip(*state.world, *state.animationPreview, state.animationPreview->clips.front(),
-                       state.animationLoop, state.animationSpeed);
+    anim::AnimationPreview& preview = *state.animationPreview;
+    if (!clipsBefore.empty()) {
+        static_cast<void>(anim::addClips(*state.world, preview, clipsBefore));
+    }
+    offerGraphClips(state, preview);
+    if (!preview.clips.empty()) {
+        play(state, preview, preview.clips.front(), {});
+    } else if (!preview.added.empty()) {
+        play(state, preview, preview.added.front().names.front(), preview.added.front().file);
     }
 }
 
-/// @brief A model or a capsule dropped from the Assets panel on the last item.
-void acceptDrop(EditorState& state) {
-    if (!ImGui::BeginDragDropTarget()) {
+/// @brief Offers the clips of the file @p path on the model shown and plays the first; says why not otherwise.
+void addClips(EditorState& state, anim::AnimationPreview& preview, const std::string& path) {
+    state.animationMessage = kindOf(path, false) == AssetKind::kModel
+                                 ? anim::addClips(*state.world, preview, path)
+                                 : std::format("'{}' is not a file of animations", path);
+    const auto added = std::ranges::find(preview.added, path, &anim::AddedClips::file);
+    if (added != preview.added.end()) {
+        play(state, preview, added->names.front(), path);
+    }
+}
+
+/// @brief What a file dropped on the picture does: it is shown, unless its clips fit the model there: then the menu
+/// asks which of the two (drawDropMenu()).
+void dropOnPicture(EditorState& state, const std::string& path) {
+    if (!state.animationPreview || isMeshless(state) || kindOf(path, false) != AssetKind::kModel ||
+        path == state.animationPreview->source) {
+        openPreview(state, path);
         return;
     }
-    if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(kAssetPayload)) {
-        const std::string path = core::asset::normalizePath(std::filesystem::path{
-            std::string{static_cast<const char*>(payload->Data), static_cast<std::size_t>(payload->DataSize)}});
+    anim::AnimationPreview tried = *state.animationPreview;
+    if (!anim::addClips(*state.world, tried, path).empty()) {
         openPreview(state, path);
+        return;
     }
-    ImGui::EndDragDropTarget();
+    state.animationDropped = path;
+    ImGui::OpenPopup("##dropped");
 }
 
-/// @brief The clips of the model: a click plays one from its start.
+/// @brief The menu of a file dropped on the picture whose clips fit the model shown.
+void drawDropMenu(EditorState& state) {
+    if (!ImGui::BeginPopup("##dropped")) {
+        return;
+    }
+    const std::string path = state.animationDropped;
+    if (state.animationPreview &&
+        ImGui::MenuItem(std::format("Play its clips on {}", state.animationPreview->source).c_str())) {
+        addClips(state, *state.animationPreview, path);
+    }
+    if (ImGui::MenuItem(std::format("Show {} instead", path).c_str())) {
+        openPreview(state, path);
+    }
+    ImGui::EndPopup();
+}
+
+/// @brief The clips @p names of the file @p file (empty: the model's own): a click plays one from its start.
+void drawClipsOf(EditorState& state, anim::AnimationPreview& preview, const std::vector<std::string>& names,
+                 const std::string& file) {
+    ImGui::PushID(file.c_str());
+    for (const std::string& clip : names) {
+        if (ImGui::Selectable(clip.c_str(), clip == preview.clip && file == preview.clipFile)) {
+            play(state, preview, clip, file);
+        }
+    }
+    ImGui::PopID();
+}
+
+/// @brief The clips of the model, then those of each file dropped on the list.
 void drawClips(EditorState& state, anim::AnimationPreview& preview, float height) {
     ImGui::BeginChild("clips", ImVec2{kClipListWidth, height}, ImGuiChildFlags_Borders);
     if (preview.clips.empty()) {
         gui::textDisabled("No clip in this model");
     }
-    for (const std::string& clip : preview.clips) {
-        if (ImGui::Selectable(clip.c_str(), clip == preview.clip)) {
-            anim::playClip(*state.world, preview, clip, state.animationLoop, state.animationSpeed);
+    drawClipsOf(state, preview, preview.clips, {});
+    for (const anim::AddedClips& added : preview.added) {
+        ImGui::SeparatorText(std::filesystem::path{added.file}.filename().string().c_str());
+        if (ImGui::IsItemHovered()) {
+            gui::tooltip(added.file);
         }
+        drawClipsOf(state, preview, added.names, added.file);
     }
+    ImGui::PushTextWrapPos(0.0F);
+    gui::textDisabled("Drop a file of animations here to add its clips.");
+    ImGui::PopTextWrapPos();
     ImGui::EndChild();
+    if (const auto file = droppedAsset()) {
+        addClips(state, preview, *file);
+    }
 }
 
 /// @brief Play or pause, the time slider, the speed and the loop of the clip played.
@@ -207,8 +299,12 @@ void drawPicture(EditorState& state, contract::renderer::IRenderer& renderer) {
         return;
     }
     ImGui::Image(ImTextureRef{gui::toImGuiTexture(texture)}, available);
-    acceptDrop(state);
-    moveCamera(state, ImGui::IsItemHovered(), available.y);
+    const bool hovered = ImGui::IsItemHovered();
+    if (const auto file = droppedAsset()) {
+        dropOnPicture(state, *file);
+    }
+    drawDropMenu(state);
+    moveCamera(state, hovered, available.y);
 }
 }  // namespace
 
@@ -236,7 +332,9 @@ void drawAnimationPanel(EditorState& state, contract::renderer::IRenderer& rende
             gui::textDisabled(state.animationMessage);
         }
         ImGui::Dummy(ImGui::GetContentRegionAvail());
-        acceptDrop(state);
+        if (const auto file = droppedAsset()) {
+            openPreview(state, *file);
+        }
         ImGui::End();
         return;
     }
@@ -251,6 +349,9 @@ void drawAnimationPanel(EditorState& state, contract::renderer::IRenderer& rende
     if (!state.animationMessage.empty()) {
         ImGui::SameLine();
         gui::textDisabled(state.animationMessage);
+    }
+    if (isMeshless(state)) {
+        gui::textTone("This file has animations and no mesh: drop the character they move here.", gui::Tone::kWarning);
     }
     drawControls(state, preview);
     drawEventsTimeline(state, preview);

@@ -298,24 +298,25 @@ struct AYLO_EDITOR_API EditorState {
     /// The renderer's previews a panel asked for this frame, by panels::PreviewSlot.
     std::array<bool, contract::renderer::kMaxScenePreviews> previewsUsed{};
 
-    double lastTime{0.0};       ///< The platform's time at the previous frame, in seconds.
-    bool buildLayout{true};     ///< Whether the first frame docks the panels as by default, if no layout was kept.
-    bool dockActor{false};      ///< Whether focusActor's tab is new, so it docks next to the Game panel.
-    bool keepTabs{false};       ///< Whether this frame is the first: the tabs in front stay those of the layout.
-    int framesToFront{0};       ///< Frames before the Assets and the Scene panels come in front of a default layout.
-    bool resetLayout{false};    ///< Whether the next frame docks them as by default anyway.
-    bool showGame{true};        ///< Whether the Game panel is open.
-    bool showScene{true};       ///< Whether the Scene panel is open.
-    bool showHierarchy{true};   ///< Whether the Hierarchy panel is open.
-    bool showInspector{true};   ///< Whether the Inspector panel is open.
-    bool showAssets{true};      ///< Whether the Assets panel is open.
-    bool showStats{true};       ///< Whether the Stats panel is open.
-    bool showParticles{true};   ///< Whether the Particles panel is open.
-    bool showConsole{true};     ///< Whether the Console panel is open.
-    bool showServer{true};      ///< Whether the Server panel is open.
-    bool showPlugins{true};     ///< Whether the Plugins panel is open.
-    bool showBehaviours{true};  ///< Whether the Behaviours panel is open.
-    bool showAnimation{true};   ///< Whether the Animation panel is open.
+    double lastTime{0.0};          ///< The platform's time at the previous frame, in seconds.
+    bool buildLayout{true};        ///< Whether the first frame docks the panels as by default, if no layout was kept.
+    bool dockActor{false};         ///< Whether focusActor's tab is new, so it docks next to the Game panel.
+    bool keepTabs{false};          ///< Whether this frame is the first: the tabs in front stay those of the layout.
+    int framesToFront{0};          ///< Frames before the Assets and the Scene panels come in front of a default layout.
+    bool resetLayout{false};       ///< Whether the next frame docks them as by default anyway.
+    bool showGame{true};           ///< Whether the Game panel is open.
+    bool showScene{true};          ///< Whether the Scene panel is open.
+    bool showHierarchy{true};      ///< Whether the Hierarchy panel is open.
+    bool showInspector{true};      ///< Whether the Inspector panel is open.
+    bool showAssets{true};         ///< Whether the Assets panel is open.
+    bool showStats{true};          ///< Whether the Stats panel is open.
+    bool showParticles{true};      ///< Whether the Particles panel is open.
+    bool showConsole{true};        ///< Whether the Console panel is open.
+    bool showServer{true};         ///< Whether the Server panel is open.
+    bool showPlugins{true};        ///< Whether the Plugins panel is open.
+    bool showBehaviours{true};     ///< Whether the Behaviours panel is open.
+    bool showAnimation{true};      ///< Whether the Animation panel is open.
+    std::string animationDropped;  ///< A model dropped on the one shown: which of the two uses.
     std::optional<anim::AnimationPreview> animationPreview;  ///< The model the Animation panel shows; none: none.
     scene::SceneCamera animationCamera{.pivot = anim::kPreviewOrigin + glm::vec3{0.0F, 1.0F, 0.0F},
                                        .pitch = -0.25F,
