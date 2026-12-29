@@ -291,6 +291,11 @@ What the picture shows besides the world is chosen in the **View** button of the
 - The camera inset: what the selected `Camera2D` or `Camera3D` shows (`graphics::toView()`, as the graphics plugin does),
   in the proportions of the game's picture and with the game's lights.
 
+What a selected camera sees is drawn in the scene too (`scene/CameraGizmo`): `cameraFrustum()` gives the lines of a
+`Camera3D` (its near and far rectangles and the edges between them), added to those of the preview after the lights'
+(`scene/LightGizmos`); `cameraFrame()` gives the corners of a `Camera2D`, drawn with ImGui over the 2D picture. Both start
+from `graphics::toView()` and the size of the game's picture, so they are what the game shows, not a drawing of it.
+
 The grid is drawn a little farther from the camera than it is, along the rays of the camera, so it is where it should be
 on the screen and a floor at `y = 0` covers it: at the same depth, the two took turns as the camera moved.
 

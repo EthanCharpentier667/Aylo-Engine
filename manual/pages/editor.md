@@ -109,6 +109,11 @@ The **View** button chooses what the picture shows besides the scene:
 | **Every collider** | All of them. An outline does not follow the scale of the node: the body has none, so set the size of the collider |
 | **Editor light** | A sun and an ambient light that only the editor has. **Auto** uses them while the scene has no light of its own, so you see your models before you light them; **Always** uses them instead of your lights; **Never** shows the light of the game. Set where the sun is, its colour, its intensity and the ambient light |
 
+Select a camera and the scene also shows, in light gray lines, what it sees: a pyramid cut from `nearPlane` to
+`farPlane` for a `Camera3D` (a box when its `projection` is orthographic), a rectangle for a `Camera2D`. Turn the camera,
+or change its `fieldOfView`, and the lines follow. The far end of a new camera is 1000 units away: bring `farPlane` closer
+to see it whole.
+
 The handles follow the world's axes and change the entity's own `Transform3D` (or `Transform2D`): for a child of a
 turned parent, the move is along the parent's axes. A 3D entity is picked by a sphere as big as its scale, a 2D one
 by its origin.

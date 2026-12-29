@@ -10,6 +10,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -24,6 +25,7 @@
 
 #include "aylo/contract/platform/IPlatform.hpp"
 #include "aylo/contract/renderer/IRenderer.hpp"
+#include "aylo/contract/renderer/drawing/Lines3D.hpp"
 #include "aylo/contract/renderer/drawing/Texture.hpp"
 #include "aylo/contract/renderer/view/ScenePreview.hpp"
 #include "aylo/contract/renderer/view/View.hpp"
@@ -36,6 +38,7 @@
 #include "editor/gui/GuiMesh.hpp"
 #include "editor/gui/Text.hpp"
 #include "editor/panels/ScenePicture.hpp"
+#include "editor/scene/CameraGizmo.hpp"
 #include "editor/scene/ColliderOutline.hpp"
 #include "editor/scene/EditorLight.hpp"
 #include "editor/scene/Picking.hpp"
@@ -55,6 +58,7 @@ constexpr float kInsetSmallest = 60.0F;                         ///< Below this 
 constexpr float kInsetMargin = 12.0F;                           ///< Around it, in window units.
 constexpr ImU32 kColliderColor = IM_COL32(120, 230, 120, 230);  ///< The outline of a solid collider.
 constexpr ImU32 kSensorColor = IM_COL32(240, 200, 80, 230);     ///< The outline of a sensor.
+constexpr ImU32 kCameraColor = IM_COL32(217, 217, 217, 230);    ///< What a selected Camera2D shows.
 constexpr const char* kViewIcon = "\xEF\x81\xAE";               // Nerd Font (Font Awesome eye U+F06E, UTF-8 bytes)
 
 /// @return The entities of what is selected: while editing, those of the nodes; while playing, the one selected.
@@ -206,6 +210,41 @@ void drawColliders(const EditorState& state, const Picture& picture) {
             list.AddLine(picture.toWindow(picture.view2D->worldToScreen(outline.in2D.at(index))),
                          picture.toWindow(picture.view2D->worldToScreen(outline.in2D.at(index + 1))), color, 1.5F);
         }
+    }
+    list.PopClipRect();
+}
+
+std::vector<contract::renderer::Lines3D> cameraLines(const EditorState& state,
+                                                     const contract::renderer::IRenderer& renderer) {
+    const glm::vec2 game = gameViewSize(state, renderer);
+    std::vector<contract::renderer::Lines3D> lines;
+    for (const ecs::Entity entity : selectedEntities(state)) {
+        if (std::optional<contract::renderer::Lines3D> frustum =
+                scene::cameraFrustum(*state.world, entity, game.x / game.y)) {
+            lines.push_back(*std::move(frustum));
+        }
+    }
+    return lines;
+}
+
+void drawCameraFrames(const EditorState& state, const contract::renderer::IRenderer& renderer, const Picture& picture) {
+    if (!picture.view2D) {
+        return;
+    }
+    const glm::vec2 game = gameViewSize(state, renderer);
+    ImDrawList& list = *ImGui::GetWindowDrawList();
+    list.PushClipRect(picture.corner, ImVec2{picture.corner.x + picture.size.x, picture.corner.y + picture.size.y},
+                      true);
+    for (const ecs::Entity entity : selectedEntities(state)) {
+        const std::optional<std::array<glm::vec2, 4>> frame = scene::cameraFrame(*state.world, entity, game);
+        if (!frame) {
+            continue;
+        }
+        std::array<ImVec2, 4> corners;
+        std::ranges::transform(*frame, corners.begin(), [&](const glm::vec2 corner) {
+            return picture.toWindow(picture.view2D->worldToScreen(corner));
+        });
+        list.AddPolyline(corners.data(), static_cast<int>(corners.size()), kCameraColor, ImDrawFlags_Closed, 1.5F);
     }
     list.PopClipRect();
 }

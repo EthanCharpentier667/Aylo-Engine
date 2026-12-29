@@ -660,15 +660,17 @@ void drawToolRow(EditorState& state, scene::SceneCamera& camera) {
                           : "middle mouse or Alt + left: pan, wheel: zoom, F: frame");
 }
 
-/// @return The lines drawn over the 3D world: the grid, the gizmos of the lights, and while playing the skeleton of the
-/// selected entity, as its animator poses it.
-std::vector<contract::renderer::Lines3D> linesOf(const EditorState& state, const scene::SceneCamera& camera,
-                                                 bool alone) {
+/// @return The lines drawn over the 3D world: the grid, the gizmos of the lights, what the selected cameras see, and
+/// while playing the skeleton of the selected entity, as its animator poses it.
+std::vector<contract::renderer::Lines3D> linesOf(const EditorState& state,
+                                                 const contract::renderer::IRenderer& renderer,
+                                                 const scene::SceneCamera& camera, bool alone) {
     std::vector<contract::renderer::Lines3D> lines;
     if (state.showGrid) {
         lines = gridAround(camera, alone ? scene::kIsolatedOrigin3D : glm::vec3{0.0F});
     }
     std::ranges::move(scene::lightGizmos(*state.world), std::back_inserter(lines));
+    std::ranges::move(cameraLines(state, renderer), std::back_inserter(lines));
     if (state.play.isPlaying()) {
         std::ranges::move(anim::boneLines(*state.world, state.selected), std::back_inserter(lines));
     }
@@ -694,7 +696,7 @@ void drawSceneView(EditorState& state, contract::renderer::IRenderer& renderer, 
     Picture picture{.corner = ImGui::GetCursorScreenPos(), .size = available, .scale = scale};
     if (camera.mode == SceneMode::k3D && renderer.supports3D()) {
         preview.view3D = camera.view3D();
-        preview.lines = linesOf(state, camera, alone);
+        preview.lines = linesOf(state, renderer, camera, alone);
         preview.world2D = false;
         const std::optional<ecs::Entity> anchor =
             state.prefab ? std::optional{state.prefab->anchor} : std::optional<ecs::Entity>{};
@@ -725,6 +727,7 @@ void drawSceneView(EditorState& state, contract::renderer::IRenderer& renderer, 
         useEditKeys(state);
     }
     drawColliders(state, picture);
+    drawCameraFrames(state, renderer, picture);
     useGizmo(state, camera, picture, hovered);
     if (inset) {
         drawCameraInset(state, renderer, *inset);
