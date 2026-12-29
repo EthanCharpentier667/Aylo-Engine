@@ -107,8 +107,9 @@ struct FakeBackendState {
     std::vector<std::optional<glm::uvec2>> sceneSizeRequests;  ///< Every setSceneSize() call.
     std::optional<glm::uvec2> sceneSize;                       ///< What getSceneSize() returns: the last request.
     aylo::contract::renderer::TextureId sceneTexture;          ///< What getSceneTexture() returns.
-    bool drawsPictures{false};                                 ///< What supportsPictures() returns.
-    std::vector<aylo::contract::renderer::Picture> pictures;   ///< Every drawPicture() call.
+    aylo::contract::renderer::TextureId previewTexture;       ///< What getPreviewTexture() returns for a preview shown.
+    bool drawsPictures{false};                                ///< What supportsPictures() returns.
+    std::vector<aylo::contract::renderer::Picture> pictures;  ///< Every drawPicture() call.
     std::vector<std::vector<aylo::contract::renderer::MaterialId>>
         screenMaterials;  ///< Every setScreenMaterials() call.
     std::vector<std::vector<aylo::contract::renderer::ScreenEffectPass>>
@@ -204,6 +205,9 @@ class FakeRenderer : public aylo::contract::renderer::IRenderer {
         } else {
             _state->previews.erase(slot);
         }
+    }
+    [[nodiscard]] aylo::contract::renderer::TextureId getPreviewTexture(std::size_t slot) const override {
+        return _state->previews.contains(slot) ? _state->previewTexture : aylo::contract::renderer::TextureId{};
     }
     [[nodiscard]] bool supportsLights3D() const noexcept override { return _state->lights3D; }
     void setLights3D(std::span<const aylo::contract::renderer::Light3D> lights,
