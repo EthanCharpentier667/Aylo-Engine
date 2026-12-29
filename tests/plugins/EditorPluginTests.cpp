@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <fstream>
 #include <glm/ext/vector_float2.hpp>
+#include <glm/ext/vector_float3.hpp>
 #include <glm/ext/vector_uint2.hpp>
 #include <memory>
 #include <string>
@@ -245,6 +246,40 @@ TEST(EditorPlugin, LightsTheScenePanelWithItsOwnLightWhileTheWorldHasNone) {
     editor.app().getWorld().spawn(aylo::plugins::graphics::Light3D{});
     runFrames(editor, 1);
     EXPECT_FALSE(editor.state().previews.begin()->second.lighting);
+}
+
+namespace {
+/// @brief Drags @p button from @p from by @p by, a frame for each step a person's hand takes, then lets it go.
+/// @return Where the camera of the Scene panel, the only preview shown, is in the end.
+glm::vec3 cameraAfterDrag(EditorApp& editor, MouseButton button, glm::vec2 from, glm::vec2 by) {
+    editor.state().frames.push_back({event::MouseMoved{.position = from}});
+    runFrames(editor, 2);  // a panel is under the mouse once a frame has seen the mouse there
+    editor.state().frames.push_back({event::MouseButtonPressed{.button = button}});
+    editor.app().runFrame();
+    editor.state().frames.push_back({event::MouseMoved{.position = from + by, .delta = by}});
+    runFrames(editor, 2);
+    editor.state().frames.push_back({event::MouseButtonReleased{.button = button}});
+    runFrames(editor, 2);
+    return editor.state().previews.at(0).view3D->position;
+}
+}  // namespace
+
+TEST(EditorPlugin, MovesTheCameraOfAPictureOnlyWithADragBegunOnIt) {
+    EditorApp editor;
+    editor.state().previewTexture = {.index = 1, .generation = 1};
+    runFrames(editor, 12);  // the Scene panel comes in front of a default layout
+    ASSERT_EQ(editor.state().previews.size(), 1U);
+    ASSERT_TRUE(editor.state().previews.contains(0));
+    const glm::vec3 start = editor.state().previews.at(0).view3D->position;
+    const glm::vec2 onPicture{400.0F, 250.0F};
+    const glm::vec2 onHierarchy{60.0F, 300.0F};
+    // The middle button pressed in another panel is that panel's, over the picture too.
+    EXPECT_EQ(cameraAfterDrag(editor, MouseButton::kMiddle, onHierarchy, {20.0F, 40.0F}), start);
+    EXPECT_EQ(cameraAfterDrag(editor, MouseButton::kMiddle, onHierarchy, onPicture - onHierarchy), start);
+    // One that began on the picture goes on outside it.
+    const glm::vec3 panned = cameraAfterDrag(editor, MouseButton::kMiddle, onPicture, {30.0F, 0.0F});
+    EXPECT_NE(panned, start);
+    EXPECT_NE(cameraAfterDrag(editor, MouseButton::kMiddle, onPicture, onHierarchy - onPicture), panned);
 }
 
 TEST(EditorPlugin, GivesTheGameTheMouseOverItsPanelInTheScenePixels) {
