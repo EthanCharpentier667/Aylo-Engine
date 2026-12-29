@@ -12,6 +12,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "core/asset/AssetId.hpp"
 #include "editor/anim/AnimGraphEdit.hpp"
@@ -231,4 +232,75 @@ TEST(AnimGraphEdit, MarkersArePlacedMovedAndRemovedInTheirClipsSection) {
     anim::removeMarker(graph, section, step);
     anim::removeMarker(graph, section, 0);
     EXPECT_TRUE(graph.clips.empty());
+}
+
+TEST(AnimGraphEdit, TheClipsOfAFileBecomeAStateEach) {
+    AnimGraph graph = walk();
+    const std::vector<std::string> clips{"Armature|Walk", "Jump", "walk"};
+
+    EXPECT_EQ(anim::addClipStates(graph, 1, "characters/anims.glb", clips, glm::vec2{100.0F, 50.0F}), 3U);
+
+    const AnimGraph again = read(graph);
+    ASSERT_EQ(again.states.size(), 7U);
+    const auto walked = again.findState("Walk");  // without the armature's name
+    ASSERT_TRUE(walked);
+    EXPECT_EQ(again.states.at(*walked).clip, "Armature|Walk");
+    EXPECT_EQ(again.states.at(*walked).animationsPath, "characters/anims.glb");
+    EXPECT_EQ(again.states.at(*walked).layer, 1U);
+    EXPECT_EQ(again.states.at(*walked).place, std::optional{glm::vec2(100.0F, 50.0F)});
+    EXPECT_NE(again.states.at(*again.findState("Jump")).place, again.states.at(*walked).place);
+    EXPECT_TRUE(again.findState("walk 2"));                                      // "walk" is a state of the base layer
+    EXPECT_EQ(again.states.at(again.layers.at(1).states.front()).name, "rest");  // the entry state stays
+}
+
+TEST(AnimGraphEdit, AFileDroppedAgainAddsItsNewClipsOnly) {
+    AnimGraph graph = walk();
+    std::vector<std::string> clips{"Walk", "Jump"};
+    ASSERT_EQ(anim::addClipStates(graph, 0, "anims.glb", clips, {}), 2U);
+    graph = read(graph);
+    clips.emplace_back("Land");
+
+    EXPECT_EQ(anim::addClipStates(graph, 0, "anims.glb", clips, {}), 1U);
+    EXPECT_EQ(anim::addClipStates(graph, 0, "anims.glb", clips, {}), 0U);
+    EXPECT_TRUE(read(graph).findState("Land"));
+}
+
+TEST(AnimGraphEdit, AClipABlendPlaysGetsNoStateOfItsOwn) {
+    AnimGraph graph = walk();
+    ASSERT_EQ(anim::makeBlend(graph, 1), "");
+    graph.states.at(1).motions.front().animationsPath = "anims.glb";
+
+    EXPECT_EQ(anim::addClipStates(graph, 0, "anims.glb", std::vector<std::string>{"Walk"}, {}), 0U);
+}
+
+TEST(AnimGraphEdit, AMixamoClipIsNamedAfterItsFile) {
+    AnimGraph graph = walk();
+    const std::vector<std::string> clips{"mixamo.com"};
+
+    ASSERT_EQ(anim::addClipStates(graph, 0, "characters/jump.fbx", clips, {}), 1U);
+    ASSERT_EQ(anim::addClipStates(graph, 0, "characters/land.fbx", clips, {}), 1U);
+
+    EXPECT_TRUE(read(graph).findState("jump"));
+    EXPECT_TRUE(read(graph).findState("land"));
+}
+
+TEST(AnimGraphEdit, ANewGraphStartsInTheIdleClipOfTheFile) {
+    AnimGraph graph = readAnimGraph(anim::kNewGraph, "hero.animgraph");
+    const std::vector<std::string> clips{"Attack", "Armature|idle", "Walk"};
+
+    ASSERT_EQ(anim::addClipStates(graph, 0, "anims.glb", clips, {}), 3U);
+
+    const AnimGraph again = read(graph);
+    ASSERT_EQ(again.states.size(), 3U);  // its own state is gone
+    const auto first = again.findState("idle");
+    ASSERT_TRUE(first);
+    EXPECT_EQ(again.layers.front().states.front(), *first);
+    EXPECT_EQ(again.states.at(*first).clip, "Armature|idle");
+}
+
+TEST(AnimGraphEdit, AClipIsKeptWhenItsNewFileHasIt) {
+    const std::vector<std::string> clips{"Idle", "Walk"};
+    EXPECT_EQ(anim::clipAmong(clips, "Walk"), "Walk");
+    EXPECT_EQ(anim::clipAmong(clips, "Run"), "Idle");
+    EXPECT_EQ(anim::clipAmong({}, "Run"), "Run");  // not known
 }

@@ -49,6 +49,8 @@ class AnimationPreviewTest : public ::testing::Test {
   protected:
     void SetUp() override {
         folder.write("models/walker.glb", aylo::test::plugins::bytesOf(aylo::test::plugins::kRootWalkGlb));
+        folder.write("models/bar.glb", aylo::test::plugins::bytesOf(aylo::test::plugins::kSkinnedBarGlb));
+        folder.write("models/leg.glb", aylo::test::plugins::bytesOf(aylo::test::plugins::kLegGlb));
         folder.write("models/broken.glb", std::string_view{"not a model"});
         app.insertResource(aylo::plugins::AssetDirectory{.path = folder.root()});
         app.addPlugin(aylo::plugins::transform::TransformPlugin{});
@@ -240,4 +242,63 @@ TEST_F(AnimationPreviewTest, ADebuggedAnimatorShowsItsBonesAndWhereItsGraphIs) {
     ASSERT_NE(animator, nullptr);
     EXPECT_EQ(anim::cursorOf(world(), *animator, *read, 0).state, std::optional<std::size_t>{0});
     EXPECT_TRUE(anim::boneLines(world(), aylo::ecs::Entity{}).empty());
+}
+
+TEST_F(AnimationPreviewTest, TheClipsOfAnotherFilePlayOnTheModel) {
+    std::string error;
+    std::optional<anim::AnimationPreview> preview = anim::previewModel(world(), "models/bar.glb", error);
+    ASSERT_TRUE(preview) << error;
+    const std::vector<std::string> own = preview->clips;
+
+    EXPECT_EQ(anim::addClips(world(), *preview, "models/walker.glb"), "");
+    EXPECT_EQ(anim::addClips(world(), *preview, "models/walker.glb"), "");  // offered once
+
+    EXPECT_EQ(preview->clips, own);
+    ASSERT_EQ(preview->added.size(), 1U);
+    EXPECT_EQ(preview->added.front().names, (std::vector<std::string>{"Walk", "Turn"}));
+
+    anim::playClip(world(), *preview, "Walk", true, 1.0F, "models/walker.glb");
+    const Animator& animator = *world().getComponents().get<Animator>(preview->animated);
+    EXPECT_EQ(animator.animations, aylo::core::asset::AssetId::fromPath("models/walker.glb"));
+    EXPECT_EQ(animator.skeleton, aylo::core::asset::AssetId::fromPath("models/bar.glb"));
+    app.runFrame();
+    const auto* pose = world().getComponents().get<aylo::plugins::animation::AnimatorPose>(preview->animated);
+    ASSERT_NE(pose, nullptr);
+    ASSERT_EQ(pose->clips.size(), 1U);  // found in its file and bound to the bones of the model
+    EXPECT_NE(pose->clips.front()->bound.clip, nullptr);
+    EXPECT_NEAR(anim::lengthOf(world(), *preview), 25.0F / 24.0F, 1e-3F);
+}
+
+TEST_F(AnimationPreviewTest, AFileThatCannotAnimateTheModelSaysWhy) {
+    std::string error;
+    std::optional<anim::AnimationPreview> preview = anim::previewModel(world(), "models/leg.glb", error);
+    ASSERT_TRUE(preview) << error;
+
+    EXPECT_NE(anim::addClips(world(), *preview, "models/walker.glb").find("the same names"), std::string::npos);
+    EXPECT_NE(anim::addClips(world(), *preview, "models/broken.glb"), "");
+    EXPECT_NE(anim::addClips(world(), *preview, "models/none.glb"), "");
+    EXPECT_TRUE(preview->added.empty());
+
+    preview = anim::previewModel(world(), "models/walker.glb", error);
+    ASSERT_TRUE(preview) << error;
+    EXPECT_NE(anim::addClips(world(), *preview, "models/leg.glb").find("no animation"), std::string::npos);
+}
+
+TEST_F(AnimationPreviewTest, TheFilesOfAGraphAreOfferedWhenTheyFitTheModel) {
+    std::string error;
+    std::optional<anim::AnimationPreview> preview = anim::previewModel(world(), "models/bar.glb", error);
+    ASSERT_TRUE(preview) << error;
+    const auto graph = aylo::plugins::animation::readAnimGraph(R"([parameter name="speed" type=float]
+[state name="walk" clip="Walk" animations="models/walker.glb"]
+[state name="kick" clip="Kick" animations="models/broken.glb"]
+[state name="move" x="speed"]
+motion = { clip="Walk", x=0 }
+motion = { clip="Turn", x=1, animations="models/walker.glb" }
+)",
+                                                               "bar.animgraph");
+
+    anim::addGraphClips(world(), *preview, graph);
+
+    ASSERT_EQ(preview->added.size(), 1U);
+    EXPECT_EQ(preview->added.front().file, "models/walker.glb");
 }
