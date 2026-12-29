@@ -81,4 +81,10 @@ struct InnerNode {
                                                                  const plugins::capsule::CapsuleNode& instance,
                                                                  std::span<const std::uint32_t> path);
 
+/// @param disabled The id of aylo.Disabled.
+/// @return The node that switches @p node off: itself when it has aylo.Disabled, else the root of the capsule it
+/// instances, and so on, which is where to switch it on again. Nothing when it is active, whatever its parents are.
+[[nodiscard]] AYLO_EDITOR_API std::optional<InnerNode> findDisabled(const plugins::capsule::Capsules& capsules,
+                                                                    InnerNode node, ecs::ComponentId disabled);
+
 }  // namespace aylo::editor::scene
