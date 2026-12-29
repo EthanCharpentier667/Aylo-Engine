@@ -36,6 +36,7 @@
 #include "editor/EditorState.hpp"
 #include "editor/anim/AnimationPreview.hpp"
 #include "editor/gui/GuiMesh.hpp"
+#include "editor/gui/HeldMouse.hpp"
 #include "editor/gui/Text.hpp"
 #include "editor/gui/Theme.hpp"
 #include "editor/scene/EditorLight.hpp"
@@ -254,15 +255,13 @@ void moveCamera(EditorState& state, bool hovered, float viewHeight) {
     if (hovered && io.MouseWheel != 0.0F) {
         camera.dolly(io.MouseWheel);
     }
-    const bool dragging = ImGui::IsMouseDragging(ImGuiMouseButton_Right) ||
-                          ImGui::IsMouseDragging(ImGuiMouseButton_Middle) ||
-                          (io.KeyAlt && ImGui::IsMouseDragging(ImGuiMouseButton_Left));
-    if (!hovered && !dragging) {
-        return;
-    }
-    if (ImGui::IsMouseDown(ImGuiMouseButton_Right) || (io.KeyAlt && ImGui::IsMouseDown(ImGuiMouseButton_Left))) {
+    // Asked for each button, not only until one is held: each remembers its own press.
+    const bool left = gui::isHeldFrom(ImGuiMouseButton_Left, hovered);
+    const bool right = gui::isHeldFrom(ImGuiMouseButton_Right, hovered);
+    const bool middle = gui::isHeldFrom(ImGuiMouseButton_Middle, hovered);
+    if (right || (io.KeyAlt && left)) {
         camera.orbit(delta);
-    } else if (ImGui::IsMouseDown(ImGuiMouseButton_Middle)) {
+    } else if (middle) {
         camera.pan(delta, viewHeight);
     }
     if (hovered && ImGui::IsKeyPressed(ImGuiKey_F, false)) {

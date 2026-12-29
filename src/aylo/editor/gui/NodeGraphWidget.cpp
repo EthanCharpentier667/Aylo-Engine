@@ -20,6 +20,7 @@
 #include <span>
 #include <vector>
 
+#include "HeldMouse.hpp"
 #include "Theme.hpp"
 #include "editor/graph/NodeGraph.hpp"
 
@@ -127,7 +128,7 @@ graph::GraphEvents drawNodeGraph(const char* id, graph::NodeGraph& graph, std::v
         .leftDown = ImGui::IsMouseDown(ImGuiMouseButton_Left),
         .leftReleased = ImGui::IsMouseReleased(ImGuiMouseButton_Left),
         .rightClicked = hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right),
-        .middleDown = ImGui::IsMouseDown(ImGuiMouseButton_Middle),
+        .middleDown = isHeldFrom(ImGuiMouseButton_Middle, hovered),
         .drag = glm::vec2{io.MouseDelta.x, io.MouseDelta.y},
         .wheel = hovered ? io.MouseWheel : 0.0F,
         .additive = io.KeyShift || io.KeyCtrl,

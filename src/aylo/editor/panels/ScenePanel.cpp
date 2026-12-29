@@ -46,6 +46,7 @@
 #include "editor/EditorState.hpp"
 #include "editor/anim/AnimationDebug.hpp"
 #include "editor/gui/GuiMesh.hpp"
+#include "editor/gui/HeldMouse.hpp"
 #include "editor/gui/Text.hpp"
 #include "editor/scene/EditorLight.hpp"
 #include "editor/scene/Extent.hpp"
@@ -321,8 +322,11 @@ void drawGizmo(ImDrawList& list, GizmoTool tool, std::span<const GizmoHandle> ha
 bool moveCamera(const EditorState& state, scene::SceneCamera& camera, const Picture& picture, bool hovered) {
     const ImGuiIO& io = ImGui::GetIO();
     const glm::vec2 delta{io.MouseDelta.x, io.MouseDelta.y};
-    const bool flying = camera.mode == SceneMode::k3D && ImGui::IsMouseDown(ImGuiMouseButton_Right) &&
-                        (hovered || ImGui::IsMouseDragging(ImGuiMouseButton_Right));
+    // Asked for each button, not only until one is held: each remembers its own press.
+    const bool left = gui::isHeldFrom(ImGuiMouseButton_Left, hovered);
+    const bool right = gui::isHeldFrom(ImGuiMouseButton_Right, hovered);
+    const bool middle = gui::isHeldFrom(ImGuiMouseButton_Middle, hovered);
+    const bool flying = camera.mode == SceneMode::k3D && right;
     if (flying) {
         camera.look(delta);
         glm::vec3 direction{0.0F};
@@ -334,14 +338,10 @@ bool moveCamera(const EditorState& state, scene::SceneCamera& camera, const Pict
             static_cast<float>(ImGui::IsKeyDown(ImGuiKey_W)) - static_cast<float>(ImGui::IsKeyDown(ImGuiKey_S));
         camera.fly(direction, io.DeltaTime, io.KeyShift);
     }
-    if (!hovered && !ImGui::IsMouseDragging(ImGuiMouseButton_Middle) &&
-        !ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
-        return flying;
-    }
-    if (ImGui::IsMouseDown(ImGuiMouseButton_Middle)) {
+    if (middle) {
         camera.pan(delta, picture.size.y);
     }
-    if (io.KeyAlt && ImGui::IsMouseDown(ImGuiMouseButton_Left) && !state.sceneDrag) {
+    if (io.KeyAlt && left && !state.sceneDrag) {
         if (camera.mode == SceneMode::k3D) {
             camera.orbit(delta);
         } else {
