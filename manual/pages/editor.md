@@ -160,7 +160,8 @@ scene looks as it will.
 
 | To | Do |
 |---|---|
-| Select a node | Click it in the Hierarchy |
+| Select a node | Click it in the Hierarchy or in the **Scene** view: the Hierarchy unfolds and scrolls to it |
+| Select what is inside an instance | Unfold the instance in the Hierarchy; or click it in the **Scene** view, then click the part you want. The Inspector shows it, and F frames it. To change it, double-click its row: its capsule opens |
 | Select several nodes | Ctrl+click adds a node to the selection or takes it out; Shift+click selects every row between the last node you clicked and this one |
 | Create an object | Right-click where there is no node, or a node to put the object below it; or the **Create** menu (see [Create objects](#create-objects)) |
 | Create an empty node | **Create empty** in the same menus |
