@@ -463,6 +463,10 @@ is edited in place in `AnimGraphAssets`, so the animators running it follow at o
   one step while the button is held. A connection adds a transition with `exit=1`, valid at once. A node's id comes from the
   state's name: when an edit, an undo or a redo renames it, `keepNodeSelected()` selects the node it has now
   (`anim::nodeAfter()`).
+- **A text field** (`graphTextField()`) gives what was typed at Enter or a click elsewhere. A click that selects another
+  node leaves the field in the same frame, so the inspector shows what it did for that frame
+  (`EditorState::graphTyping`): the name goes to the state it was typed for. The field of a mask's bone also takes what
+  was typed at Escape. Next to it, `pickBone()` lists the bones of the model shown (`anim::boneNamesOf()`) with a search.
 - **A model file dropped on the graph** gives a state per clip to the layer shown (`anim::addClipStates()`): each names
   its clip and its file, a clip the layer plays from that file already is left out, and the untouched state of a new
   graph (`anim::kNewGraph`) gives way to them. Dropped on the panel with no graph open, it makes the graph next to the
