@@ -617,7 +617,8 @@ The panel has three parts:
   conditions that test it.
 - **The graph**, in the middle: one tab per layer (**+** adds a layer), each state a box, each transition an arrow.
   The entry state (the one an animator starts in) is yellow, a blend state is marked `(blend)`. **Any state** stands
-  for `from="*"`: an arrow from it may pass from every state of the layer.
+  for `from="*"`: an arrow from it may pass from every state of the layer. Drag the boxes, **Any state** too, where you
+  want them: their places are saved in the file.
 - **The inspector**, on the right: the state or the transition you clicked; with nothing selected, the layer (its
   weight, mode and mask) and the graph (its default fade and root bone).
 
@@ -656,8 +657,8 @@ as its `speed` grows. These values are the game's, so the panel shows them and d
 edit the graph, and the character follows the change at once. In the Scene panel, the selected character's skeleton
 is drawn over its model, each bone a line from its parent.
 
-The editor keeps where you put each state in the file, as `editorX` and `editorY` on its `[state]` line; the game
-ignores them. Saving writes the whole file again in a fixed order, so the comments and the layout of a file written by
+The editor keeps where you put each state in the file, as `editorX` and `editorY` on its `[state]` line, and where you
+put **Any state** on the `[layer]` line (`[animgraph]` for the base layer); the game ignores them. Saving writes the whole file again in a fixed order, so the comments and the layout of a file written by
 hand are not kept.
 
 ## Pitfalls
