@@ -62,7 +62,10 @@ void main() {
     WORLD_POSITION = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 #pragma aylo_main
     const vec4 ayloWorld = MODEL_MATRIX * vec4(VERTEX, 1.0);
-    gl_Position = ayloFrame.viewProjection * ayloWorld;
+    // From the camera first, then turned and projected: far from the world's origin, its coordinates are big numbers whose
+    // small differences a float loses, and surfaces close to each other show through. The subtraction keeps them.
+    const vec3 ayloFromCamera = mat3(MODEL_MATRIX) * VERTEX + (MODEL_MATRIX[3].xyz - ayloFrame.cameraPosition.xyz);
+    gl_Position = ayloFrame.projection * vec4(mat3(ayloFrame.view) * ayloFromCamera, 1.0);
     ayloWorldOut = ayloWorld.xyz;
     ayloLocalOut = VERTEX;
     ayloUvOut = UV;
