@@ -8,6 +8,7 @@
 #include "AssetRenaming.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <filesystem>
 #include <format>
 #include <optional>
@@ -198,34 +199,33 @@ void followInEditor(EditorState& state, const refactor::AssetRename& rename, con
     }
 }
 
-/// @return Why @p text cannot be the name of what is at @p from, to be at @p to; "": it can.
-std::string whyNot(const EditorState& state, const std::filesystem::path& from, const std::filesystem::path& to,
-                   std::string_view text) {
-    if (text.empty() || text == "." || text == ".." || text.find_first_of("/\\\"'`#") != std::string_view::npos) {
-        return std::format("'{}' cannot be a name", text);
-    }
+/// @return Why what is at @p from cannot go to @p to; "": it can.
+std::string whyNot(const EditorState& state, const std::filesystem::path& from, const std::filesystem::path& to) {
     std::error_code error;
     // The same file under another case, where the disk does not tell them apart, is no other file.
     if (std::filesystem::exists(to, error) && !std::filesystem::equivalent(from, to, error)) {
         return std::format("{} exists already", to.filename().string());
     }
     if (state.play.isPlaying()) {
-        return "Stop the game before renaming a file";
+        return "Stop the game before renaming or moving a file";
     }
     if (const std::string_view unsaved = state.getUnsavedDocument(); !unsaved.empty()) {
-        return std::format("Save {} first: a rename writes the files that name this one", unsaved);
+        return std::format("Save {} first: this writes the files that name this one", unsaved);
     }
     return {};
 }
 
 /// @brief Says in the Console what @p report holds, and sums it up on the status line.
 void tell(EditorState& state, const refactor::AssetRename& rename, const refactor::RenameReport& report) {
+    const std::filesystem::path to{rename.to};
+    const bool renamed = to.filename() != std::filesystem::path{rename.from}.filename();
+    const char* const verb = renamed ? "Renamed" : "Moved";
     state.status =
-        std::format("Renamed {} to {}: {}", rename.from, std::filesystem::path{rename.to}.filename().string(),
+        std::format("{} {} to {}: {}", verb, rename.from, renamed ? to.filename().string() : rename.to,
                     report.changed.empty() ? std::string{"no other file named it"}
                                            : std::format("{} file{} changed (see the Console)", report.changed.size(),
                                                          report.changed.size() == 1 ? "" : "s"));
-    say(state, std::format("[editor] Renamed {} to {}", rename.from, rename.to));
+    say(state, std::format("[editor] {} {} to {}", verb, rename.from, rename.to));
     for (const refactor::RenameReport::Changed& changed : report.changed) {
         say(state, std::format("[editor]   {}: {} name{} changed", changed.path, changed.count,
                                changed.count == 1 ? "" : "s"));
@@ -234,32 +234,21 @@ void tell(EditorState& state, const refactor::AssetRename& rename, const refacto
         say(state, std::format("[editor]   error: could not write {}, which names it", path));
     }
     for (const std::string& path : report.mentions) {
-        say(state, std::format("[editor]   warning: {} still has the old name in its text: look at it", path));
+        say(state, std::format("[editor]   warning: {} may still name it where it was: look at it", path));
     }
 }
-}  // namespace
 
-std::string shownName(std::string_view name, AssetKind kind) {
-    // A file of an unknown kind keeps it: nothing else says what it is.
-    const std::string stem = std::filesystem::path{name}.stem().string();
-    return kind == AssetKind::kFolder || kind == AssetKind::kOther || stem.empty() ? std::string{name} : stem;
-}
-
-bool renameAsset(EditorState& state, AssetRoot root, const std::string& relative, std::string_view text) {
+/// @brief Gives the file or the folder @p relative of @p root the path @p destination, and has everything that names it
+/// follow.
+/// @return Whether it was done; if not, the status line says why.
+bool relocate(EditorState& state, AssetRoot root, const std::string& relative, const std::string& destination) {
     const bool inAssets = root == AssetRoot::kAssets;
     const std::filesystem::path& base = inAssets ? state.assets : state.scripts;
     const std::filesystem::path from = base / relative;
+    const std::filesystem::path to = base / destination;
     std::error_code error;
     const bool folder = std::filesystem::is_directory(from, error);
-    std::string name{text};
-    if (const std::string extension = from.extension().string(); !folder && !name.ends_with(extension)) {
-        name += extension;
-    }
-    const std::filesystem::path to = from.parent_path() / name;
-    if (to == from) {
-        return false;
-    }
-    if (std::string problem = whyNot(state, from, to, text); !problem.empty()) {
+    if (std::string problem = whyNot(state, from, to); !problem.empty()) {
         state.refuse(std::move(problem));
         return false;
     }
@@ -272,15 +261,71 @@ bool renameAsset(EditorState& state, AssetRoot root, const std::string& relative
     const refactor::AssetRename rename{
         .where = inAssets ? refactor::GameFolder::kAssets : refactor::GameFolder::kScripts,
         .from = relative,
-        .to = to.lexically_relative(base).generic_string(),
+        .to = destination,
         .folder = folder};
     const refactor::RenameReport report = refactor::updateReferences(state.assets.parent_path(), rename);
     if (inAssets) {
         followInEditor(state, rename, capsulesOf(state, rename, report));
     }
-    state.assetSelected = moved(rename, state.assetSelected);
+    if (state.assetRoot == root) {
+        state.assetSelected = moved(rename, state.assetSelected);
+        state.assetFolder = moved(rename, state.assetFolder);
+    }
     tell(state, rename, report);
     return true;
+}
+}  // namespace
+
+std::string shownName(std::string_view name, AssetKind kind) {
+    // A file of an unknown kind keeps it: nothing else says what it is.
+    const std::string stem = std::filesystem::path{name}.stem().string();
+    return kind == AssetKind::kFolder || kind == AssetKind::kOther || stem.empty() ? std::string{name} : stem;
+}
+
+bool renameAsset(EditorState& state, AssetRoot root, const std::string& relative, std::string_view text) {
+    const std::filesystem::path from = (root == AssetRoot::kAssets ? state.assets : state.scripts) / relative;
+    std::error_code error;
+    std::string name{text};
+    if (const std::string extension = from.extension().string();
+        !std::filesystem::is_directory(from, error) && !name.ends_with(extension)) {
+        name += extension;
+    }
+    if (name == from.filename().string()) {
+        return false;
+    }
+    if (text.empty() || text == "." || text == ".." || text.find_first_of("/\\\"'`#") != std::string_view::npos) {
+        state.refuse(std::format("'{}' cannot be a name", text));
+        return false;
+    }
+    return relocate(state, root, relative, (std::filesystem::path{relative}.parent_path() / name).generic_string());
+}
+
+bool canMoveAsset(std::string_view relative, std::string_view folder) {
+    return !relative.empty() && folder != relative && !folder.starts_with(std::string{relative} + "/") &&
+           std::filesystem::path{relative}.parent_path() != std::filesystem::path{folder};
+}
+
+std::size_t moveAssets(EditorState& state, AssetRoot root, const std::vector<std::string>& paths,
+                       const std::string& folder) {
+    std::size_t done = 0;
+    for (const std::string& path : paths) {
+        const bool carried =
+            std::ranges::any_of(paths, [&path](const std::string& other) { return path.starts_with(other + "/"); });
+        if (carried || !canMoveAsset(path, folder)) {
+            continue;
+        }
+        const std::filesystem::path to = std::filesystem::path{folder} / std::filesystem::path{path}.filename();
+        if (!relocate(state, root, path, to.generic_string())) {
+            return done;
+        }
+        ++done;
+    }
+    if (done > 1) {
+        state.status =
+            std::format("Moved {} files to {} (see the Console)", done,
+                        folder.empty() ? std::string{root == AssetRoot::kAssets ? "assets" : "scripts"} : folder);
+    }
+    return done;
 }
 
 }  // namespace aylo::editor::panels

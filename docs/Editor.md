@@ -365,6 +365,9 @@ Dear ImGui empties a drag-and-drop payload in `EndDragDropTarget()` once it is d
 
 ## Renaming a file
 
+A move is a rename to another folder: `panels::moveAssets()` and `renameAsset()` share one path, and a folder moved takes
+what it holds.
+
 A file is named by its path everywhere, so `panels::renameAsset()` (`panels/AssetRenaming.cpp`) renames the file or the
 folder and what names it. `refactor::updateReferences()` (`refactor/AssetRename.cpp`, no ImGui, no world) reads the text
 files of `assets/` and `scripts/` and `project.luau`, and replaces a **quoted string** that is, whole, the old path: from
@@ -372,12 +375,20 @@ its root, relative to the file that holds it, or as a `require` writes it (`@scr
 (an animation of a model) stays. A text that only mentions the name is left alone and counted in
 `RenameReport::mentions`, for the Console to say it.
 
+A file that changed folder also names its neighbours from further: `refactor::followMove()` rewrites the names relative
+to its old folder (the buffers of a `.gltf`, an `#include`, a `require("./x")`) when they lead to a file, before the
+replacement above.
+
+The Assets panel drags a file of the assets as `kAssetPayload`, which every target of the editor takes, and a folder or
+a script as a payload of its own; `EditorState::assetsDragged` holds what is carried. The folders of the grid and of the
+tree, the path bar and the empty space take the drop (`acceptDrop()`), and the move is done once the panel is drawn.
+
 What is open follows without being saved: the text of each unsaved capsule goes through the same replacement, is read
 back, and stays unsaved. When the renamed file is itself open in a tab, the editor closes and opens again
 (`restoreEditor()`). The undo steps of the capsules that changed are forgotten, as they hold the old name, and
 `Capsules::forgetAssetPath()` stops the old path from being loaded again.
 
-Refused, with the reason in the status: a name with a `/`, a name another file has, a rename while playing, or while a
+Refused, with the reason in the status: a name with a `/`, a name another file has, a rename or a move while playing, or while a
 material, an effect or an animation graph is not saved.
 
 ## Pictures of the assets

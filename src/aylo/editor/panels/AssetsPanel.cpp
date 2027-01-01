@@ -49,6 +49,8 @@ namespace aylo::editor::panels {
 
 namespace {
 namespace capsule = plugins::capsule;
+constexpr const char* kMovePayload =
+    "AYLO_MOVE";  ///< What a folder or a script dragged carries: the panel alone takes it.
 constexpr const char* kPopup = "Asset##popup";  ///< The popup every action of the panel goes through.
 constexpr float kMinIcon = 32.0F;               ///< The smallest icon the slider gives, in pixels.
 constexpr float kMaxIcon = 128.0F;              ///< The biggest.
@@ -131,15 +133,48 @@ bool ensureLoaded(EditorState& state, const std::string& path) {
     return true;
 }
 
-/// @brief A node of the Hierarchy dropped on the last item: saved as a capsule in @p folder of the assets, at once
-/// under the node's name, or asking for another name when a file has it.
-void acceptNodeDrop(EditorState& state, AssetRoot root, const std::string& folder) {
-    if (root != AssetRoot::kAssets || !ImGui::BeginDragDropTarget()) {
+/// @brief Starts to drag the last item, the file or folder @p relative of @p root shown as @p label, when the mouse
+/// does: to a folder of the panel, or, for a file of the assets, to a field, the Scene or the Hierarchy.
+void dragItem(EditorState& state, AssetRoot root, const std::string& relative, bool isFolder,
+              const std::string& label) {
+    if (!ImGui::BeginDragDropSource()) {
+        return;
+    }
+    state.assetsDragged = {relative};
+    state.assetsDraggedRoot = root;
+    if (root == AssetRoot::kAssets && !isFolder) {
+        ImGui::SetDragDropPayload(kAssetPayload, relative.data(), relative.size());
+    } else {
+        ImGui::SetDragDropPayload(kMovePayload, nullptr, 0);
+    }
+    ImGui::TextUnformatted(label.c_str());
+    ImGui::EndDragDropSource();
+}
+
+/// @return Whether the files dragged from the panel, if any are, can be dropped in @p folder of @p root.
+bool takesDragged(const EditorState& state, AssetRoot root, const std::string& folder) {
+    const ImGuiPayload* held = ImGui::GetDragDropPayload();
+    return held != nullptr && (held->IsDataType(kAssetPayload) || held->IsDataType(kMovePayload)) &&
+           root == state.assetsDraggedRoot &&
+           std::ranges::any_of(state.assetsDragged,
+                               [&folder](const std::string& path) { return canMoveAsset(path, folder); });
+}
+
+/// @brief What is dropped on the last item, which shows @p folder of @p root: files and folders of the panel are moved
+/// there; a node of the Hierarchy is saved there as a capsule, at once under its name, or asking for another name when
+/// a file has it.
+void acceptDrop(EditorState& state, AssetRoot root, const std::string& folder) {
+    const bool takes = takesDragged(state, root, folder);
+    if ((root != AssetRoot::kAssets && !takes) || !ImGui::BeginDragDropTarget()) {
         return;
     }
     std::uint32_t node = 0;
     if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(kNodePayload)) {
         std::memcpy(&node, payload->Data, sizeof(node));  // before the end of the target, which empties the payload
+    }
+    if (takes && (ImGui::AcceptDragDropPayload(kAssetPayload) != nullptr ||
+                  ImGui::AcceptDragDropPayload(kMovePayload) != nullptr)) {
+        state.assetsDroppedIn = folder;  // later: the panel is drawing the folders
     }
     ImGui::EndDragDropTarget();
     const capsule::Capsule* edited = editedCapsule(state);
@@ -297,7 +332,8 @@ void drawTree(EditorState& state, AssetRoot root, const std::filesystem::path& f
         if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) {
             enter(state, root, relative);
         }
-        acceptNodeDrop(state, root, relative);
+        dragItem(state, root, relative, true, label);
+        acceptDrop(state, root, relative);
         if (ImGui::BeginPopupContextItem()) {
             folderItemMenu(state, root, relative, name);
             ImGui::EndPopup();
@@ -329,6 +365,7 @@ void drawPathBar(EditorState& state) {
         if (ImGui::SmallButton(label.c_str())) {
             target = path;
         }
+        acceptDrop(state, state.assetRoot, path);
         ImGui::PopID();
     };
     crumb(rootName(state.assetRoot), "");
@@ -457,13 +494,9 @@ void drawItem(EditorState& state, const std::filesystem::directory_entry& entry,
         gui::tooltip(std::format("{}: {}/{}{}", labelOf(kind), rootName(root), relative, problem));
     }
     if (isFolder) {
-        acceptNodeDrop(state, root, relative);
+        acceptDrop(state, root, relative);
     }
-    if (inAssets && !isFolder && ImGui::BeginDragDropSource()) {
-        ImGui::SetDragDropPayload(kAssetPayload, relative.data(), relative.size());
-        ImGui::TextUnformatted(std::format("{}  {}", toUtf8(iconOf(kind)), relative).c_str());
-        ImGui::EndDragDropSource();
-    }
+    dragItem(state, root, relative, isFolder, std::format("{}  {}", toUtf8(iconOf(kind)), relative));
     itemMenu(state, root, relative, name, kind);
 
     const ImVec2 iconMin{min.x + ((cell.x - state.assetIconSize) * 0.5F), min.y + 4.0F};
@@ -547,7 +580,7 @@ void drawExplorer(EditorState& state) {
                 if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) {
                     enter(state, root, "");
                 }
-                acceptNodeDrop(state, root, "");
+                acceptDrop(state, root, "");
                 if (ImGui::BeginPopupContextItem()) {
                     folderMenu(state, root, "");
                     ImGui::EndPopup();
@@ -568,7 +601,7 @@ void drawExplorer(EditorState& state) {
         drawGrid(state);
     }
     ImGui::EndChild();
-    acceptNodeDrop(state, state.assetRoot, state.assetFolder);  // anywhere in the content but on a folder of it
+    acceptDrop(state, state.assetRoot, state.assetFolder);  // anywhere in the content but on a folder of it
     ImGui::EndTable();
 }
 
@@ -823,6 +856,9 @@ void drawAssetsPanel(EditorState& state) {
             ImGui::TextUnformatted("The game has no assets folder.");
         } else {
             drawExplorer(state);
+        }
+        if (const auto folder = std::exchange(state.assetsDroppedIn, std::nullopt)) {
+            static_cast<void>(moveAssets(state, state.assetsDraggedRoot, state.assetsDragged, *folder));
         }
         drawPopup(state);
     }

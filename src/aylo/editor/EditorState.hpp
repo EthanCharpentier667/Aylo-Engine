@@ -256,7 +256,10 @@ struct AYLO_EDITOR_API EditorState {
     AssetRoot assetRoot{AssetRoot::kAssets};        ///< The folder the Assets panel browses.
     bool openAssetPopup{false};                     ///< Whether the popup opens at the end of the panel.
     std::string assetFolder;                        ///< The folder the Assets panel shows, in assetRoot; "": the root.
-    std::string assetSelected;                      ///< The file or folder selected in the Assets panel; "": none.
+    std::vector<std::string> assetsDragged;  ///< The files and folders dragged from the panel, in assetsDraggedRoot.
+    AssetRoot assetsDraggedRoot{AssetRoot::kAssets};  ///< The folder they are in.
+    std::optional<std::string> assetsDroppedIn;  ///< The folder they were dropped in: moved once the panel is drawn.
+    std::string assetSelected;                   ///< The file or folder selected in the Assets panel; "": none.
     std::string inspectedAsset;  ///< The file the Inspector shows, in the assets; "": none (a node or an entity).
     panels::AssetKind inspectedKind{panels::AssetKind::kOther};  ///< What that file is.
     std::optional<InspectorLock> inspectorLock;  ///< What the Inspector is locked on; none: it shows what is selected.
