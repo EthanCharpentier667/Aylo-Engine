@@ -30,12 +30,14 @@
 #include "aylo/contract/platform/event/Event.hpp"
 #include "aylo/contract/renderer/IRenderer.hpp"
 #include "aylo/ecs/app/App.hpp"
+#include "aylo/ecs/entity/Entity.hpp"
 #include "aylo/ecs/resource/Resources.hpp"
 #include "aylo/ecs/schedule/RunMode.hpp"
 #include "aylo/ecs/schedule/Schedules.hpp"
 #include "core/layout/Layout.hpp"
 #include "core/system/CacheDirectory.hpp"
 #include "editor/EditorSession.hpp"
+#include "editor/anim/AnimationHold.hpp"
 #include "editor/gui/GuiContext.hpp"
 #include "editor/gui/GuiInput.hpp"
 #include "editor/gui/GuiMesh.hpp"
@@ -281,6 +283,8 @@ void runFrame(EditorState& state, contract::platform::IPlatform& platform, contr
     panels::endEditStep(state);
     panels::keepEditor(state);
     state.session->online.update(*state.supervisor);
+    anim::holdAnimators(*state.world, state.play.isPlaying(),
+                        state.animationPreview ? state.animationPreview->animated : ecs::Entity{});
     ImGui::Render();
     ImDrawData& drawData = *ImGui::GetDrawData();
     gui::updateTextures(drawData, renderer);
@@ -338,6 +342,8 @@ void EditorPlugin::build(ecs::App& app) {
     state->textEditor = _options.textEditor.empty() ? shell::defaultTextEditor() : _options.textEditor;
     state->scriptEntries = _options.scriptEntries;
     scene::addHoldActorSystem(app);
+    anim::addHoldAnimatorsSystems(app);
+    anim::holdAnimators(app.getWorld(), state->play.isPlaying(), ecs::Entity{});
     ecs::Resources& resources = app.getWorld().getResources();
     // The graphics plugin, which this one requires, inserted both hooks; they live and die with this App.
     resources.getMut<plugins::graphics::PlatformEventFilter>()->filter =
