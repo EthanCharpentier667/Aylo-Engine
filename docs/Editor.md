@@ -262,7 +262,12 @@ game's camera). Its parts are plain code the tests drive without a window:
   a `GlobalTransform3D` (half its largest scale, at least 0.25); `pick2D()` takes the `GlobalTransform2D` origin nearest
   the mouse within 16 pixels. `entityOfNode()` and `nodeOfEntity()` go between the edited capsule's nodes and their
   entities, from the root the capsule spawned (its `CapsuleInstance`, not nested) down by the nodes' names; an entity
-  inside an instance of another capsule gives the instance's node.
+  inside an instance of another capsule gives the instance's node. `pickedNodeOf()` and `entityOfPicked()` go on inside
+  it, with the path of `scene::findInner()`. A click on what is inside an instance selects the instance; a click on the
+  instance selected goes in it (`panels::selectEntity()`): `pickUnder3D()` takes the part whose origin is nearest the ray,
+  since the spheres of the parts cover each other. What is inside is read only, so it has no gizmo.
+- **The Hierarchy follows**: when the selection is not the one it showed last (`EditorState::revealed`), it unfolds the
+  rows above it (`scene::isAbove()` inside an instance) and scrolls to it, once, in the scene's tree and in the world's.
 - `scene/Gizmo`: the handles in panel pixels, `hitGizmo()`, and `dragGizmo()` / `dragGizmo2D()`, which turn a mouse move
   along (move, scale) or across (rotate) a handle into a new Transform. `followGizmo()` / `followGizmo2D()` move the
   other selected nodes as the dragged one moved: around their own origin, or with a center (`GizmoPivot::kCenter`, the

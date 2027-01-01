@@ -92,6 +92,7 @@ std::uint32_t toPixels(float length, float scale) {
 struct Selection {
     ecs::Entity entity;                 ///< The entity the gizmo moves.
     std::optional<std::uint32_t> node;  ///< While editing, its node.
+    bool movable{true};                 ///< False: inside an instance, whose capsule it is moved in.
 };
 
 /// @return Whether @p node is the root of the actor shown alone, which stays at its anchor (scene::Isolation).
@@ -119,27 +120,14 @@ std::optional<Selection> selectionOf(EditorState& state) {
     if (capsule == nullptr || !state.selectedNode) {
         return std::nullopt;
     }
+    if (const std::optional<ecs::Entity> inner = state.getSelectedInnerEntity()) {
+        return Selection{.entity = *inner, .movable = false};
+    }
     const std::optional<ecs::Entity> entity = scene::entityOfNode(*state.world, *capsule, *state.selectedNode);
     if (!entity) {
         return std::nullopt;
     }
     return Selection{.entity = *entity, .node = state.selectedNode};
-}
-
-/// @brief Selects @p entity: itself while playing, its node while editing.
-void select(EditorState& state, std::optional<ecs::Entity> entity) {
-    state.inspectNoAsset();
-    if (state.play.isPlaying()) {
-        state.selected = entity.value_or(ecs::Entity{});
-        return;
-    }
-    const plugins::capsule::Capsule* capsule = editCapsule(state);
-    if (capsule == nullptr) {
-        return;
-    }
-    const std::optional<std::uint32_t> node =
-        entity ? scene::nodeOfEntity(*state.world, *capsule, *entity) : std::nullopt;
-    state.selectNodes(node ? std::span{&*node, 1} : std::span<const std::uint32_t>{});
 }
 
 /// @return The other nodes selected than the one the gizmo shows, with their entities and transforms, to move along:
@@ -460,6 +448,26 @@ void moveDragged(EditorState& state, const SceneDrag& drag, glm::vec2 mouse) {
     }
 }
 
+/// @brief Selects what is under the mouse in @p picture: a click on the instance selected already goes inside it.
+void clickPicture(EditorState& state, const Picture& picture) {
+    const glm::vec2 pixels = picture.toPixels(ImGui::GetIO().MousePos);
+    std::optional<ecs::Entity> hit;
+    if (picture.view3D) {
+        hit = scene::pick3D(*state.world, *picture.view3D, pixels);
+        const plugins::capsule::Capsule* capsule = state.play.isPlaying() ? nullptr : editCapsule(state);
+        const auto node = hit && capsule != nullptr ? scene::nodeOfEntity(*state.world, *capsule, *hit) : std::nullopt;
+        if (node && *node != 0 && node == state.selectedNode) {
+            if (const auto root = scene::entityOfNode(*state.world, *capsule, *node)) {
+                const auto under = scene::pickUnder3D(*state.world, *picture.view3D, pixels, *root);
+                hit = under ? under : hit;
+            }
+        }
+    } else if (picture.view2D) {
+        hit = scene::pick2D(*state.world, *picture.view2D, pixels, kPickTolerance * picture.scale);
+    }
+    selectEntity(state, hit);
+}
+
 /// @brief The gizmo and the click: grabs a handle, drags it, or selects what is under the mouse.
 void useGizmo(EditorState& state, const scene::SceneCamera& camera, const Picture& picture, bool hovered) {
     ImDrawList& list = *ImGui::GetWindowDrawList();
@@ -469,7 +477,7 @@ void useGizmo(EditorState& state, const scene::SceneCamera& camera, const Pictur
     std::size_t count = 0;
     // The root of an actor alone has nowhere to go: it turns and scales only.
     const bool held = selection && isHeldRoot(state, selection->node) && state.gizmoTool == GizmoTool::kMove;
-    const auto handles = selection && !held
+    const auto handles = selection && selection->movable && !held
                              ? handlesOf(camera, picture, placeOf(state, *selection, picture.view3D.has_value()), count)
                              : std::nullopt;
     const std::span<const GizmoHandle> shown =
@@ -513,12 +521,7 @@ void useGizmo(EditorState& state, const scene::SceneCamera& camera, const Pictur
         }
         return;
     }
-    const glm::vec2 pixels = picture.toPixels(io.MousePos);
-    if (picture.view3D) {
-        select(state, scene::pick3D(*state.world, *picture.view3D, pixels));
-    } else if (picture.view2D) {
-        select(state, scene::pick2D(*state.world, *picture.view2D, pixels, kPickTolerance * picture.scale));
-    }
+    clickPicture(state, picture);
 }
 
 /// @brief Holds the material @p path over the picture: the model under the mouse wears it already.
@@ -564,7 +567,8 @@ void acceptAssetDrop(EditorState& state, const scene::SceneCamera& camera, const
     const glm::vec2 pixels = picture.toPixels(ImGui::GetIO().MousePos);
     if (std::filesystem::path{path}.extension() == ".material") {
         settleMaterial(state, true);  // the scene changes, and what it shows follows
-        select(state, picture.view3D ? scene::pick3D(*state.world, *picture.view3D, pixels) : std::nullopt);
+        state.selectNodes({});        // the model itself, not what is inside it
+        selectEntity(state, picture.view3D ? scene::pick3D(*state.world, *picture.view3D, pixels) : std::nullopt);
         if (!state.selectedNode) {
             state.refuse("Drop a material on a model");
             return;

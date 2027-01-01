@@ -44,6 +44,7 @@
 #include "editor/scene/History.hpp"
 #include "editor/scene/Isolation.hpp"
 #include "editor/scene/ObjectTemplates.hpp"
+#include "editor/scene/Picking.hpp"
 #include "editor/scene/SceneCamera.hpp"
 #include "editor/scene/Timeline.hpp"
 #include "editor/server/ServerPanelState.hpp"
@@ -117,6 +118,16 @@ struct InnerSelection {
     plugins::capsule::CapsuleId capsule;  ///< The capsule edited, which has the instance.
     std::uint32_t instance{0};            ///< The node of it that is the instance.
     std::vector<std::uint32_t> path;      ///< The way to the node from there (scene::findInner()).
+};
+
+/// @brief What the Hierarchy showed selected last: when the selection is another, it unfolds and scrolls to it once,
+/// and the user may fold it again.
+struct RevealedSelection {
+    std::optional<plugins::capsule::CapsuleId> capsule;  ///< The capsule edited; none while playing.
+    std::optional<std::uint32_t> node;                   ///< Its node.
+    std::vector<std::uint32_t> path;                     ///< The way inside it, when it is an instance.
+    ecs::Entity entity;                                  ///< The entity, while playing.
+    bool operator==(const RevealedSelection& other) const = default;
 };
 
 /// @brief The "Active" box of a node that belongs to a capsule the scene instances, changed in the Inspector and not
@@ -215,6 +226,7 @@ struct AYLO_EDITOR_API EditorState {
     std::optional<plugins::capsule::CapsuleId> focusActor;  ///< The actor whose tab to bring to the front next frame.
     std::optional<std::uint32_t> selectedNode;              ///< The node of the edited capsule the Inspector shows.
     std::optional<NodeSelection> alsoSelected;              ///< The other nodes selected (Ctrl+click, Shift+click).
+    RevealedSelection revealed;                             ///< What the Hierarchy unfolded to show last.
     std::optional<InnerSelection> selectedInner;            ///< The node inside the instance selected; none: itself.
     std::optional<ActiveChange> activeChange;  ///< What the box of the node shown waits to apply; none: as it is.
     std::string openNext;  ///< The capsule the Inspector's buttons open alone, once it is drawn; "": none.
@@ -369,6 +381,11 @@ struct AYLO_EDITOR_API EditorState {
     /// @brief Selects the instance @p instance of the edited capsule, and the node @p path leads to inside it
     /// (scene::findInner()): the one the Inspector shows.
     void selectInner(std::uint32_t instance, std::span<const std::uint32_t> path);
+    /// @return The node inside an instance that is selected, as scene::entityOfPicked() takes it; nothing when a node
+    /// of the capsule edited is, or none.
+    [[nodiscard]] std::optional<scene::PickedNode> getSelectedInner() const;
+    /// @return Its entity, or nothing.
+    [[nodiscard]] std::optional<ecs::Entity> getSelectedInnerEntity() const;
     /// @brief Opens the Game panel if it is closed, puts its tab in front and gives it the keyboard: a game played is
     /// meant to be seen and to get its keys.
     void showGameInFront() noexcept;

@@ -115,6 +115,20 @@ void EditorState::selectInner(const std::uint32_t instance, const std::span<cons
     }
 }
 
+std::optional<scene::PickedNode> EditorState::getSelectedInner() const {
+    if (!selectedInner || selectedInner->capsule != getEdited() || selectedInner->instance != selectedNode) {
+        return std::nullopt;
+    }
+    return scene::PickedNode{.node = selectedInner->instance, .path = selectedInner->path};
+}
+
+std::optional<ecs::Entity> EditorState::getSelectedInnerEntity() const {
+    const auto inner = getSelectedInner();
+    const auto* capsules = std::as_const(*world).getResources().get<plugins::capsule::Capsules>();
+    const auto* capsule = inner && capsules != nullptr ? capsules->find(*getEdited()) : nullptr;
+    return capsule != nullptr ? scene::entityOfPicked(*world, *capsules, *capsule, *inner) : std::nullopt;
+}
+
 bool EditorState::isEditedUnsaved() const noexcept {
     const auto edited = getEdited();
     return edited && std::ranges::find(unsaved, *edited) != unsaved.end();

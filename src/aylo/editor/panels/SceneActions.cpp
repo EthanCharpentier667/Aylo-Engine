@@ -212,6 +212,28 @@ scene::Placement placeInRoot(const EditorState& state, const scene::Placement& w
     return place;
 }
 
+void selectEntity(EditorState& state, std::optional<ecs::Entity> entity) {
+    state.inspectNoAsset();
+    if (state.play.isPlaying()) {
+        state.selected = entity.value_or(ecs::Entity{});
+        return;
+    }
+    const capsule::Capsule* edited = editedCapsule(state);
+    if (edited == nullptr) {
+        return;
+    }
+    const auto* capsules = std::as_const(*state.world).getResources().get<capsule::Capsules>();
+    const std::optional<scene::PickedNode> picked =
+        entity ? scene::pickedNodeOf(*state.world, *capsules, *edited, *entity) : std::nullopt;
+    if (!picked) {
+        state.selectNodes({});
+    } else if (!picked->path.empty() && state.getSelectedNodes() == std::vector{picked->node}) {
+        state.selectInner(picked->node, picked->path);
+    } else {
+        state.selectNodes(std::array{picked->node});
+    }
+}
+
 const capsule::Capsule* editedCapsule(const EditorState& state) {
     const auto edited = state.getEdited();
     const auto* capsules = state.world->getResources().get<capsule::Capsules>();
