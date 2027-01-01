@@ -14,6 +14,7 @@
 #include <glm/ext/vector_float3.hpp>
 #include <glm/ext/vector_float4.hpp>
 #include <glm/geometric.hpp>
+#include <glm/matrix.hpp>
 #include <vector>
 
 #include "aylo/contract/renderer/drawing/Light3D.hpp"
@@ -48,6 +49,39 @@ TEST(ShadowPlan, GivesASunOneMapPerCascadeOverTheShadowDistance) {
     EXPECT_LT(plan.tiles.at(0).depth.w, plan.tiles.at(1).depth.w);
     EXPECT_NEAR(plan.tiles.at(2).depth.w, 40.0F, 1e-3F);  // the last cascade ends at the distance
     EXPECT_FLOAT_EQ(plan.tiles.at(1).rect.x, 0.25F);      // 1024 texels: a 4 by 4 grid
+}
+
+TEST(ShadowPlan, WhatTheCameraSeesIsInItsCascade) {
+    const Environment3D environment{};
+    const std::vector<Light3D> suns{
+        kSun,
+        Light3D{.kind = LightKind3D::kDirectional, .direction = glm::vec3{-0.8F, -0.5F, 0.4F}, .castShadows = true},
+        Light3D{.kind = LightKind3D::kDirectional, .direction = glm::vec3{0.1F, -0.2F, 1.0F}, .castShadows = true}};
+    const float slope = std::tan(1.0472F * 0.5F);
+    for (const glm::vec3& eye : {glm::vec3{0.0F}, glm::vec3{3.0F, 2.0F, -7.0F}, glm::vec3{-240.0F, 12.0F, 380.0F}}) {
+        for (const glm::vec3& forward : {glm::vec3{0, 0, -1}, glm::vec3{1, -0.3F, 0.5F}, glm::vec3{-0.6F, -0.9F, 1}}) {
+            const ShadowCamera camera{.view = glm::lookAt(eye, eye + forward, glm::vec3{0, 1, 0}),
+                                      .verticalFov = 1.0472F,
+                                      .aspect = 16.0F / 9.0F};
+            const glm::mat4 toWorld = glm::inverse(camera.view);
+            const ShadowPlan plan = planShadows(suns, environment, camera);
+            ASSERT_EQ(plan.tiles.size(), suns.size() * plan.cascades);
+            for (std::size_t index = 0; index < plan.tiles.size(); ++index) {
+                const float depth = plan.tiles.at(index).depth.w * 0.99F;  // just before the cascade ends
+                for (const float x : {-0.98F, 0.0F, 0.98F}) {
+                    for (const float y : {-0.98F, 0.0F, 0.98F}) {
+                        const glm::vec4 seen =
+                            toWorld * glm::vec4{x * slope * camera.aspect * depth, y * slope * depth, -depth, 1.0F};
+                        const glm::vec4 clip = plan.tiles.at(index).viewProjection * seen;
+                        EXPECT_LE(std::abs(clip.x), 1.0F) << "cascade " << index;
+                        EXPECT_LE(std::abs(clip.y), 1.0F) << "cascade " << index;
+                        EXPECT_GE(clip.z, 0.0F) << "cascade " << index;
+                        EXPECT_LE(clip.z, 1.0F) << "cascade " << index;
+                    }
+                }
+            }
+        }
+    }
 }
 
 TEST(ShadowPlan, APointLightHasSixMapsAndASpotOneLookingAlongIt) {
