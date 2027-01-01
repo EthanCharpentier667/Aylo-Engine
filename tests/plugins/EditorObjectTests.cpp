@@ -47,6 +47,7 @@
 #include "editor/scene/CameraCheck.hpp"
 #include "editor/scene/Instance.hpp"
 #include "editor/scene/ObjectTemplates.hpp"
+#include "editor/scene/Picking.hpp"
 #include "editor/scene/SceneCamera.hpp"
 #include "editor/scene/SceneEdit.hpp"
 #include "plugins/AssetDirectory.hpp"
@@ -540,6 +541,65 @@ TEST_F(EditorInstanceTest, FindsTheNodesInsideAnInstance) {
     EXPECT_FALSE(scene::findInner(all, node("crate"), std::array{7U}));
     EXPECT_FALSE(scene::findInner(all, node("crate"), std::array{1U, 1U}));  // the lid instances nothing
     EXPECT_FALSE(scene::findInner(all, node("crate"), {}));
+}
+
+TEST_F(EditorInstanceTest, AClickSelectsTheInstanceThenWhatIsInsideIt) {
+    app->runFrame();  // the scene with its instances
+    aylo::ecs::World& world = app->getWorld();
+    const capsule::Capsules& all = *std::as_const(world).getResources().get<capsule::Capsules>();
+    const std::uint32_t crate = *level().findNode("crate");
+    const auto lid = scene::entityOfPicked(world, all, level(), {.node = crate, .path = {1}});
+    ASSERT_TRUE(lid);
+    EXPECT_EQ(scene::nodeOfEntity(world, level(), *lid), crate);
+    const auto picked = scene::pickedNodeOf(world, all, level(), *lid);
+    ASSERT_TRUE(picked);
+    EXPECT_EQ(picked->node, crate);
+    EXPECT_EQ(picked->path, std::vector<std::uint32_t>{1});
+
+    panels::selectEntity(*editor, *lid);
+    EXPECT_EQ(editor->selectedNode, crate);
+    EXPECT_FALSE(editor->selectedInner);
+    panels::selectEntity(*editor, *lid);
+    ASSERT_TRUE(editor->getSelectedInner());
+    EXPECT_EQ(editor->getSelectedInner()->path, std::vector<std::uint32_t>{1});
+    EXPECT_EQ(editor->getSelectedInnerEntity(), *lid);
+
+    // Something a script spawned under the lid has no node: it stands for the lid.
+    const aylo::ecs::Entity spawned = world.spawn(Transform3D{});
+    world.setParent(spawned, *lid);
+    EXPECT_EQ(scene::pickedNodeOf(world, all, level(), spawned)->path, std::vector<std::uint32_t>{1});
+
+    panels::selectEntity(*editor, std::nullopt);
+    EXPECT_FALSE(editor->selectedNode);
+    EXPECT_FALSE(editor->getSelectedInnerEntity());
+}
+
+TEST_F(EditorInstanceTest, FindsAPartOfAnInstanceOfAnInstance) {
+    // actors/stack.actor: a crate with a flag on it.
+    ASSERT_EQ(scene::createCapsuleFile(app->getWorld(), assets(), "actors/stack.actor"), std::nullopt);
+    const auto stackId = capsule::CapsuleId::fromPath("actors/stack.actor");
+    capsule::Capsule& stack = capsules()->edit(stackId);
+    const auto upper = scene::placeInstance(stack, *capsules(), components(), 0, "actors/crate.actor", {});
+    stack.addNode("Flag", upper);
+    ASSERT_TRUE(panels::changeScene(*editor, "Place", [&](capsule::Capsule& copy) {
+        return std::optional{
+            std::vector{scene::placeInstance(copy, *capsules(), components(), 0, "actors/stack.actor", {})}};
+    }));
+    const capsule::Capsules& all = *std::as_const(app->getWorld()).getResources().get<capsule::Capsules>();
+    app->runFrame();
+    const std::uint32_t placed = *level().findNode("stack");
+    const std::uint32_t flag = *all.find(stackId)->findNode("crate/Flag");
+    for (const std::vector<std::uint32_t>& path : {std::vector{upper}, std::vector{upper, 1U}, std::vector{flag}}) {
+        SCOPED_TRACE(path.back());
+        const auto entity = scene::entityOfPicked(app->getWorld(), all, level(), {.node = placed, .path = path});
+        ASSERT_TRUE(entity);
+        EXPECT_EQ(scene::pickedNodeOf(app->getWorld(), all, level(), *entity)->path, path);
+    }
+    const capsule::CapsuleNode& instance = node("stack");
+    EXPECT_TRUE(scene::isAbove(all, instance, std::array{upper}, std::array{upper, 1U}));  // the lid of the upper crate
+    EXPECT_TRUE(scene::isAbove(all, instance, std::array{upper}, std::array{flag}));
+    EXPECT_FALSE(scene::isAbove(all, instance, std::array{upper}, std::array{upper}));
+    EXPECT_FALSE(scene::isAbove(all, instance, std::array{flag}, std::array{upper, 1U}));
 }
 
 TEST_F(EditorInstanceTest, AppliesAChangeToTheCapsuleAndItsFile) {
