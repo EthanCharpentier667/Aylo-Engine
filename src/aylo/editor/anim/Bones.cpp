@@ -21,6 +21,7 @@
 #include "model/Skeleton.hpp"
 #include "plugins/animation/AnimationAssets.hpp"
 #include "plugins/animation/Bone.hpp"
+#include "plugins/capsule/Capsules.hpp"
 
 namespace aylo::editor::anim {
 
@@ -41,6 +42,14 @@ std::string boneNameOf(std::span<const std::string> bones, core::asset::AssetId 
     const auto found = std::ranges::find_if(
         bones, [bone](const std::string& name) { return plugins::animation::boneId(name) == bone; });
     return found != bones.end() ? *found : std::string{};
+}
+
+core::asset::AssetId chooseBone(ecs::World& world, const std::string& name) {
+    const core::asset::AssetId bone = plugins::animation::boneId(name);
+    if (auto capsules = world.getResources().getMut<plugins::capsule::Capsules>()) {
+        capsules->rememberAssetPath(bone, name);
+    }
+    return bone;
 }
 
 bool matchesSearch(std::string_view name, std::string_view search) {

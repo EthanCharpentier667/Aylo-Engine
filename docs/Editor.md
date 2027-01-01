@@ -612,7 +612,9 @@ a graph is not saved: the reload keeps the scenes only.
 `FieldEditor::editFields()` shows a reflected value field by field (`TypeInfo::fields`). It works on a byte copy of the
 value, which shares what the value owns (a list's elements): only plain fields are changed in it, and the caller writes
 it back whole (`Components::getMut()`) or copies it into the capsule (`ComponentValues::set()`, with the type's hooks).
-A list is shown and not edited. An asset field shows the path the capsules know it by (or the effect's name), lists the
+The `exposedBones` of an `aylo.Animator` is a list of its own (`editExposedBones()`): each bone by its name, picked among
+those of its `skeleton` (`anim::boneNamesOf()`, `pickBone()`), and marked when that model lacks it. `anim::chooseBone()`
+makes the capsules remember the name, so a saved capsule writes it. An asset field shows the path the capsules know it by (or the effect's name), lists the
 files it can hold, told by its name (`findAssetChoices()`: `mesh`, `texture`, `font`...), takes a file dropped from the
 Assets panel, and loads an image as a texture (`TextureAssets::load()`) so it shows at once.
 Parent, Children and CapsuleInstance are never shown, added or removed; in a scene, neither are Name (the node's name)

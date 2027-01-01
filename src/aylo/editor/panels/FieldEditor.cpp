@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "AssetChoices.hpp"
+#include "BoneField.hpp"
 #include "aylo/ecs/entity/Entity.hpp"
 #include "aylo/ecs/resource/Resources.hpp"
 #include "aylo/ecs/type/Field.hpp"
@@ -35,7 +36,11 @@
 #include "aylo/ecs/world/World.hpp"
 #include "core/asset/AssetFiles.hpp"
 #include "core/asset/AssetId.hpp"
+#include "editor/anim/Bones.hpp"
+#include "editor/gui/Text.hpp"
+#include "editor/gui/Theme.hpp"
 #include "plugins/AssetDirectory.hpp"
+#include "plugins/animation/Animator.hpp"
 #include "plugins/capsule/Capsule.hpp"
 #include "plugins/capsule/Capsules.hpp"
 #include "plugins/capsule/NodeReference.hpp"
@@ -46,6 +51,7 @@ namespace aylo::editor::panels {
 
 namespace {
 constexpr float kDragSpeed = 0.1F;      ///< How much a float changes per pixel of a drag.
+constexpr float kBoneShare = 0.6F;      ///< The part of the width the list of a bone takes.
 constexpr std::size_t kTextRoom = 256;  ///< How many more characters a text box takes than its text has.
 constexpr std::array<std::string_view, 5> kImageExtensions{".png", ".jpg", ".jpeg", ".bmp", ".tga"};
 
@@ -421,6 +427,67 @@ bool editList(ecs::World& world, const ecs::FieldInfo& field, std::span<std::byt
     }
     return changed;
 }
+
+/// @return What the bone @p bone is called: its name in @p bones, the one the capsule it was read from gave, or its id.
+std::string boneLabel(const ecs::World& world, std::span<const std::string> bones, core::asset::AssetId bone) {
+    if (std::string name = anim::boneNameOf(bones, bone); !name.empty()) {
+        return name;
+    }
+    return assetLabel(world, bone.value);
+}
+
+/// @brief Shows the bones an animator exposes by their names, each picked in the list of the bones of its skeleton,
+/// with a button to remove it, and a list to add one.
+/// @param field Animator::exposedBones, in @p value.
+bool editExposedBones(ecs::World& world, const ecs::FieldInfo& field, std::span<std::byte> value,
+                      std::span<const std::byte> base, BoneSearch& search) {
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): the caller's bytes are a live aylo.Animator
+    auto& animator = *reinterpret_cast<plugins::animation::Animator*>(value.data());
+    std::vector<core::asset::AssetId>& exposed = animator.exposedBones;
+    const bool open = ImGui::TreeNode(std::format("{} [{}]###{}", field.name, exposed.size(), field.name).c_str());
+    bool changed = resetMenu(field, value, base);
+    if (!open) {
+        return changed;
+    }
+    const std::vector<std::string> bones = anim::boneNamesOf(world, animator.skeleton);
+    std::optional<std::size_t> removed;
+    for (std::size_t item = 0; item < exposed.size(); ++item) {
+        ImGui::PushID(static_cast<int>(item));
+        if (ImGui::SmallButton("x")) {
+            removed = item;
+        }
+        ImGui::SameLine();
+        const std::string shown = boneLabel(world, bones, exposed.at(item));
+        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * kBoneShare);
+        if (const auto picked = pickBone("##bone", shown, bones, search)) {
+            exposed.at(item) = anim::chooseBone(world, *picked);
+            changed = true;
+        }
+        if (!bones.empty() && anim::boneNameOf(bones, exposed.at(item)).empty()) {
+            ImGui::SameLine();
+            gui::textTone("not in the model", gui::Tone::kWarning);
+        }
+        ImGui::PopID();
+    }
+    if (bones.empty()) {
+        gui::textDisabled("Give it a skeleton to pick the bones of");
+    } else {
+        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * kBoneShare);
+        if (const auto picked = pickBone("##addBone", "+ Add a bone", bones, search)) {
+            const core::asset::AssetId bone = anim::chooseBone(world, *picked);
+            if (std::ranges::find(exposed, bone) == exposed.end()) {
+                exposed.push_back(bone);
+                changed = true;
+            }
+        }
+    }
+    if (removed) {
+        exposed.erase(std::next(exposed.begin(), static_cast<std::ptrdiff_t>(*removed)));
+        changed = true;
+    }
+    ImGui::TreePop();
+    return changed;
+}
 }  // namespace
 
 std::optional<std::string> draggedAsset() {
@@ -515,12 +582,15 @@ void assignValue(const ecs::TypeInfo& type, std::span<std::byte> target, std::sp
 }
 
 bool editFields(ecs::World& world, const ecs::TypeInfo& type, std::span<std::byte> value,
-                const plugins::capsule::Capsule* capsule, std::span<const std::byte> base) {
+                const plugins::capsule::Capsule* capsule, std::span<const std::byte> base, BoneSearch* search) {
     bool changed = false;
     for (const ecs::FieldInfo& field : type.fields) {
         if (field.list != nullptr) {
             ImGui::PushID(field.name.c_str());
-            changed = editList(world, field, value, capsule, base) || changed;
+            const bool bones = search != nullptr && type.name == "aylo.Animator" && field.name == "exposedBones";
+            changed = (bones ? editExposedBones(world, field, value, base, *search)
+                             : editList(world, field, value, capsule, base)) ||
+                      changed;
             ImGui::PopID();
             continue;
         }

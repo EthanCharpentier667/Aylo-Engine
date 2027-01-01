@@ -14,6 +14,7 @@
 #include <string_view>
 #include <vector>
 
+#include "BoneField.hpp"
 #include "aylo/ecs/type/Field.hpp"
 #include "aylo/ecs/type/TypeInfo.hpp"
 #include "editor/Export.hpp"
@@ -104,9 +105,11 @@ AYLO_EDITOR_API void copyField(const ecs::FieldInfo& field, std::span<std::byte>
 /// @param capsule The capsule whose node @p value belongs to; null for a value of the world (an entity field is then
 /// shown, not edited).
 /// @param base A live value of the same type each field can be reset to, by its menu (a right-click); empty: no menu.
+/// The `exposedBones` of an aylo.Animator show the names of the bones of its `skeleton`, picked in a list of them.
+/// @param search What is typed in that list, kept between frames.
 /// @return Whether a field changed.
 AYLO_EDITOR_API bool editFields(ecs::World& world, const ecs::TypeInfo& type, std::span<std::byte> value,
                                 const plugins::capsule::Capsule* capsule = nullptr,
-                                std::span<const std::byte> base = {});
+                                std::span<const std::byte> base = {}, BoneSearch* search = nullptr);
 
 }  // namespace aylo::editor::panels
