@@ -426,7 +426,7 @@ its lifecycle in (`game.Spinner.Started`, `game.Spinner.Active`) never show.
 
 | Button | What it does |
 |---|---|
-| **Play** | Runs the game from the scene as it is now, saved or not |
+| **Play** | Runs the game from the scene as it is now, saved or not. The Game panel opens, comes in front and gets the keyboard |
 | **Pause** / **Resume** | Freezes the gameplay, or lets it go on |
 | **Step** | While paused: one frame, with one fixed tick |
 | **Stop** | Back to editing: everything spawned since Play goes, and the scene is spawned again as you left it |
@@ -440,8 +440,8 @@ While editing, and while paused, the gameplay waits: `FixedUpdate` and `Update` 
 Play.
 
 While playing, the Hierarchy shows every entity of the game, and the Inspector changes them as they run. Those changes
-are lost at Stop: they are for trying things. Click in the Game panel before you press the game's keys, or the keys go to
-the editor.
+are lost at Stop: they are for trying things. After a click in another panel the keys go to the editor: click in the Game
+panel to give them back to the game.
 
 | Input | The game gets it when |
 |---|---|
