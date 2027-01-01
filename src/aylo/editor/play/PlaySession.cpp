@@ -8,12 +8,16 @@
 #include "PlaySession.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "aylo/ecs/app/App.hpp"
+#include "aylo/ecs/component/Components.hpp"
 #include "aylo/ecs/entity/Entity.hpp"
+#include "aylo/ecs/hierarchy/Children.hpp"
 #include "aylo/ecs/resource/Resources.hpp"
 #include "aylo/ecs/schedule/Schedules.hpp"
 #include "aylo/ecs/world/World.hpp"
@@ -31,6 +35,26 @@ std::vector<ecs::Entity> entitiesOf(const ecs::World& world) {
     std::ranges::sort(entities, {}, &ecs::Entity::getBits);
     return entities;
 }
+
+/// @return The entities of the scene shown in @p world, but its root: every one under it.
+std::vector<ecs::Entity> sceneEntitiesOf(const ecs::World& world) {
+    const auto* loaded = world.getResources().get<plugins::capsule::LoadedCapsule>();
+    std::vector<ecs::Entity> entities;
+    const auto add = [&](const ecs::Entity parent) {
+        if (const auto* children = world.getComponents().get<ecs::Children>(parent)) {
+            entities.insert(entities.end(), children->entities.begin(), children->entities.end());
+        }
+    };
+    if (loaded == nullptr || !world.isAlive(loaded->root)) {
+        return entities;
+    }
+    add(loaded->root);
+    std::size_t next = 0;
+    while (next < entities.size()) {  // those added on the way have children too
+        add(entities.at(next++));
+    }
+    return entities;
+}
 }  // namespace
 
 bool PlaySession::isPlaying() const noexcept { return _playing; }
@@ -42,6 +66,7 @@ void PlaySession::play(ecs::App& app) {
         return;
     }
     _before = entitiesOf(app.getWorld());
+    _scene = sceneEntitiesOf(app.getWorld());
     _playing = true;
     app.getSchedules().setPaused(false);
 }
@@ -72,8 +97,15 @@ std::optional<std::string> PlaySession::stop(ecs::App& app, std::optional<plugin
         }
     }
     _before.clear();
+    const std::vector<ecs::Entity> made = std::exchange(_scene, {});
     if (!scene) {
         return std::nullopt;
+    }
+    // The scene is made again whole. Those the game took out of it are no longer under its root: they would stay.
+    for (const ecs::Entity entity : made) {
+        if (world.isAlive(entity)) {
+            static_cast<void>(world.despawn(entity));
+        }
     }
     const auto* loaded = world.getResources().get<plugins::capsule::LoadedCapsule>();
     if (loaded != nullptr && loaded->capsule == *scene && world.isAlive(loaded->root)) {
