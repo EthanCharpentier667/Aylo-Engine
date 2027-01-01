@@ -446,7 +446,7 @@ panel to give them back to the game.
 | Input | The game gets it when |
 |---|---|
 | Mouse move, click, wheel | The mouse is over the Game panel, or a button pressed there is still down. Its position is in the game's pixels, from the panel's top-left corner |
-| Keys and typed text | The Game panel has the focus (click it) and no field of the editor is being typed in |
+| Keys and typed text | The Game panel has the focus (click it) and no field of the editor is being typed in. While the game plays, the editor's shortcuts then wait: Ctrl+Z, Ctrl+S or Delete are the game's keys. **Pause**, **Stop** or a click in another panel gives them back to the editor |
 | Window size | The game sees a window as big as the panel: that is the size it draws for, and the one its `Resized` events give |
 | Captured cursor | The game plays (not paused) and the Game panel has the focus. Then every move and click goes to the game, wherever the hidden cursor is |
 
