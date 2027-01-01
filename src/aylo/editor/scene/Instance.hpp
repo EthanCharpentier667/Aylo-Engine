@@ -16,16 +16,14 @@
 #include <vector>
 
 #include "aylo/ecs/component/ComponentInfo.hpp"
+#include "aylo/ecs/component/ComponentTraits.hpp"
+#include "aylo/ecs/component/Components.hpp"
 #include "editor/Export.hpp"
 #include "plugins/capsule/Capsule.hpp"
 
 namespace aylo::plugins::capsule {
 class Capsules;
 }  // namespace aylo::plugins::capsule
-
-namespace aylo::ecs {
-class Components;
-}  // namespace aylo::ecs
 
 /// @brief What a node that instances a capsule shows: the components its capsule gives it, the ones it changes, and
 /// the nodes inside. The capsule's root gives the node its components; the node's own values replace them
@@ -45,6 +43,20 @@ namespace aylo::editor::scene {
 /// if that capsule gives it none.
 [[nodiscard]] AYLO_EDITOR_API std::optional<std::span<const std::byte>> inheritedValue(
     const plugins::capsule::Capsules& capsules, const plugins::capsule::CapsuleNode& node, ecs::ComponentId component);
+
+/// @return The component @p Component of @p node: its own, or the one the capsule it instances gives it; null when it
+/// has none.
+template <typename Component>
+[[nodiscard]] const Component* valueOf(const plugins::capsule::Capsules& capsules,
+                                       const plugins::capsule::CapsuleNode& node, const ecs::Components& components) {
+    if (const auto* own = node.values.template get<Component>(components)) {
+        return own;
+    }
+    const auto id = components.find(ecs::ComponentTraits<Component>::kName);
+    const auto inherited = id ? inheritedValue(capsules, node, *id) : std::nullopt;
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): a live value of that type, by its id
+    return inherited ? reinterpret_cast<const Component*>(inherited->data()) : nullptr;
+}
 
 /// @return Whether the component @p name only says where an instance is (a transform): each instance has its own, which
 /// is not a change of its capsule.

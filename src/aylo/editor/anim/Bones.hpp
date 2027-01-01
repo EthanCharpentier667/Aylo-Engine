@@ -19,9 +19,17 @@ namespace aylo::ecs {
 class World;
 }  // namespace aylo::ecs
 
+namespace aylo::model {
+struct Skeleton;
+}  // namespace aylo::model
+
 /// @brief The bones of a model by their names, which the panels offer where a component or a graph names one: an id is
 /// a hash, and nobody knows the names of a rig by heart.
 namespace aylo::editor::anim {
+
+/// @return The skeleton of the model file @p skeleton, its file read now if it was not; null when it is none, unknown
+/// or could not be read.
+[[nodiscard]] AYLO_EDITOR_API const model::Skeleton* skeletonOf(ecs::World& world, core::asset::AssetId skeleton);
 
 /// @return The names of the bones of the model file @p skeleton, a parent before its children, its file read now if it
 /// was not; empty when it is none, unknown or could not be read.
