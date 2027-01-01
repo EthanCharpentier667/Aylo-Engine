@@ -7,11 +7,14 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include "editor/refactor/AssetRename.hpp"
 
@@ -90,6 +93,36 @@ TEST(AssetRename, ProjectLuauNamesItsEntriesWithoutTheAlias) {
     };
     EXPECT_EQ(project(R"(scripts.server = "shared/rules")", kModule), R"(scripts.server = "shared/laws")");
     EXPECT_EQ(project(R"(scene = "materials/red.material")", kMaterial), R"(scene = "materials/brick.material")");
+}
+
+TEST(AssetRename, AFileMovedGoesOnNamingItsNeighbours) {
+    const auto among = [](std::vector<std::string> files) {
+        return [files = std::move(files)](const std::string& path) {
+            return std::ranges::find(files, path) != files.end();
+        };
+    };
+    const AssetRename model{.from = "props/chair.gltf", .to = "models/old/chair.gltf"};
+    const GameFile chair{.before = "props/chair.gltf", .after = "models/old/chair.gltf"};
+    const auto moved = refactor::followMove(R"("uri": "chair.bin", "uri": "wood.png", "it's", "props/rug.png")", chair,
+                                            model, among({"props/chair.bin", "props/rug.png"}));
+    // wood.png is no file, and a path from the assets is the same from everywhere.
+    EXPECT_EQ(moved.text, R"("uri": "../../props/chair.bin", "uri": "wood.png", "it's", "props/rug.png")");
+    EXPECT_EQ(moved.count, 1U);
+
+    const AssetRename script{.where = GameFolder::kScripts, .from = "shared/rules.luau", .to = "server/rules.luau"};
+    const GameFile rules{.where = GameFolder::kScripts, .before = "shared/rules.luau", .after = "server/rules.luau"};
+    EXPECT_EQ(refactor::followMove(R"(require("./math") require("../client/hud") require("@scripts/a") "math")", rules,
+                                   script, among({"shared/math.luau", "client/hud/init.luau", "a.luau"}))
+                  .text,
+              R"(require("../shared/math") require("../client/hud") require("@scripts/a") "math")");
+
+    // A folder takes its files along: they name each other as before, and what stayed behind from further.
+    const AssetRename folder{.from = "sea", .to = "shaders/sea", .folder = true};
+    const GameFile water{.before = "sea/water.glsl", .after = "shaders/sea/water.glsl"};
+    EXPECT_EQ(refactor::followMove(R"(#include "foam.glsl" #include "../noise.glsl")", water, folder,
+                                   among({"shaders/sea/foam.glsl", "noise.glsl"}))
+                  .text,
+              R"(#include "foam.glsl" #include "../../noise.glsl")");
 }
 
 TEST(AssetRename, WritesTheFilesOfTheGame) {
