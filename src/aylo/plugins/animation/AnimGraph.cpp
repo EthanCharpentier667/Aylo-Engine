@@ -449,6 +449,14 @@ void readMotions(const Section& section, const AnimGraph& graph, GraphState& sta
     }
 }
 
+/// @return Where the editor draws what @p fields are of: their `editorX` and `editorY`, one alone counting the other as
+/// 0; none without them.
+std::optional<glm::vec2> placeFrom(const Fields& fields) {
+    const std::optional<float> left = fields.number("editorX");
+    const std::optional<float> top = fields.number("editorY");
+    return left || top ? std::optional{glm::vec2{left.value_or(0.0F), top.value_or(0.0F)}} : std::nullopt;
+}
+
 /// @brief Reads a `[state]` section into @p graph; the parameters of a blend are resolved later (resolveBlend()).
 void readState(const Section& section, AnimGraph& graph) {
     const Fields fields{section.attributes,
@@ -466,11 +474,7 @@ void readState(const Section& section, AnimGraph& graph) {
     state.id = AssetId::fromPath(std::filesystem::path{state.name});
     state.speed = fields.number("speed").value_or(1.0F);
     state.loop = fields.boolean("loop").value_or(true);
-    const std::optional<float> left = fields.number("editorX");
-    const std::optional<float> top = fields.number("editorY");
-    if (left || top) {
-        state.place = glm::vec2{left.value_or(0.0F), top.value_or(0.0F)};
-    }
+    state.place = placeFrom(fields);
     const bool blend = fields.find("x") != nullptr;
     if (!blend) {
         if (const Token* y = fields.find("y")) {
@@ -712,7 +716,7 @@ void readRagdoll(const Section& section, AnimGraph& graph) {
 /// @brief Reads a `[layer]` section into @p graph: the states after it are its own.
 void readLayer(const Section& section, AnimGraph& graph) {
     expectStates(graph, section.name);
-    const Fields fields{section.attributes, graph.path, "a layer", {"name", "mode", "weight"}};
+    const Fields fields{section.attributes, graph.path, "a layer", {"name", "mode", "weight", "editorX", "editorY"}};
     GraphLayer layer{.name = fields.requiredString("name", section.name, "a layer")};
     if (graph.findLayer(layer.name)) {
         fail(graph.path, section.name, std::format("a layer '{}' is already declared", layer.name));
@@ -725,6 +729,7 @@ void readLayer(const Section& section, AnimGraph& graph) {
     if (layer.weight < 0.0F || layer.weight > 1.0F) {
         fail(graph.path, *fields.find("weight"), "'weight' is from 0 to 1");
     }
+    layer.anyPlace = placeFrom(fields);
     readMask(section, graph, layer);
     graph.layers.push_back(std::move(layer));
 }
@@ -853,8 +858,10 @@ void readTransition(const Section& section, AnimGraph& graph) {
 
 /// @brief Reads the `[animgraph]` section into @p graph.
 void readHeader(const Section& section, AnimGraph& graph) {
-    const Fields fields{section.attributes, graph.path, "the animgraph section", {"format", "fade", "root"}};
+    const Fields fields{
+        section.attributes, graph.path, "the animgraph section", {"format", "fade", "root", "editorX", "editorY"}};
     graph.root = fields.string("root").value_or("");
+    graph.layers.front().anyPlace = placeFrom(fields);  // the base layer has no section of its own
     if (const std::optional<float> format = fields.number("format"); format && *format != 1.0F) {
         fail(graph.path, *fields.find("format"), "this engine reads format 1");
     }
@@ -897,6 +904,11 @@ std::string quotedString(std::string_view text) {
 /// @return ` key="text"`, or nothing when @p text is empty.
 std::string stringKey(std::string_view key, std::string_view text) {
     return text.empty() ? std::string{} : std::format(" {}={}", key, quotedString(text));
+}
+
+/// @return ` editorX=... editorY=...`, or nothing with no @p place.
+std::string placeText(const std::optional<glm::vec2>& place) {
+    return place ? std::format(" editorX={} editorY={}", place->x, place->y) : std::string{};
 }
 
 /// @return The name of the type @p type, as a `[parameter]` writes it.
@@ -951,9 +963,7 @@ void writeState(const AnimGraph& graph, const GraphState& state, std::string& te
     if (state.rootMotion) {
         text += " rootMotion=true";
     }
-    if (state.place) {
-        text += std::format(" editorX={} editorY={}", state.place->x, state.place->y);
-    }
+    text += placeText(state.place);
     text += "]\n";
     if (!state.isBlend()) {
         return;
@@ -982,6 +992,7 @@ void writeLayers(const AnimGraph& graph, std::string& text) {
             if (layer.weight != 1.0F) {
                 text += std::format(" weight={}", layer.weight);
             }
+            text += placeText(layer.anyPlace);
             text += "]\n";
             for (const std::string& subtree : layer.subtrees) {
                 text += std::format("mask = {{ subtree={} }}\n", quotedString(subtree));
@@ -1201,7 +1212,8 @@ AnimGraph readAnimGraph(std::string_view text, std::string_view path) {
 }
 
 std::string writeAnimGraph(const AnimGraph& graph) {
-    std::string text = std::format("[animgraph format=1 fade={}{}]\n", graph.fade, stringKey("root", graph.root));
+    std::string text = std::format("[animgraph format=1 fade={}{}{}]\n", graph.fade, stringKey("root", graph.root),
+                                   graph.layers.empty() ? std::string{} : placeText(graph.layers.front().anyPlace));
     if (!graph.parameters.empty()) {
         text += '\n';
         writeParameters(graph, text);
