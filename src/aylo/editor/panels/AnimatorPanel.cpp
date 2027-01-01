@@ -62,7 +62,6 @@ using animation::ParameterType;
 constexpr float kDragSpeed = 0.01F;      ///< How much a value changes per pixel of a drag.
 constexpr float kListShare = 0.2F;       ///< The share of the panel the parameters take.
 constexpr float kInspectorShare = 0.3F;  ///< The share of what is left the inspector takes.
-constexpr float kAnyStateGap = 220.0F;   ///< How far left of a layer's states its Any state node is.
 constexpr std::array<const char*, 4> kTypeNames{"float", "int", "bool", "trigger"};
 constexpr std::array<ParameterType, 4> kTypes{ParameterType::kFloat, ParameterType::kInt, ParameterType::kBool,
                                               ParameterType::kTrigger};
@@ -368,12 +367,8 @@ gui::Tone toneOf(const animation::GraphState& state, bool entry) {
 LayerView viewOf(const AnimGraph& graph, std::size_t layer, const anim::GraphCursor& cursor) {
     LayerView view;
     const std::vector<std::size_t>& states = graph.layers.at(layer).states;
-    glm::vec2 corner{FLT_MAX};
-    for (const std::size_t state : states) {
-        corner = glm::min(corner, anim::placeOf(graph, state));
-    }
     view.nodes.push_back(graph::GraphNode{
-        .id = anim::kAnyStateNode, .position = corner - glm::vec2{kAnyStateGap, 0.0F}, .label = "Any state"});
+        .id = anim::kAnyStateNode, .position = anim::anyStatePlaceOf(graph, layer), .label = "Any state"});
     view.looks.push_back(gui::NodeLook{.tone = gui::Tone::kMuted});
     for (const std::size_t state : states) {
         const animation::GraphState& read = graph.states.at(state);
@@ -432,15 +427,16 @@ void deleteSelected(const GraphEditor& editor, const LayerView& view, const grap
     });
 }
 
-/// @brief Puts the states the widget moved at their new places.
+/// @brief Puts the nodes the widget moved at their new places.
 void moveStates(const GraphEditor& editor, const LayerView& view, const graph::GraphEvents& events) {
     editGraph(editor, "Move states", [&](AnimGraph& graph) {
+        std::vector<anim::NodePlace> places;
         for (const graph::GraphNode& node : view.nodes) {
-            if (const auto state = anim::stateOfNode(graph, node.id);
-                state && std::ranges::find(events.moved, node.id) != events.moved.end()) {
-                graph.states.at(*state).place = node.position;
+            if (std::ranges::find(events.moved, node.id) != events.moved.end()) {
+                places.push_back(anim::NodePlace{.node = node.id, .place = node.position});
             }
         }
+        anim::placeNodes(graph, editor.state->animatorLayer, places);
         return true;
     });
 }

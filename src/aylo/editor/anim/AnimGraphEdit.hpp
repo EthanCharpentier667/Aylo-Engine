@@ -58,6 +58,23 @@ struct GraphCheck {
 /// @return Where the state @p state is drawn: its place, or its slot in the layout of its layer.
 [[nodiscard]] AYLO_EDITOR_API glm::vec2 placeOf(const plugins::animation::AnimGraph& graph, std::size_t state);
 
+/// @brief How far left of its layer's states an "Any state" node with no place is drawn.
+inline constexpr float kAnyStateGap = 220.0F;
+
+/// @return Where the "Any state" node of the layer @p layer is drawn: its place, or left of the states of the layer.
+[[nodiscard]] AYLO_EDITOR_API glm::vec2 anyStatePlaceOf(const plugins::animation::AnimGraph& graph, std::size_t layer);
+
+/// @brief A node of a layer and where it is put.
+struct NodePlace {
+    std::uint32_t node = 0;  ///< nodeIdOf() of a state, or kAnyStateNode.
+    glm::vec2 place{0.0F};   ///< Its top-left corner.
+};
+
+/// @brief Puts the nodes of @p places, of the layer @p layer, where they say. "Any state" keeps the place it had when
+/// only states move: with none of its own, it would follow them.
+AYLO_EDITOR_API void placeNodes(plugins::animation::AnimGraph& graph, std::size_t layer,
+                                std::span<const NodePlace> places);
+
 /// @return @p base, or `<base> 2`, `<base> 3`... the first that no state (or parameter, @p parameter; or layer,
 /// @p layer) of @p graph has.
 [[nodiscard]] AYLO_EDITOR_API std::string uniqueName(const plugins::animation::AnimGraph& graph, std::string_view base);
