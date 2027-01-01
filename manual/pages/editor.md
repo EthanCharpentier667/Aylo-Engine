@@ -50,7 +50,7 @@ Name another scene in `project.luau` and the editor opens that one the next time
 | **Scene** | The world seen from the editor's own camera, to look around, select and move things (see [The Scene panel](#the-scene-panel)). Docked with the Game panel |
 | **Hierarchy** | While editing, the tree of the scene's nodes. While playing, the entities of the game, by their parents |
 | **Inspector** | The components of what the Hierarchy selected, to change, add and remove; or the file you clicked in the Assets, with [its picture](#see-what-a-file-holds) |
-| **Assets** | An explorer for your `assets/` and `scripts/` folders: the folders in a small tree on the left, the current folder on the right, each file as [what it looks like](#see-what-a-file-holds) or as the icon of its kind. Double-click a folder to enter it, right-click to make a scene, an actor, a material, a folder or a [Behaviour](#behaviours), [rename](#rename-a-file), delete, or drag a file. Names are shown without their extension; the icon tells the kind. Click a `.material` to edit it in the Inspector (see [Materials](materials.md#in-the-editor)). In `scripts/`, see [Scripts](#scripts) |
+| **Assets** | An explorer for your `assets/` and `scripts/` folders: the folders in a small tree on the left, the current folder on the right, each file as [what it looks like](#see-what-a-file-holds) or as the icon of its kind. Double-click a folder to enter it, right-click to make a scene, an actor, a material, a folder or a [Behaviour](#behaviours), [rename](#rename-or-move-a-file), delete, or drag a file onto a folder to move it there, or onto a field, the Scene or the Hierarchy. Names are shown without their extension; the icon tells the kind. Click a `.material` to edit it in the Inspector (see [Materials](materials.md#in-the-editor)). In `scripts/`, see [Scripts](#scripts) |
 | **Particles** | Your particle effects, to tune and preview |
 | **Animation** | A model or an actor alone, to play its clips (see [Animation](#animation)). Docked with the Game panel |
 | **Animator** | An animation graph (`.animgraph`) as boxes and arrows, to edit its states, transitions, parameters and layers (see [Animator](#animator)). Docked with the Game panel |
@@ -271,9 +271,12 @@ When your game does not have the plugin a file needs (`aylo.Mesh` for a model), 
 [`project.luau`](#project-settings), says so at the top of the window, and places the file once the game has reloaded.
 **Create** does the same: hover an object to see the plugin it adds. If it cannot, the message says what to change.
 
-### Rename a file
+### Rename or move a file
 
 Right-click a file or a folder in **Assets**, **Rename**. You type the name only: the file keeps its extension.
+
+To move it, drag it onto a folder: one shown on the right, one of the tree on the left, or one of the path above the
+files. A folder moves with everything it holds. A file stays in its root: what is in `assets/` cannot go to `scripts/`.
 
 Everything that names the file follows: the scenes, actors and materials, your scripts and `project.luau`. The Console
 lists the files that changed. A scene with changes you have not saved keeps them, and stays not saved.
@@ -281,11 +284,11 @@ lists the files that changed. A scene with changes you have not saved keeps them
 Only a path written whole, between quotes, can follow:
 
 ```luau
-local crate = "models/crate.glb" -- follows a rename of crate.glb
+local crate = "models/crate.glb" -- follows crate.glb, renamed or moved
 local path = "models/" .. name .. ".glb" -- does not: the path is only known when the game runs
 ```
 
-The editor refuses a name another file already has, and asks you to save an open material, effect or animation graph,
+The editor refuses a name another file of the folder already has, and asks you to save an open material, effect or animation graph,
 or to stop the game, first.
 
 ### See what a file holds
