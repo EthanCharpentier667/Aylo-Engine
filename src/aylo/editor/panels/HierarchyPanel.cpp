@@ -18,6 +18,7 @@
 #include <functional>
 #include <iterator>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -33,21 +34,27 @@
 #include "aylo/ecs/hierarchy/Parent.hpp"
 #include "aylo/ecs/resource/Resources.hpp"
 #include "aylo/ecs/world/World.hpp"
+#include "aylo/model/Skeleton.hpp"
 #include "core/asset/AssetFiles.hpp"
 #include "editor/EditorState.hpp"
+#include "editor/anim/Bones.hpp"
 #include "editor/gui/Shortcut.hpp"
 #include "editor/gui/Text.hpp"
 #include "editor/gui/Theme.hpp"
 #include "editor/scene/Instance.hpp"
 #include "editor/scene/ObjectTemplates.hpp"
+#include "editor/scene/Picking.hpp"
 #include "editor/scene/SceneEdit.hpp"
 #include "editor/shell/TextEditor.hpp"
+#include "plugins/animation/Animator.hpp"
+#include "plugins/animation/Bone.hpp"
 #include "plugins/capsule/Capsule.hpp"
 #include "plugins/capsule/Capsules.hpp"
 
 namespace aylo::editor::panels {
 
 namespace {
+namespace animation = plugins::animation;
 namespace capsule = plugins::capsule;
 
 constexpr float kEdgeShare = 0.28F;     ///< The part of a row, at its top and bottom, that drops beside its node.
@@ -294,6 +301,78 @@ void scrollToRow() {
     }
 }
 
+/// @return The skeleton the animator @p animator moves, when it has bones to list; null otherwise.
+const model::Skeleton* listedSkeleton(EditorState& state, const animation::Animator* animator) {
+    const model::Skeleton* skeleton =
+        animator != nullptr ? anim::skeletonOf(*state.world, animator->skeleton) : nullptr;
+    return skeleton != nullptr && !skeleton->bones.empty() ? skeleton : nullptr;
+}
+
+/// @brief The bones of a model in the tree: what they belong to, and what a click on one does.
+struct BoneRows {
+    const model::Skeleton* skeleton;                       ///< The bones.
+    const animation::Animator* animator;                   ///< The animator that moves them: which ones it exposes.
+    std::function<void()> select;                          ///< Selects what has the animator.
+    std::function<void(const std::string&, bool)> expose;  ///< Exposes a bone or not; empty: it cannot be changed here.
+};
+
+/// @brief Draws the row of the bone @p index and those of the bones under it.
+// NOLINTNEXTLINE(misc-no-recursion): the depth is the depth of the skeleton.
+void drawBoneRow(EditorState& state, const BoneRows& rows, std::size_t index) {
+    const model::Bone& bone = rows.skeleton->bones.at(index);
+    std::vector<std::size_t> children;
+    for (std::size_t other = index + 1; other < rows.skeleton->bones.size(); ++other) {  // a parent is before
+        if (std::cmp_equal(rows.skeleton->bones.at(other).parent, index)) {
+            children.push_back(other);
+        }
+    }
+    const bool exposed = std::ranges::find(rows.animator->exposedBones, animation::boneId(bone.name)) !=
+                         rows.animator->exposedBones.end();
+    ImGuiTreeNodeFlags flags =
+        ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_DefaultOpen;
+    flags |= children.empty() ? ImGuiTreeNodeFlags_Leaf : ImGuiTreeNodeFlags_None;
+    flags |= bone.name == state.selectedBone ? ImGuiTreeNodeFlags_Selected : ImGuiTreeNodeFlags_None;
+    ImGui::PushID(static_cast<int>(index));
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg): a constant format.
+    const bool open = ImGui::TreeNodeEx("##bone", flags, "%s%s", bone.name.c_str(), exposed ? "  (exposed)" : "");
+    if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) {
+        rows.select();
+        state.selectedBone = bone.name;
+    }
+    if (ImGui::BeginPopupContextItem()) {
+        if (ImGui::MenuItem("Copy its name")) {
+            ImGui::SetClipboardText(bone.name.c_str());
+        }
+        if (ImGui::MenuItem(exposed ? "Stop exposing it" : "Expose it", nullptr, false,
+                            static_cast<bool>(rows.expose))) {
+            rows.expose(bone.name, !exposed);
+        }
+        ImGui::EndPopup();
+    }
+    if (open) {
+        for (const std::size_t child : children) {
+            drawBoneRow(state, rows, child);
+        }
+        ImGui::TreePop();
+    }
+    ImGui::PopID();
+}
+
+/// @brief Draws the folded row "Bones" and, once unfolded, those of a model, greyed: they are no nodes.
+void drawBoneRows(EditorState& state, const BoneRows& rows) {
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg): a constant format.
+    if (ImGui::TreeNodeEx("##bones", ImGuiTreeNodeFlags_SpanAvailWidth, "Bones (%zu)", rows.skeleton->bones.size())) {
+        for (std::size_t index = 0; index < rows.skeleton->bones.size(); ++index) {
+            if (rows.skeleton->bones.at(index).parent == model::kNoParent) {
+                drawBoneRow(state, rows, index);
+            }
+        }
+        ImGui::TreePop();
+    }
+    ImGui::PopStyleColor();
+}
+
 /// @brief Draws the row of node @p child of @p inner, greyed: a click shows it in the Inspector, a double-click opens
 /// the capsule that has it.
 /// @return Whether it is unfolded.
@@ -301,7 +380,8 @@ bool drawInnerRow(EditorState& state, TreeFrame& frame, const capsule::Capsule& 
                   const Unfolding& unfolding) {
     const capsule::CapsuleNode& node = *std::next(inner.getNodes().begin(), child);
     ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth;
-    if (scene::childrenOf(inner, child).empty() &&
+    const auto* animator = scene::valueOf<animation::Animator>(*frame.capsules, node, state.world->getComponents());
+    if (scene::childrenOf(inner, child).empty() && listedSkeleton(state, animator) == nullptr &&
         !hasInnerNodes(*frame.capsules, scene::instancedBy(*frame.capsules, node))) {
         flags |= ImGuiTreeNodeFlags_Leaf;
     }
@@ -361,6 +441,15 @@ void drawInside(EditorState& state, TreeFrame& frame, const capsule::CapsuleNode
             unfolding.path.push_back(child);
             ImGui::PushID(static_cast<int>(child));
             if (drawInnerRow(state, frame, *inner, child, unfolding)) {
+                const capsule::CapsuleNode& shown = *std::next(inner->getNodes().begin(), child);
+                const auto* animator =
+                    scene::valueOf<animation::Animator>(*frame.capsules, shown, state.world->getComponents());
+                if (const model::Skeleton* skeleton = listedSkeleton(state, animator)) {
+                    drawBoneRows(state, {.skeleton = skeleton,
+                                         .animator = animator,
+                                         .select = [&] { state.selectInner(unfolding.instance, unfolding.path); },
+                                         .expose = {}});
+                }
                 drawInside(state, frame, *std::next(inner->getNodes().begin(), child), unfolding);
                 // The path names nodes of one capsule each: a child of the same capsule replaces its parent in it.
                 unfolding.path.pop_back();
@@ -381,28 +470,68 @@ bool isRowSelected(const EditorState& state, const TreeFrame& frame, std::uint32
            (!state.selectedInner || state.selectedInner->instance != index);
 }
 
+/// @brief What the row of a node has under it.
+struct NodeContent {
+    bool unfolds{false};                           ///< Whether it is an instance with nodes inside.
+    const animation::Animator* animator{nullptr};  ///< Its animator; null: none.
+    const model::Skeleton* skeleton{nullptr};      ///< The bones it lists; null: none.
+    std::span<const std::uint32_t> children;       ///< Its children.
+};
+
+/// @return How the row of node @p index looks, @p content under it, being renamed or not.
+ImGuiTreeNodeFlags flagsOf(const EditorState& state, const TreeFrame& frame, std::uint32_t index,
+                           const NodeContent& content, bool renamed) {
+    ImGuiTreeNodeFlags flags =
+        ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_OpenOnDoubleClick | ImGuiTreeNodeFlags_SpanAvailWidth;
+    if (!content.unfolds || !content.children.empty()) {
+        flags |= ImGuiTreeNodeFlags_DefaultOpen;  // an instance starts folded: what is inside is its capsule's
+    }
+    if (renamed) {
+        flags |= ImGuiTreeNodeFlags_AllowOverlap;
+    }
+    if (content.children.empty() && !content.unfolds && content.skeleton == nullptr) {
+        flags |= ImGuiTreeNodeFlags_Leaf;
+    }
+    if (isRowSelected(state, frame, index)) {
+        flags |= ImGuiTreeNodeFlags_Selected;
+    }
+    return flags;
+}
+
+/// @brief Draws the bones of node @p index, whose row is open, and what is inside the instance it is.
+void drawContent(EditorState& state, TreeFrame& frame, std::uint32_t index, const NodeContent& content) {
+    if (content.skeleton != nullptr) {
+        const auto expose = [&state, &frame, index](const std::string& bone, bool exposed) {
+            frame.asked = [&state, index, name = std::string{bone}, exposed] {
+                exposeBone(state, index, name, exposed);
+            };
+        };
+        drawBoneRows(state, {.skeleton = content.skeleton,
+                             .animator = content.animator,
+                             .select = [&state, index] { state.selectNodes(std::array{index}); },
+                             .expose = expose});
+    }
+    if (content.unfolds) {
+        Unfolding unfolding{.instance = index, .path = {}};
+        ImGui::PushID("##inside");
+        drawInside(state, frame, frame.capsule->getNodes().subspan(index).front(), unfolding);
+        ImGui::PopID();
+    }
+}
+
 /// @brief Draws node @p index and its subtree, recording what the user asks for in @p frame.
 // NOLINTNEXTLINE(misc-no-recursion): the depth is the depth of the scene's tree.
 void drawNode(EditorState& state, TreeFrame& frame, std::uint32_t index) {
     const capsule::Capsule& capsule = *frame.capsule;
     const capsule::CapsuleNode& node = capsule.getNodes().subspan(index).front();
     const std::vector<std::uint32_t> children = scene::childrenOf(capsule, index);
-    ImGuiTreeNodeFlags flags =
-        ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_OpenOnDoubleClick | ImGuiTreeNodeFlags_SpanAvailWidth;
-    const bool unfolds = hasInnerNodes(*frame.capsules, scene::instancedBy(*frame.capsules, node));
-    if (!unfolds || !children.empty()) {
-        flags |= ImGuiTreeNodeFlags_DefaultOpen;  // an instance starts folded: what is inside is its capsule's
-    }
     NodeRename* const rename = state.renaming && state.renaming->node == index ? &*state.renaming : nullptr;
-    if (rename != nullptr) {
-        flags |= ImGuiTreeNodeFlags_AllowOverlap;
-    }
-    if (children.empty() && !unfolds) {
-        flags |= ImGuiTreeNodeFlags_Leaf;
-    }
-    if (isRowSelected(state, frame, index)) {
-        flags |= ImGuiTreeNodeFlags_Selected;
-    }
+    const auto* animator = scene::valueOf<animation::Animator>(*frame.capsules, node, state.world->getComponents());
+    const NodeContent content{.unfolds = hasInnerNodes(*frame.capsules, scene::instancedBy(*frame.capsules, node)),
+                              .animator = animator,
+                              .skeleton = listedSkeleton(state, animator),
+                              .children = children};
+    const ImGuiTreeNodeFlags flags = flagsOf(state, frame, index, content, rename != nullptr);
     frame.order.push_back(index);
     const std::string name =
         index == 0 ? std::filesystem::path{std::string{capsule.getPath()}}.stem().string() : node.name;
@@ -435,12 +564,7 @@ void drawNode(EditorState& state, TreeFrame& frame, std::uint32_t index) {
         drawRename(state, *rename, frame, index);
     }
     if (open) {
-        if (unfolds) {
-            Unfolding unfolding{.instance = index, .path = {}};
-            ImGui::PushID("##inside");
-            drawInside(state, frame, node, unfolding);
-            ImGui::PopID();
-        }
+        drawContent(state, frame, index, content);
         for (const std::uint32_t child : children) {
             drawNode(state, frame, child);
         }
@@ -597,7 +721,9 @@ void drawEntityTree(EditorState& state, ecs::Entity entity, const std::vector<ec
     const ecs::World& world = *state.world;
     const auto* children = world.getComponents().get<ecs::Children>(entity);
     ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth;
-    if (children == nullptr || children->entities.empty()) {
+    const auto* animator = world.getComponents().get<animation::Animator>(entity);
+    const model::Skeleton* skeleton = listedSkeleton(state, animator);
+    if ((children == nullptr || children->entities.empty()) && skeleton == nullptr) {
         flags |= ImGuiTreeNodeFlags_Leaf;
     }
     if (entity == state.selected) {
@@ -618,6 +744,12 @@ void drawEntityTree(EditorState& state, ecs::Entity entity, const std::vector<ec
         state.inspectNoAsset();
     }
     if (open) {
+        if (skeleton != nullptr) {
+            drawBoneRows(state, {.skeleton = skeleton,
+                                 .animator = animator,
+                                 .select = [&state, entity] { state.selected = entity; },
+                                 .expose = {}});
+        }
         if (children != nullptr) {
             const std::vector<ecs::Entity> below = children->entities;  // drawing may not change it, but stay safe
             for (const ecs::Entity child : below) {

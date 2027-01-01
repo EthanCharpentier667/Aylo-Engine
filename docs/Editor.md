@@ -266,6 +266,9 @@ game's camera). Its parts are plain code the tests drive without a window:
   it, with the path of `scene::findInner()`. A click on what is inside an instance selects the instance; a click on the
   instance selected goes in it (`panels::selectEntity()`): `pickUnder3D()` takes the part whose origin is nearest the ray,
   since the spheres of the parts cover each other. What is inside is read only, so it has no gizmo.
+- **The bones in the Hierarchy**: under a node with an `aylo.Animator` (its own or its capsule's, `scene::valueOf()`), a
+  folded "Bones" row lists those of its skeleton (`anim::skeletonOf()`). They are no nodes: a click selects the node and
+  names the bone in the pictures (`EditorState::selectedBone`), and their menu exposes one (`panels::exposeBone()`).
 - **The Hierarchy follows**: when the selection is not the one it showed last (`EditorState::revealed`), it unfolds the
   rows above it (`scene::isAbove()` inside an instance) and scrolls to it, once, in the scene's tree and in the world's.
 - `scene/Gizmo`: the handles in panel pixels, `hitGizmo()`, and `dragGizmo()` / `dragGizmo2D()`, which turn a mouse move
@@ -295,6 +298,9 @@ What the picture shows besides the world is chosen in the **View** button of the
   components alone (the editor does not link the physics plugin). They are drawn with ImGui over the picture: a collider
   as big as its model would be hidden by it with the depth test. The scale of the transform is not in them, as it is not
   in the body.
+- The bones of the models selected (`drawBones()`, also in the Animation panel): `anim::bonesOf()` gives one segment per
+  bone from its parent, the `AnimatorPose::model` matrices placed by the entity's `GlobalTransform3D`, while editing as
+  while playing. Drawn with ImGui as well: the model would hide them. The joint under the mouse is named.
 - The camera inset: what the selected `Camera2D` or `Camera3D` shows (`graphics::toView()`, as the graphics plugin does),
   in the proportions of the game's picture and with the game's lights.
 
@@ -489,9 +495,7 @@ ANIM-21: while the game plays, the panel follows the entity the Inspector shows 
 `Animator` runs a graph (`anim::graphAnimatorOf()`), `followSelected()` opens that graph, and `liveOf()` gives the
 animator whose run is drawn: that entity's while playing (shown only: parameters through `parameterValue()`, layer
 weights through `layerWeight()`, nothing written), the preview's otherwise (driven by hand). `anim::cursorOf()` takes
-any animator, so the node and arrow lit are computed the same way for both. The Scene panel adds
-`anim::boneLines()` of the selected entity to its lines while playing: one segment per bone from its parent, the
-`AnimatorPose::model` matrices placed by the entity's `GlobalTransform3D`.
+any animator, so the node and arrow lit are computed the same way for both.
 
 ## The events timeline
 

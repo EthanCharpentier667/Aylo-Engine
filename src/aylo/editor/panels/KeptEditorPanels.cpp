@@ -82,6 +82,7 @@ void restoreView(EditorState& state, const scene::KeptView& kept) {
     state.showCameraInset = kept.showCameraInset;
     state.showColliders = kept.showColliders;
     state.showAllColliders = kept.showAllColliders;
+    state.showBones = kept.showBones;
     state.assetRoot = kept.inScripts ? AssetRoot::kScripts : AssetRoot::kAssets;
     state.assetFolder = kept.folder;
 }
@@ -130,6 +131,7 @@ void keepEditor(EditorState& state) {
                  .showCameraInset = state.showCameraInset,
                  .showColliders = state.showColliders,
                  .showAllColliders = state.showAllColliders,
+                 .showBones = state.showBones,
                  .inScripts = state.assetRoot == AssetRoot::kScripts,
                  .folder = state.assetFolder};
     keepUnsaved(state, *capsules, kept);

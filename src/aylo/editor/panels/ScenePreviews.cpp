@@ -19,6 +19,8 @@
 #include <glm/gtc/type_ptr.hpp>
 #include <iterator>
 #include <optional>
+#include <span>
+#include <string>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -35,6 +37,7 @@
 #include "aylo/ecs/resource/Resources.hpp"
 #include "aylo/ecs/world/World.hpp"
 #include "editor/EditorState.hpp"
+#include "editor/anim/AnimationDebug.hpp"
 #include "editor/gui/GuiMesh.hpp"
 #include "editor/gui/Text.hpp"
 #include "editor/panels/ScenePicture.hpp"
@@ -53,13 +56,16 @@ namespace graphics = plugins::graphics;
 namespace transform = plugins::transform;
 
 constexpr float kInsetShare = 0.3F;  ///< The part of the panel's width and height the camera's picture takes at most.
-constexpr float kInsetWidest = 420.0F;                          ///< Its width at most, in window units.
-constexpr float kInsetSmallest = 60.0F;                         ///< Below this side, in window units, it is not shown.
-constexpr float kInsetMargin = 12.0F;                           ///< Around it, in window units.
-constexpr ImU32 kColliderColor = IM_COL32(120, 230, 120, 230);  ///< The outline of a solid collider.
-constexpr ImU32 kSensorColor = IM_COL32(240, 200, 80, 230);     ///< The outline of a sensor.
-constexpr ImU32 kCameraColor = IM_COL32(217, 217, 217, 230);    ///< What a selected Camera2D shows.
-constexpr const char* kViewIcon = "\xEF\x81\xAE";               // Nerd Font (Font Awesome eye U+F06E, UTF-8 bytes)
+constexpr float kInsetWidest = 420.0F;                           ///< Its width at most, in window units.
+constexpr float kInsetSmallest = 60.0F;                          ///< Below this side, in window units, it is not shown.
+constexpr float kInsetMargin = 12.0F;                            ///< Around it, in window units.
+constexpr ImU32 kColliderColor = IM_COL32(120, 230, 120, 230);   ///< The outline of a solid collider.
+constexpr ImU32 kSensorColor = IM_COL32(240, 200, 80, 230);      ///< The outline of a sensor.
+constexpr ImU32 kBoneColor = IM_COL32(255, 191, 51, 230);        ///< A bone.
+constexpr ImU32 kChosenBoneColor = IM_COL32(90, 200, 255, 255);  ///< The bone clicked in the Hierarchy.
+constexpr float kBoneReach = 8.0F;                               ///< How near a joint the mouse names it, in pixels.
+constexpr ImU32 kCameraColor = IM_COL32(217, 217, 217, 230);     ///< What a selected Camera2D shows.
+constexpr const char* kViewIcon = "\xEF\x81\xAE";                // Nerd Font (Font Awesome eye U+F06E, UTF-8 bytes)
 
 /// @return The entities of what is selected: while editing, those of the nodes; while playing, the one selected.
 std::vector<ecs::Entity> selectedEntities(const EditorState& state) {
@@ -91,6 +97,16 @@ void addDescendants(const ecs::Components& components, std::vector<ecs::Entity>&
             entities.insert(entities.end(), under.begin(), under.end());
         }
     }
+}
+
+/// @return What is selected with what is under it: an instance shows what is inside it. The root of the scene, selected
+/// as it opens, is alone: it would show everything.
+std::vector<ecs::Entity> selectedTrees(const EditorState& state) {
+    std::vector<ecs::Entity> entities = selectedEntities(state);
+    if (state.play.isPlaying() || state.prefab || state.selectedNode != 0U) {
+        addDescendants(state.world->getComponents(), entities);
+    }
+    return entities;
 }
 
 /// @return The size the game's picture has, in pixels of its view: the resolution it is designed for, or its panel's.
@@ -173,6 +189,7 @@ void drawViewButton(EditorState& state) {
     }
     ImGui::Checkbox("Grid", &state.showGrid);
     ImGui::Checkbox("What the selected camera shows", &state.showCameraInset);
+    ImGui::Checkbox("Bones of the selection", &state.showBones);
     ImGui::Checkbox("Colliders of the selection", &state.showColliders);
     ImGui::Checkbox("Every collider", &state.showAllColliders);
     ImGui::Separator();
@@ -185,12 +202,7 @@ void drawColliders(const EditorState& state, const Picture& picture) {
     if (state.showAllColliders) {
         outlines = scene::allOutlines(*state.world);
     } else if (state.showColliders) {
-        std::vector<ecs::Entity> entities = selectedEntities(state);
-        // An instance shows those inside it; the root of the scene, selected as it opens, would show them all.
-        if (state.play.isPlaying() || state.prefab || state.selectedNode != 0U) {
-            addDescendants(state.world->getComponents(), entities);
-        }
-        for (const ecs::Entity entity : entities) {
+        for (const ecs::Entity entity : selectedTrees(state)) {
             std::ranges::move(scene::outlinesOf(*state.world, entity), std::back_inserter(outlines));
         }
     }
@@ -213,6 +225,67 @@ void drawColliders(const EditorState& state, const Picture& picture) {
             list.AddLine(picture.toWindow(picture.view2D->worldToScreen(outline.in2D.at(index))),
                          picture.toWindow(picture.view2D->worldToScreen(outline.in2D.at(index + 1))), color, 1.5F);
         }
+    }
+    list.PopClipRect();
+}
+
+namespace {
+/// @brief Writes the name @p name of a bone next to its joint, at @p at.
+void writeBone(ImDrawList& list, const std::string& name, ImVec2 at) {
+    const ImVec2 place{at.x + 8.0F, at.y - 8.0F};
+    list.AddText(ImVec2{place.x + 1.0F, place.y + 1.0F}, IM_COL32(0, 0, 0, 220), name.c_str());
+    list.AddText(place, IM_COL32(255, 255, 255, 240), name.c_str());
+}
+
+/// @brief Draws @p bone over @p picture, with its name when it is the one chosen.
+/// @return Where its joint is, in window units; none: it is behind the camera.
+std::optional<ImVec2> drawBone(ImDrawList& list, const Picture& picture, const anim::BoneSegment& bone, bool chosen) {
+    const auto from = picture.view3D ? picture.view3D->worldToScreen(bone.from) : std::nullopt;
+    const auto to = picture.view3D ? picture.view3D->worldToScreen(bone.to) : std::nullopt;
+    if (!from || !to) {
+        return std::nullopt;
+    }
+    const ImU32 color = chosen ? kChosenBoneColor : kBoneColor;
+    const ImVec2 joint = picture.toWindow(*to);
+    list.AddLine(picture.toWindow(*from), joint, color, chosen ? 3.0F : 1.5F);
+    list.AddCircleFilled(joint, chosen ? 4.5F : 2.5F, color);
+    if (chosen) {
+        writeBone(list, bone.name, joint);
+    }
+    return joint;
+}
+}  // namespace
+
+void drawBones(const EditorState& state, const Picture& picture) {
+    if (state.showBones) {
+        drawBones(state, picture, selectedTrees(state));
+    }
+}
+
+void drawBones(const EditorState& state, const Picture& picture, std::span<const ecs::Entity> entities) {
+    if (!picture.view3D) {
+        return;
+    }
+    ImDrawList& list = *ImGui::GetWindowDrawList();
+    const ImVec2 end{picture.corner.x + picture.size.x, picture.corner.y + picture.size.y};
+    list.PushClipRect(picture.corner, end, true);
+    const ImVec2 mouse = ImGui::GetIO().MousePos;
+    const bool hovered = ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(picture.corner, end);
+    float nearest = hovered ? kBoneReach : 0.0F;
+    std::optional<std::pair<std::string, ImVec2>> named;  // the joint under the mouse
+    for (const ecs::Entity entity : entities) {
+        for (const anim::BoneSegment& bone : anim::bonesOf(*state.world, entity)) {
+            const bool chosen = !state.selectedBone.empty() && bone.name == state.selectedBone;
+            const std::optional<ImVec2> joint = drawBone(list, picture, bone, chosen);
+            const float distance = joint && !chosen ? std::hypot(joint->x - mouse.x, joint->y - mouse.y) : kBoneReach;
+            if (joint && distance < nearest) {
+                nearest = distance;
+                named = std::pair{bone.name, *joint};
+            }
+        }
+    }
+    if (named) {
+        writeBone(list, named->first, named->second);
     }
     list.PopClipRect();
 }

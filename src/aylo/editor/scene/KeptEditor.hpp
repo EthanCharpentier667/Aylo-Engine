@@ -50,6 +50,7 @@ struct KeptView {
     bool showCameraInset{true};    ///< What the selected camera shows, in a corner.
     bool showColliders{true};      ///< The colliders of what is selected.
     bool showAllColliders{false};  ///< Every collider.
+    bool showBones{true};          ///< The bones of what is selected.
     bool inScripts{false};         ///< Whether the Assets panel browses the scripts, not the assets.
     std::string folder;            ///< The folder it shows there; "": the root.
 

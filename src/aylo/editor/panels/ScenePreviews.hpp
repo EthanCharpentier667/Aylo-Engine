@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include "ScenePicture.hpp"
@@ -53,6 +54,12 @@ void drawViewButton(EditorState& state);
 
 /// @brief Draws over @p picture the outlines of the colliders of what is selected, or of everything, as the user asked.
 void drawColliders(const EditorState& state, const Picture& picture);
+
+/// @brief Draws over @p picture, when it is 3D, the bones of the models selected, as the user asked (View, Bones): over
+/// the models, which would hide them. The joint under the mouse is named, and the bone clicked in the Hierarchy.
+void drawBones(const EditorState& state, const Picture& picture);
+/// @brief Draws those of @p entities, whatever is selected.
+void drawBones(const EditorState& state, const Picture& picture, std::span<const ecs::Entity> entities);
 
 /// @return The lines, in the 3D world, of what each selected Camera3D sees.
 [[nodiscard]] std::vector<contract::renderer::Lines3D> cameraLines(const EditorState& state,
