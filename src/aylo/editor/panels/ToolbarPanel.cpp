@@ -132,6 +132,7 @@ void drawPlayButtons(EditorState& state) {
             state.play.play(app);
             state.selected = {};
             state.status = "Playing";
+            state.showGameInFront();
         }
         return;
     }

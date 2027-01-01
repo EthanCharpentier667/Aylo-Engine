@@ -101,6 +101,13 @@ void EditorState::selectNodes(std::span<const std::uint32_t> nodes) {
     }
 }
 
+void EditorState::showGameInFront() noexcept {
+    constexpr int kFrames = 2;  // a tab comes in front the frame after its panel has the focus
+    showGame = true;
+    framesToGame = kFrames;
+    framesToFront = 0;  // the Scene panel would take it back
+}
+
 void EditorState::selectInner(const std::uint32_t instance, const std::span<const std::uint32_t> path) {
     selectNodes(std::array{instance});
     if (const auto edited = getEdited(); edited && !path.empty()) {

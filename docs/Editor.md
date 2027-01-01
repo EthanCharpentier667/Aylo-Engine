@@ -115,7 +115,7 @@ a Behaviour wait by default, so an actor opened in the editor does not start. Th
 
 | Button | `PlaySession` | What happens |
 |---|---|---|
-| Play | `play()` | Remembers the entities alive, runs the simulation |
+| Play | `play()` | Remembers the entities alive, runs the simulation, and puts the Game panel in front with the keyboard (`EditorState::showGameInFront()`) |
 | Pause / Resume | `togglePause()` | While playing |
 | Step | `step()` | While playing and paused: the next frame runs whole, with one fixed tick (`Schedules::step()`) |
 | Stop | `stop()` | Pauses, despawns every entity spawned since Play and every one that was in the scene then, wherever the game moved it (`removeParent()`), and respawns the open scene from its capsule (shows it again if its root is gone) |
