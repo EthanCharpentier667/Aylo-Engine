@@ -391,7 +391,7 @@ of the renderer (`IRenderer::drawPicture()`), apart from the world: nothing is s
 ## Animation preview
 
 The Animation panel (ANIM-17 of `docs/animation/design.md`) plays clips on a model without a scene. `anim::AnimationPreview`
-spawns an anchor at `kPreviewOrigin` (-100000, 0, 100000), far from the game and from the prefab mode's anchor, and under
+spawns an anchor at `kPreviewOrigin` (-20000, 0, 20000), far from the game and from the prefab mode's anchor, and under
 it either a model file (an entity with a `MeshRenderer` and an `Animator` of that file, both loaded through their assets)
 or a capsule (`spawnCapsule()`, then its first entity with an `Animator`). Playing a clip writes the animator's clip,
 time, loop, speed and `playing`, and sets `direct`, so a capsule's graph waits. The animation runs in PostUpdate, which

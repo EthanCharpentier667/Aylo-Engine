@@ -30,8 +30,8 @@ struct Animator;
 namespace aylo::editor::anim {
 
 /// @brief Where the Animation panel shows its model: far from anything a game places and from the prefab mode's
-/// kIsolatedOrigin, so nothing else is in view of its camera.
-inline constexpr glm::vec3 kPreviewOrigin{-1.0e5F, 0.0F, 1.0e5F};
+/// kIsolatedOrigin3D, so nothing else is in view of its camera, and as near as it is, so a float places it as well.
+inline constexpr glm::vec3 kPreviewOrigin{-2.0e4F, 0.0F, 2.0e4F};
 
 /// @brief The clips of a file, or why they could not be read.
 struct FileClips {
