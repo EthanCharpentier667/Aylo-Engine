@@ -214,4 +214,9 @@ AYLO_PLUGIN_ANIMATION_API AnimateResult animate(Animator& animator, AnimatorPose
                                                 float delta, const AnimGraph* graph = nullptr,
                                                 std::span<const BoneOverride> overrides = {});
 
+/// @brief Computes into @p pose the rest pose of @p animator's skeleton, turned by @p overrides, once its file is
+/// loaded; the animator itself does not move.
+AYLO_PLUGIN_ANIMATION_API void poseAtRest(const Animator& animator, AnimatorPose& pose, AnimationAssets& assets,
+                                          std::span<const BoneOverride> overrides = {});
+
 }  // namespace aylo::plugins::animation

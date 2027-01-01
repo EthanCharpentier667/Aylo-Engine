@@ -60,6 +60,7 @@
 #include "plugins/animation/AnimationCalls.hpp"
 #include "plugins/animation/AnimationSides.hpp"
 #include "plugins/animation/Animator.hpp"
+#include "plugins/animation/AnimatorHold.hpp"
 #include "plugins/animation/AnimatorSync.hpp"
 #include "plugins/animation/Bone.hpp"
 #include "plugins/animation/BoneHitbox.hpp"
@@ -137,9 +138,18 @@ std::string_view phaseName(MarkerPhase phase) {
     return "instant";
 }
 
-/// @brief PostUpdate: advances each Animator and computes its pose, added to its entity the first time.
+/// @brief Holds @p animator as @p mode says (not kNone): at rest, or in the pose @p pose has, if it has one.
+void hold(HoldMode mode, const Animator& animator, AnimatorPose& pose, AnimationAssets& assets,
+          std::span<const BoneOverride> turns) {
+    if (mode == HoldMode::kRest || pose.skeleton == nullptr) {
+        poseAtRest(animator, pose, assets, turns);
+    }
+}
+
+/// @brief PostUpdate: advances each Animator and computes its pose, added to its entity the first time; while they are
+/// held (AnimatorHold), their pose alone.
 void animateModels(ecs::ResMut<AnimationAssets> assets, ecs::ResMut<AnimGraphAssets> graphs, ecs::Res<ecs::Time> time,
-                   ecs::Res<AnimationSides> sides, ecs::Commands& commands,
+                   ecs::Res<AnimationSides> sides, ecs::Res<AnimatorHold> held, ecs::Commands& commands,
                    ecs::Query<Animator, ecs::Optional<AnimatorPose>, ecs::Optional<RootMotion>> animators,
                    ecs::Query<const Bone> bones, ecs::EventWriter<AnimatorFinished> finished,
                    ecs::EventWriter<AnimationMarker> markers) {
@@ -150,8 +160,12 @@ void animateModels(ecs::ResMut<AnimationAssets> assets, ecs::ResMut<AnimGraphAss
         const auto turned = overrides.find(entity);
         const std::span<const BoneOverride> turns =
             turned != overrides.end() ? std::span<const BoneOverride>{turned->second} : std::span<const BoneOverride>{};
-        const AnimateResult result =
-            animate(*animator, target, *assets, time->delta, graphOf(*graphs, *animator), turns);
+        AnimateResult result;
+        if (held->mode == HoldMode::kNone || held->except == entity) {
+            result = animate(*animator, target, *assets, time->delta, graphOf(*graphs, *animator), turns);
+        } else {
+            hold(held->mode, animator.get(), target, *assets, turns);
+        }
         for (const std::string& warning : result.warnings) {
             std::cerr << std::format("[Animation] {}\n", warning);
         }
@@ -421,6 +435,7 @@ void AnimationPlugin::build(ecs::App& app) {
     resources.insertIfAbsent<AnimationAssets>();
     resources.getMut<AnimationAssets>()->setSource(assetSourceOf(resources));
     resources.insertIfAbsent<AnimGraphAssets>();
+    resources.insertIfAbsent<AnimatorHold>();
     resources.getMut<AnimGraphAssets>()->setSource(assetSourceOf(resources));
     // A model a capsule names (an Animator's skeleton) is asked for as engine.assets.animations would
     // (AssetLoaders.hpp).

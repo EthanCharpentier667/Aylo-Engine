@@ -594,6 +594,35 @@ bool applyOverrides(const model::Skeleton& bones, AnimatorPose& pose, std::span<
     }
     return !found.empty();
 }
+
+/// @brief Gives @p pose the skeleton of @p animator, once its file is loaded; its bones' entities stay, found again by
+/// name.
+/// @return Whether it has one.
+bool adoptSkeleton(const Animator& animator, AnimatorPose& pose, AnimationAssets& assets) {
+    const AnimationAssets::Entry* skeleton = assets.read(animator.skeleton);
+    if (skeleton == nullptr || skeleton->state != AnimationState::kLoaded) {
+        return false;
+    }
+    if (pose.skeleton != skeleton->animations) {
+        std::vector<ExposedBone> exposed = std::move(pose.exposed);
+        pose = AnimatorPose{.skeleton = skeleton->animations};
+        pose.exposed = std::move(exposed);
+        for (const model::Bone& bone : pose.skeleton->skeleton.bones) {
+            pose.boneIds.push_back(boneId(bone.name));
+        }
+    }
+    return true;
+}
+
+/// @brief Computes the model space and the joints of @p pose from its local pose, turned by @p overrides.
+void finishPose(AnimatorPose& pose, std::span<const BoneOverride> overrides) {
+    const model::Skeleton& bones = pose.skeleton->skeleton;
+    toModelSpace(bones, pose.local, pose.model);
+    if (applyOverrides(bones, pose, overrides)) {
+        toModelSpace(bones, pose.local, pose.model);
+    }
+    jointMatrices(bones, pose.model, pose.joints);
+}
 }  // namespace
 
 AssetId clipId(std::string_view name) { return AssetId::fromPath(std::filesystem::path{name}); }
@@ -601,18 +630,8 @@ AssetId clipId(std::string_view name) { return AssetId::fromPath(std::filesystem
 AnimateResult animate(Animator& animator, AnimatorPose& pose, AnimationAssets& assets, float delta,
                       const AnimGraph* graph, std::span<const BoneOverride> overrides) {
     AnimateResult result;
-    const AnimationAssets::Entry* skeleton = assets.read(animator.skeleton);
-    if (skeleton == nullptr || skeleton->state != AnimationState::kLoaded) {
+    if (!adoptSkeleton(animator, pose, assets)) {
         return result;
-    }
-    if (pose.skeleton != skeleton->animations) {
-        // A new skeleton: the bone entities stay, found again by name.
-        std::vector<ExposedBone> exposed = std::move(pose.exposed);
-        pose = AnimatorPose{.skeleton = skeleton->animations};
-        pose.exposed = std::move(exposed);
-        for (const model::Bone& bone : pose.skeleton->skeleton.bones) {
-            pose.boneIds.push_back(boneId(bone.name));
-        }
     }
     delta *= std::max(0.0F, animator.timeScale);
     const model::Skeleton& bones = pose.skeleton->skeleton;
@@ -673,12 +692,16 @@ AnimateResult animate(Animator& animator, AnimatorPose& pose, AnimationAssets& a
         const BoundAnimatorClip& bound = *owned;
         return std::ranges::find(used, &bound) == used.end() && bound.bound.clip != nullptr;
     });
-    toModelSpace(bones, pose.local, pose.model);
-    if (applyOverrides(bones, pose, overrides)) {
-        toModelSpace(bones, pose.local, pose.model);
-    }
-    jointMatrices(bones, pose.model, pose.joints);
+    finishPose(pose, overrides);
     return result;
+}
+
+void poseAtRest(const Animator& animator, AnimatorPose& pose, AnimationAssets& assets,
+                std::span<const BoneOverride> overrides) {
+    if (adoptSkeleton(animator, pose, assets)) {
+        pose.local = restPoseOf(pose.skeleton->skeleton);
+        finishPose(pose, overrides);
+    }
 }
 
 }  // namespace aylo::plugins::animation
