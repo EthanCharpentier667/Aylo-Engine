@@ -165,7 +165,9 @@ lights, while they fit: a directional light one per cascade over `shadowDistance
 split, 0.7 logarithmic), each the bounding sphere of its slice of the frustum, its size rounded and its centre snapped
 to whole texels in the light's space so the edges do not shimmer; a spot light a perspective map of its cone; an area
 light one of 120° along its facing (its true shape is not used); a point light six of a little more than 90°, the faces
-of a cube. The projections put Y down, as the camera's, so a cull mode keeps its meaning. `AyloLight.right.w` holds a
+of a cube. The projections put Y down, as the camera's, so a cull mode keeps its meaning: the whole row is flipped, its
+translation too, since a cascade's projection is off-centre. What the camera sees is always inside the map of its
+cascade (`ShadowPlan.WhatTheCameraSeesIsInItsCascade`). `AyloLight.right.w` holds a
 light's first tile + 1, the header's `count.y` the cascades; the tiles (`AyloShadowTile`: matrix, rectangle, bias,
 depth range, sizes) are at set 3, binding 2, the atlas at binding 3.
 
