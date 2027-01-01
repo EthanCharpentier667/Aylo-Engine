@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -57,6 +58,14 @@ struct RenamedText {
 [[nodiscard]] AYLO_EDITOR_API RenamedText applyRename(std::string_view text, const GameFile& file,
                                                       const AssetRename& rename);
 
+/// @return @p text, the content of @p file, which went to another folder with @p rename, where each name relative to
+/// its folder leads from the new one to the file it named, wherever that file is now.
+/// @param exists Whether there is a file at a path of the folder of the game @p file is in, now that @p rename is done:
+/// a string that names no file is left alone.
+[[nodiscard]] AYLO_EDITOR_API RenamedText followMove(std::string_view text, const GameFile& file,
+                                                     const AssetRename& rename,
+                                                     const std::function<bool(const std::string&)>& exists);
+
 /// @brief What updateReferences() did.
 struct RenameReport {
     /// @brief A file whose text changed.
@@ -65,7 +74,7 @@ struct RenameReport {
         std::size_t count{0};  ///< How many names changed in it.
     };
     std::vector<Changed> changed;       ///< The files written again.
-    std::vector<std::string> mentions;  ///< The files that still have the old file name somewhere, to look at.
+    std::vector<std::string> mentions;  ///< The files that may still name it where it was, to look at.
     std::vector<std::string> failed;    ///< The files that name it and could not be written.
 };
 
