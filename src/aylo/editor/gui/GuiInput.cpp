@@ -198,6 +198,14 @@ bool filterMouseButton(ImGuiIO& io, int button, bool down, bool hovered, std::ui
     gameButtons &= ~bit;
     return heldByGame || hovered;
 }
+
+/// @return Whether @p event is the mouse's.
+bool isOfMouse(const platform::Event& event) {
+    return std::holds_alternative<platform::event::MouseMoved>(event) ||
+           std::holds_alternative<platform::event::MouseButtonPressed>(event) ||
+           std::holds_alternative<platform::event::MouseButtonReleased>(event) ||
+           std::holds_alternative<platform::event::MouseScrolled>(event);
+}
 }  // namespace
 
 GuiInput::GuiInput(ImGuiContext* context) noexcept : _context{context} {}
@@ -206,13 +214,11 @@ bool GuiInput::filter(platform::Event& event) {
     ImGui::SetCurrentContext(_context);
     ImGuiIO& io = ImGui::GetIO();
     const bool keyboardForGame = _viewport.focused && !io.WantTextInput;
+    const bool keyboardForGameOnly = keepsKeys(_playing, _viewport.focused, io.WantTextInput);
 
     if (_cursorCaptured) {
         // The cursor is hidden and locked: its moves and buttons are the game's, never the editor's panels.
-        if (std::holds_alternative<platform::event::MouseMoved>(event) ||
-            std::holds_alternative<platform::event::MouseButtonPressed>(event) ||
-            std::holds_alternative<platform::event::MouseButtonReleased>(event) ||
-            std::holds_alternative<platform::event::MouseScrolled>(event)) {
+        if (isOfMouse(event)) {
             return true;
         }
         if (const auto* pressed = std::get_if<platform::event::KeyPressed>(&event);
@@ -241,6 +247,9 @@ bool GuiInput::filter(platform::Event& event) {
         return _viewport.hovered;
     }
     if (const auto* pressed = std::get_if<platform::event::KeyPressed>(&event)) {
+        if (keyboardForGameOnly) {
+            return true;  // a shortcut of the editor must not act while the game is played
+        }
         feedModifiers(io, pressed->mods);
         io.AddKeyEvent(toImGuiKey(pressed->key), true);
         return keyboardForGame;
@@ -248,10 +257,14 @@ bool GuiInput::filter(platform::Event& event) {
     if (const auto* released = std::get_if<platform::event::KeyReleased>(&event)) {
         feedModifiers(io, released->mods);
         io.AddKeyEvent(toImGuiKey(released->key), false);
+        // ImGui always gets it too: the key may have been pressed in the editor, before the game had the focus.
         // A key released after the focus left the game must still reach it, or the game keeps it down.
         return true;
     }
     if (const auto* text = std::get_if<platform::event::TextEntered>(&event)) {
+        if (keyboardForGameOnly) {
+            return true;
+        }
         io.AddInputCharacter(static_cast<unsigned int>(text->codepoint));
         return keyboardForGame;
     }

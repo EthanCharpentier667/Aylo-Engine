@@ -208,6 +208,7 @@ void lendCursor(EditorState& state) {
     if (!playing) {
         state.input->resetCursorFreed();
     }
+    state.input->setPlaying(playing);
     resources.getMut<plugins::graphics::ToolFrame>()->lendsCursor =
         gui::GuiInput::lendsCursor(playing, state.input->getViewport().focused, state.input->isCursorFreed());
     const bool captured = resources.has<plugins::graphics::CursorCapture>() &&
