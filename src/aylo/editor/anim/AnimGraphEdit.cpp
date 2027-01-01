@@ -156,6 +156,17 @@ std::optional<std::size_t> stateOfNode(const AnimGraph& graph, std::uint32_t nod
                                        : std::nullopt;
 }
 
+std::optional<std::uint32_t> nodeAfter(const AnimGraph& before, const AnimGraph& after, std::uint32_t node) {
+    if (node == kAnyStateNode || stateOfNode(after, node)) {
+        return node;
+    }
+    const std::optional<std::size_t> index = stateOfNode(before, node);
+    if (!index || before.states.size() != after.states.size()) {
+        return std::nullopt;
+    }
+    return nodeIdOf(after.states.at(*index));
+}
+
 glm::vec2 placeOf(const AnimGraph& graph, std::size_t state) {
     const animation::GraphState& read = graph.states.at(state);
     if (read.place) {

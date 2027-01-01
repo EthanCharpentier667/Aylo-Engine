@@ -31,6 +31,11 @@ struct GraphEditor {
         current;  ///< Kept alive for the frame, whatever an edit replaces.
 };
 
+/// @brief Keeps the node selected in the Animator panel on its state, once its graph goes from @p before to @p after: a
+/// state renamed has another node.
+void keepNodeSelected(EditorState& state, const plugins::animation::AnimGraph& before,
+                      const plugins::animation::AnimGraph& after);
+
 /// @brief Checks @p edited and, if the game can read it, puts it in place of the graph of @p editor as a step named
 /// @p label: not saved, undone with Ctrl+Z.
 /// @return Whether it was applied; else EditorState::animatorMessage says why.
