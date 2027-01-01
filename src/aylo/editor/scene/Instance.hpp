@@ -81,6 +81,12 @@ struct InnerNode {
                                                                  const plugins::capsule::CapsuleNode& instance,
                                                                  std::span<const std::uint32_t> path);
 
+/// @return Whether the node @p path leads to from @p instance is above the one @p target leads to: whether its row of
+/// the Hierarchy is to be unfolded to show the other.
+[[nodiscard]] AYLO_EDITOR_API bool isAbove(const plugins::capsule::Capsules& capsules,
+                                           const plugins::capsule::CapsuleNode& instance,
+                                           std::span<const std::uint32_t> path, std::span<const std::uint32_t> target);
+
 /// @param disabled The id of aylo.Disabled.
 /// @return The node that switches @p node off: itself when it has aylo.Disabled, else the root of the capsule it
 /// instances, and so on, which is where to switch it on again. Nothing when it is active, whatever its parents are.
