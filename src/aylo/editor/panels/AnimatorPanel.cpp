@@ -19,7 +19,6 @@
 #include <format>
 #include <fstream>
 #include <functional>
-#include <glm/common.hpp>
 #include <glm/ext/vector_float2.hpp>
 #include <ios>
 #include <iterator>
@@ -31,8 +30,6 @@
 #include <utility>
 #include <vector>
 
-#include "AssetChoices.hpp"
-#include "AssetKind.hpp"
 #include "BlendTreeView.hpp"
 #include "BoneField.hpp"
 #include "ClipFields.hpp"
@@ -40,6 +37,7 @@
 #include "GraphEditor.hpp"
 #include "MissingPlugins.hpp"
 #include "Panels.hpp"
+#include "PartView.hpp"
 #include "aylo/ecs/resource/Resources.hpp"
 #include "aylo/ecs/world/World.hpp"
 #include "core/asset/AssetId.hpp"
@@ -737,7 +735,7 @@ void drawCondition(const GraphEditor& editor, std::size_t index, std::size_t con
 }
 
 /// @brief The settings of the transition @p index: its fade, its exit, its conditions and its priority.
-void drawTransitionInspector(const GraphEditor& editor, std::size_t index) {
+void drawTransitionInspector(const GraphEditor& editor, contract::renderer::IRenderer& renderer, std::size_t index) {
     const AnimGraph& graph = *editor.current;
     const animation::GraphTransition& read = graph.transitions.at(index);
     ImGui::SeparatorText("Transition");
@@ -760,6 +758,9 @@ void drawTransitionInspector(const GraphEditor& editor, std::size_t index) {
             transition.exit = hasExit ? std::optional{exit} : std::nullopt;
             return true;
         });
+    }
+    if (ImGui::CollapsingHeader("Preview", ImGuiTreeNodeFlags_DefaultOpen)) {
+        drawTransitionPreview(editor, renderer, index);
     }
     ImGui::SeparatorText("Conditions (all hold)");
     for (std::size_t condition = 0; condition < read.conditions.size(); ++condition) {
@@ -820,16 +821,16 @@ std::optional<std::string> typedMaskBone(EditorState& state) {
 
 /// @brief The bones @p bones of the mask of the layer @p index, each with the buttons that remove it and take the bones
 /// under it or not (@p subtree: it does).
-void drawMaskBones(const GraphEditor& editor, std::size_t index, bool subtree, std::span<const std::string> known) {
-    const animation::GraphLayer& layer = editor.current->layers.at(index);
-    const std::vector<std::string>& bones = subtree ? layer.subtrees : layer.bones;
+void drawMaskBones(const GraphEditor& editor, std::size_t layer, bool subtree, std::span<const std::string> known) {
+    const animation::GraphLayer& masked = editor.current->layers.at(layer);
+    const std::vector<std::string>& bones = subtree ? masked.subtrees : masked.bones;
     ImGui::PushID(subtree ? "##subtrees" : "##bones");
     for (std::size_t bone = 0; bone < bones.size(); ++bone) {
         ImGui::PushID(static_cast<int>(bone));
         if (ImGui::SmallButton("x")) {
             editGraph(editor, "Change a mask", [&](AnimGraph& graph) {
                 std::vector<std::string>& edited =
-                    subtree ? graph.layers.at(index).subtrees : graph.layers.at(index).bones;
+                    subtree ? graph.layers.at(layer).subtrees : graph.layers.at(layer).bones;
                 edited.erase(std::next(edited.begin(), static_cast<std::ptrdiff_t>(bone)));
                 return true;
             });
@@ -837,11 +838,13 @@ void drawMaskBones(const GraphEditor& editor, std::size_t index, bool subtree, s
         ImGui::SameLine();
         if (ImGui::SmallButton(subtree ? "and under" : "alone")) {
             editGraph(editor, "Change a mask", [&](AnimGraph& graph) {
-                anim::switchMaskBone(graph, index, bone, subtree);
+                anim::switchMaskBone(graph, layer, bone, subtree);
                 return true;
             });
         }
-        ImGui::SetItemTooltip("%s", "Whether the layer also moves the bones under this one");
+        if (ImGui::IsItemHovered()) {
+            gui::tooltip("Whether the layer also moves the bones under this one");
+        }
         ImGui::SameLine();
         ImGui::TextUnformatted(bones.at(bone).c_str());
         if (!known.empty() && std::ranges::find(known, bones.at(bone)) == known.end()) {
@@ -928,7 +931,7 @@ void drawLayerInspector(const GraphEditor& editor) {
 }
 
 /// @brief The inspector: the state or transition selected, else the layer and the graph.
-void drawInspector(const GraphEditor& editor) {
+void drawInspector(const GraphEditor& editor, contract::renderer::IRenderer& renderer) {
     if (const auto blend = enteredBlend(editor)) {
         if (const auto motion = selectedMotion(editor, *blend)) {
             drawMotionInspector(editor, *blend, *motion);
@@ -949,7 +952,7 @@ void drawInspector(const GraphEditor& editor) {
     if (const auto link = selection.focusedLink()) {
         const LayerView view = viewOf(*editor.current, editor.state->animatorLayer, {});
         if (*link < view.transitions.size()) {
-            drawTransitionInspector(editor, view.transitions.at(*link));
+            drawTransitionInspector(editor, renderer, view.transitions.at(*link));
             return;
         }
     }
@@ -1006,14 +1009,14 @@ void drawGraph(const GraphEditor& editor, contract::renderer::IRenderer& rendere
     ImGui::SameLine();
     if (ImGui::BeginChild("##inspector", ImVec2{0.0F, 0.0F}, ImGuiChildFlags_Borders)) {
         if (!typing) {
-            drawInspector(editor);
+            drawInspector(editor, renderer);
         } else {
             // A click that selects another node also leaves the field typed in, which is given what was typed in this
             // frame: the inspector shows what it did once more, or the other node would get it.
             swapShown(state, before);
-            drawInspector(editor);
+            drawInspector(editor, renderer);
             swapShown(state, before);
-            if (const auto edited = editor.graphs->get(editor.id); edited != nullptr && edited->graph != nullptr) {
+            if (const auto* edited = editor.graphs->get(editor.id); edited != nullptr && edited->graph != nullptr) {
                 keepNodeSelected(state, *editor.current, *edited->graph);
                 state.animatorLayer = std::min(state.animatorLayer, edited->graph->layers.size() - 1);
             }

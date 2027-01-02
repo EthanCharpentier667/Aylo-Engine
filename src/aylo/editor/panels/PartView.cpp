@@ -10,8 +10,9 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <cfloat>
 #include <cstddef>
-#include <glm/ext/vector_float2.hpp>
+#include <format>
 #include <optional>
 #include <string>
 #include <utility>
@@ -23,16 +24,19 @@
 #include "Panels.hpp"
 #include "ScenePreviews.hpp"
 #include "aylo/contract/renderer/IRenderer.hpp"
-#include "aylo/ecs/world/World.hpp"
 #include "editor/EditorState.hpp"
 #include "editor/anim/AnimationPreview.hpp"
 #include "editor/anim/PartPreview.hpp"
 #include "editor/gui/Text.hpp"
+#include "editor/gui/Theme.hpp"
 #include "plugins/animation/AnimGraph.hpp"
 
 namespace aylo::editor::panels {
 namespace {
 namespace animation = plugins::animation;
+
+constexpr float kBarHeight = 4.0F;      ///< The height of the bar under the slider of a transition, in window units.
+constexpr float kPictureShape = 0.75F;  ///< The height of the picture of a transition, for a width of 1.
 
 /// @brief Ends the part played, if any.
 void endPart(EditorState& state) {
@@ -71,9 +75,11 @@ anim::PartPreview* partOf(EditorState& state) {
     return &*state.partPreview;
 }
 
-/// @brief The picture of the part played, over the rest of the window. A model dropped on it plays it instead.
-void drawPartPicture(EditorState& state, contract::renderer::IRenderer& renderer, const anim::PartPreview* part) {
-    ImGui::BeginChild("##partPicture", ImVec2{0.0F, 0.0F}, ImGuiChildFlags_None,
+/// @brief The picture of the part played, @p height window units high (0: the rest of the window). A model dropped on
+/// it plays it instead.
+void drawPartPicture(EditorState& state, contract::renderer::IRenderer& renderer, const anim::PartPreview* part,
+                     float height) {
+    ImGui::BeginChild("##partPicture", ImVec2{0.0F, height}, ImGuiChildFlags_None,
                       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     if (part == nullptr) {
         const ImVec2 room = ImGui::GetContentRegionAvail();
@@ -114,13 +120,42 @@ void drawAxis(const EditorState& state, const anim::PartPreview& part, const ani
 /// @brief The sliders of the parameters the blend @p blend follows.
 void drawAxes(const GraphEditor& editor, const anim::PartPreview& part, const animation::GraphState& blend) {
     const float width = std::max(80.0F, (ImGui::GetContentRegionAvail().x * (blend.y ? 0.5F : 1.0F)) - 90.0F);
-    ImGui::SetNextItemWidth(width);
-    drawAxis(*editor.state, part, editor.current->parameters.at(*blend.x), anim::rangeOf(blend, false));
+    if (blend.x) {
+        ImGui::SetNextItemWidth(width);
+        drawAxis(*editor.state, part, editor.current->parameters.at(*blend.x), anim::rangeOf(blend, false));
+    }
     if (blend.y && blend.y != blend.x) {
         ImGui::SameLine();
         ImGui::SetNextItemWidth(width);
         drawAxis(*editor.state, part, editor.current->parameters.at(*blend.y), anim::rangeOf(blend, true));
     }
+}
+
+/// @brief Play or pause.
+void drawPlayButton(anim::PartPreview& part) {
+    if (ImGui::Button(part.playing ? "Pause" : "Play")) {
+        part.playing = !part.playing;
+    }
+}
+
+/// @brief The slider through the picture of the transition @p part plays, over a bar of its three moments.
+void drawTransitionTime(const EditorState& state, anim::PartPreview& part) {
+    const anim::TransitionTimes times = anim::timesOf(*state.world, part);
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    if (ImGui::SliderFloat("##transitionTime", &part.time, 0.0F, times.length, "%.2f s")) {
+        part.playing = false;  // held where the slider is
+    }
+    const ImVec2 corner = ImGui::GetItemRectMin();
+    const ImVec2 end = ImGui::GetItemRectMax();
+    const auto at = [&](float seconds) { return corner.x + ((end.x - corner.x) * seconds / times.length); };
+    ImDrawList& list = *ImGui::GetWindowDrawList();
+    const auto bar = [&](float from, float to, gui::Tone tone) {
+        list.AddRectFilled(ImVec2{at(from), end.y - kBarHeight}, ImVec2{at(to), end.y},
+                           ImGui::GetColorU32(gui::toneColor(tone)));
+    };
+    bar(0.0F, times.leaves, gui::Tone::kInfo);
+    bar(times.leaves, times.leaves + times.fade, gui::Tone::kWarning);
+    bar(times.leaves + times.fade, times.length, gui::Tone::kSuccess);
 }
 }  // namespace
 
@@ -129,14 +164,38 @@ void drawBlendPreview(const GraphEditor& editor, contract::renderer::IRenderer& 
     anim::PartPreview* part = partOf(state);
     if (part != nullptr) {
         anim::playState(*state.world, *part, editor.current, blend);
-        if (ImGui::Button(part->playing ? "Pause" : "Play")) {
-            part->playing = !part->playing;
-        }
-        anim::updatePart(*state.world, *part);
+        drawPlayButton(*part);
+        anim::updatePart(*state.world, *part, ImGui::GetIO().DeltaTime);
         ImGui::SameLine();
         drawAxes(editor, *part, editor.current->states.at(blend));
     }
-    drawPartPicture(state, renderer, part);
+    drawPartPicture(state, renderer, part, 0.0F);
+}
+
+void drawTransitionPreview(const GraphEditor& editor, contract::renderer::IRenderer& renderer, std::size_t transition) {
+    EditorState& state = *editor.state;
+    const animation::AnimGraph& graph = *editor.current;
+    anim::PartPreview* part = partOf(state);
+    if (part != nullptr) {
+        anim::playTransition(*state.world, *part, editor.current, transition);
+        drawPlayButton(*part);
+        ImGui::SameLine();
+        drawTransitionTime(state, *part);
+        const std::size_t entered = graph.transitions.at(transition).to;
+        if (!graph.transitions.at(transition).from) {
+            gui::textDisabled(
+                std::format("From {}, one of the states it may leave.", graph.states.at(part->state).name));
+        }
+        for (const std::size_t shown : {part->state, entered}) {
+            if (graph.states.at(shown).isBlend() && (shown == part->state || entered != part->state)) {
+                ImGui::PushID(static_cast<int>(shown));
+                drawAxes(editor, *part, graph.states.at(shown));
+                ImGui::PopID();
+            }
+        }
+        anim::updatePart(*state.world, *part, ImGui::GetIO().DeltaTime);
+    }
+    drawPartPicture(state, renderer, part, ImGui::GetContentRegionAvail().x * kPictureShape);
 }
 
 void endUnusedPart(EditorState& state) {
