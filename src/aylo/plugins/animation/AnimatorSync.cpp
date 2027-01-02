@@ -157,6 +157,8 @@ AnimatorSync syncOf(const Animator& animator) {
     copyNamed(animator.layerNames, animator.layerWeights, sync.layerNames, sync.layerWeights);
     copyNamed(animator.layerSpeedNames, animator.layerSpeeds, sync.layerSpeedNames, sync.layerSpeeds);
     sync.timeScale = animator.timeScale;
+    sync.replacedAnimations = animator.replacedAnimations;
+    sync.replacementAnimations = animator.replacementAnimations;
     return sync;
 }
 
@@ -167,7 +169,8 @@ bool sameButTimes(const AnimatorSync& left, const AnimatorSync& right) {
            left.parameterNames == right.parameterNames && left.parameterValues == right.parameterValues &&
            left.layerNames == right.layerNames && left.layerWeights == right.layerWeights &&
            left.layerSpeedNames == right.layerSpeedNames && left.layerSpeeds == right.layerSpeeds &&
-           left.timeScale == right.timeScale;
+           left.timeScale == right.timeScale && left.replacedAnimations == right.replacedAnimations &&
+           left.replacementAnimations == right.replacementAnimations;
 }
 
 void followSync(Animator& animator, const AnimatorSync& sync, bool fresh, const AnimGraph* graph,
@@ -179,6 +182,8 @@ void followSync(Animator& animator, const AnimatorSync& sync, bool fresh, const 
     animator.layerSpeedNames = sync.layerSpeedNames;
     animator.layerSpeeds = sync.layerSpeeds;
     animator.timeScale = sync.timeScale;
+    animator.replacedAnimations = sync.replacedAnimations;
+    animator.replacementAnimations = sync.replacementAnimations;
     const auto lengthOf = [&lengths](std::size_t layer) {
         return layer < lengths.size() ? lengths.subspan(layer, 1).front() : 0.0F;
     };
