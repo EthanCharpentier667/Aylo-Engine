@@ -107,6 +107,28 @@ TEST(AnimStateMachine, PassesTheFirstTransitionWhoseConditionsAllHold) {
     EXPECT_EQ(hero.step(), std::optional<std::size_t>{0});
 }
 
+TEST(AnimStateMachine, AtLeastAndAtMostTakeTheirValueIn) {
+    const AnimGraph graph = readAnimGraph(R"([parameter name="combo" type=int]
+[state name="rest" clip="Rest"]
+[state name="swing" clip="Swing"]
+[transition from="rest" to="swing"]
+when = { parameter="combo", atLeast=2 }
+[transition from="swing" to="rest"]
+when = { parameter="combo", atMost=1 }
+)",
+                                          "combo.animgraph");
+    Animator animator;
+    const auto stateAt = [&](float combo) {
+        setParameter(animator, AssetId::fromPath("combo"), combo);
+        static_cast<void>(stepGraph(animator, graph, 1.0F));
+        return animator.state;
+    };
+    EXPECT_EQ(stateAt(0.0F), state("rest"));
+    EXPECT_EQ(stateAt(1.0F), state("rest"));
+    EXPECT_EQ(stateAt(2.0F), state("swing"));
+    EXPECT_EQ(stateAt(1.0F), state("rest"));
+}
+
 TEST(AnimStateMachine, ConsumesATriggerOnceAndWaitsForTheExitTime) {
     Hero hero;
     static_cast<void>(hero.step());

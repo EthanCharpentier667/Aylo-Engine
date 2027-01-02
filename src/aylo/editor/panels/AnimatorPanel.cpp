@@ -826,9 +826,10 @@ void drawStateInspector(const GraphEditor& editor, std::size_t index) {
 /// @brief How @p changed, a condition on @p parameter (not a trigger), compares: the comparison and the value.
 /// @return Whether the user changed them.
 bool editComparison(const animation::GraphParameter& parameter, animation::GraphCondition& changed) {
-    static constexpr std::array<const char*, 4> kComparisons{"above", "below", "equals", "differs"};
+    static constexpr std::array<const char*, 6> kComparisons{"above",   "below",  "at least",
+                                                             "at most", "equals", "differs"};
     const bool isBool = parameter.type == ParameterType::kBool;
-    const std::size_t first = isBool ? 2 : 0;  // a bool is tested with equals or differs only
+    const std::size_t first = isBool ? 4 : 0;  // a bool is tested with equals or differs only
     const std::span<const char* const> shown = std::span<const char* const>{kComparisons}.subspan(first);
     int choice = static_cast<int>(changed.comparison) - 1 - static_cast<int>(first);  // kSet is not shown
     ImGui::SameLine();

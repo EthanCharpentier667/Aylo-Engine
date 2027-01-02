@@ -132,6 +132,10 @@ TEST(AnimGraph, RefusesWhatCouldNeverWork) {
                                "when = { parameter=\"b\", above=0 }")
                   .find("tested with equals or differs"),
               std::string::npos);
+    EXPECT_NE(errorOf(states + "[parameter name=\"b\" type=bool]\n[transition from=\"a\" to=\"b\"]\n"
+                               "when = { parameter=\"b\", atLeast=true }")
+                  .find("tested with equals or differs"),
+              std::string::npos);
     EXPECT_NE(errorOf(states + "[parameter name=\"t\" type=trigger]\n[transition from=\"a\" to=\"b\"]\n"
                                "when = { parameter=\"t\", equals=1 }")
                   .find("takes no comparison"),

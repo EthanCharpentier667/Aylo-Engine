@@ -239,7 +239,7 @@ A transition passes when:
 |---|---|---|
 | `trigger` | `when = { parameter="attack" }` | the trigger is set |
 | `bool` | `when = { parameter="grounded", equals=true }` (or `differs`) | the value is, or is not, the one given |
-| `float`, `int` | `when = { parameter="speed", above=4 }`, or `below`, `equals`, `differs` | the comparison is true |
+| `float`, `int` | `when = { parameter="speed", above=4 }`, or `below`, `atLeast`, `atMost`, `equals`, `differs` | the comparison is true: `above` and `below` leave the number out, `atLeast` and `atMost` take it in |
 
 One transition passes a frame at most, and the order of the file decides between two that could pass: put a
 `from="*"` transition first so that it wins over the others.
@@ -1239,9 +1239,9 @@ A graph file with a mistake is written on the error output as `[Animation] Anima
 | `only a state of the base layer moves the entity (rootMotion)` | `rootMotion=true` on a state after a `[layer]`. |
 | `unknown state 'run'` | A transition names a state the file does not declare. |
 | `unknown parameter 'sped'` | A `when` names a parameter the file does not declare. |
-| `the bool 'grounded' is tested with equals or differs` | `above` or `below` on a bool. |
+| `the bool 'grounded' is tested with equals or differs` | `above`, `below`, `atLeast` or `atMost` on a bool. |
 | `the trigger 'attack' takes no comparison: it is set or not` | A trigger tested with `equals` or another comparison. |
-| `a condition on 'speed' takes one of 'above', 'below', 'equals', 'differs'` | A `when` on a number with no comparison, or two. |
+| `a condition on 'speed' takes one of 'above', 'below', 'atLeast', 'atMost', 'equals', 'differs'` | A `when` on a number with no comparison, or two. |
 | `a transition needs a 'when' or an 'exit', or it would pass at once` | A transition with neither. |
 | `'exit' is a part of the clip, from 0 to 1` | An `exit` below 0 or above 1. |
 | `a trigger has no default: it starts unset` | A `default` on a trigger. |
