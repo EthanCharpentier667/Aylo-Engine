@@ -149,6 +149,14 @@ AYLO_EDITOR_API void drawAnimatorPanel(EditorState& state);
 /// @brief Reads the graph file @p path (in the assets) if it is not known yet, and shows it in the Animator panel.
 AYLO_EDITOR_API void openAnimGraph(EditorState& state, const std::string& path);
 
+/// @brief Saves the graphs changed since they were saved, unless the user turned it off (EditorState::autoSaveGraphs):
+/// before what reads their files, or ends the editor.
+/// @return Whether none is left to save.
+AYLO_EDITOR_API bool saveChangedGraphs(EditorState& state);
+
+/// @brief Saves them once nothing changed for a moment. Called each frame.
+AYLO_EDITOR_API void autoSaveGraphs(EditorState& state);
+
 /// @brief The Actor windows: one tab per capsule opened alone (openPrefab()), docked with the Game panel, which goes on
 /// showing the game. The tab in front is drawn from the renderer's preview and edited; the wheel zooms. None while no
 /// capsule is open alone.

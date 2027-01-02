@@ -120,6 +120,8 @@ void readLine(KeptEditor& kept, std::string_view key, std::istream& line) {
         if (bool bones = false; line >> bones) {  // none in the file of an older editor
             kept.view.showBones = bones;
         }
+    } else if (key == "autosave") {
+        line >> kept.view.autoSaveGraphs;
     } else if (key == "assets" || key == "scripts") {
         kept.view.inScripts = key == "scripts";
         kept.view.folder = restOf(line);
@@ -150,10 +152,10 @@ std::string writeKeptEditor(const KeptEditor& kept, std::string_view start) {
     for (const std::string& node : kept.selection.nodes) {
         text += std::format("selected {}\n", node);
     }
-    return text + std::format("light {}\nshows {:d} {:d} {:d} {:d} {:d}\n{} {}\n", writeLight(kept.view.light),
-                              kept.view.showGrid, kept.view.showCameraInset, kept.view.showColliders,
-                              kept.view.showAllColliders, kept.view.showBones,
-                              kept.view.inScripts ? "scripts" : "assets", kept.view.folder);
+    return text + std::format("light {}\nshows {:d} {:d} {:d} {:d} {:d}\nautosave {:d}\n{} {}\n",
+                              writeLight(kept.view.light), kept.view.showGrid, kept.view.showCameraInset,
+                              kept.view.showColliders, kept.view.showAllColliders, kept.view.showBones,
+                              kept.view.autoSaveGraphs, kept.view.inScripts ? "scripts" : "assets", kept.view.folder);
 }
 
 std::optional<KeptEditor> readKeptEditor(std::string_view text, std::string_view start) {

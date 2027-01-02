@@ -8,6 +8,7 @@
 #pragma once
 
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -360,16 +361,19 @@ struct AYLO_EDITOR_API EditorState {
     bool showAnimator{true};                               ///< Whether the Animator panel is open.
     std::optional<core::asset::AssetId> selectedGraph;     ///< The animation graph the Animator panel edits.
     std::vector<core::asset::AssetId> unsavedGraphs;       ///< The graphs changed since they were read or saved.
-    graph::NodeGraph animatorGraph;                        ///< The Animator panel's view and selection of the graph.
-    std::size_t animatorLayer{0};                          ///< The layer of the graph it shows.
-    glm::vec2 animatorMenuAt{0.0F};                        ///< Where its canvas menu was opened, in the graph.
-    bool animatorFrame{true};                              ///< Whether it fits the layer in its view next frame.
-    std::optional<std::size_t> selectedMarker;             ///< The marker the events timeline edits, of its clip.
-    bool markerDrag{false};                                ///< Whether the timeline's drag moves that marker.
-    std::string animatorMessage;                           ///< Why its last edit was refused; "": none was.
-    std::array<char, 256> graphPath{};                     ///< The path the Animator panel's New asks for.
-    bool openGraphPopup{false};                            ///< Whether that popup opens at the end of the panel.
-    std::vector<behaviour::BehaviourEntry> behaviours;     ///< What the Behaviours panel shows (catalogBehaviours()).
+    bool autoSaveGraphs{true};  ///< Whether they are saved by themselves, shortly after their last change.
+    std::optional<std::chrono::steady_clock::time_point>
+        graphChangedAt;                         ///< When one last changed; none: what is not saved waits for Save.
+    graph::NodeGraph animatorGraph;             ///< The Animator panel's view and selection of the graph.
+    std::size_t animatorLayer{0};               ///< The layer of the graph it shows.
+    glm::vec2 animatorMenuAt{0.0F};             ///< Where its canvas menu was opened, in the graph.
+    bool animatorFrame{true};                   ///< Whether it fits the layer in its view next frame.
+    std::optional<std::size_t> selectedMarker;  ///< The marker the events timeline edits, of its clip.
+    bool markerDrag{false};                     ///< Whether the timeline's drag moves that marker.
+    std::string animatorMessage;                ///< Why its last edit was refused; "": none was.
+    std::array<char, 256> graphPath{};          ///< The path the Animator panel's New asks for.
+    bool openGraphPopup{false};                 ///< Whether that popup opens at the end of the panel.
+    std::vector<behaviour::BehaviourEntry> behaviours;  ///< What the Behaviours panel shows (catalogBehaviours()).
     double behavioursRead{-1.0};                    ///< When behaviours was read, in ImGui's seconds; below 0: never.
     bool showExport{false};                         ///< Whether the Export panel is open (File > Export...).
     std::array<float, kFrameHistory> frameTimes{};  ///< The last frames' durations, in milliseconds, as a ring.

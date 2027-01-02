@@ -8,6 +8,7 @@
 #include "EditorState.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -239,6 +240,7 @@ void EditorState::markGraphChanged(const core::asset::AssetId id, const std::str
     if (std::ranges::find(unsavedGraphs, id) == unsavedGraphs.end()) {
         unsavedGraphs.push_back(id);
     }
+    graphChangedAt = std::chrono::steady_clock::now();
 }
 
 void EditorState::markEditedRestored() {

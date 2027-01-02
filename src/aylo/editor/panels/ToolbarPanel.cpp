@@ -124,7 +124,8 @@ void drawPlayButtons(EditorState& state) {
     }
     if (!state.play.isPlaying()) {
         if (gui::toneButton(withIcon(kPlayIcon, "Play"), gui::Tone::kSuccess)) {
-            closePrefab(state);  // the game plays its scene, not a capsule shown alone
+            static_cast<void>(saveChangedGraphs(state));  // a server reads the files
+            closePrefab(state);                           // the game plays its scene, not a capsule shown alone
             if (online.mode() == play::PlayMode::kOnline) {
                 playOnline(state);
                 return;

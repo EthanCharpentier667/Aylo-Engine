@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <cfloat>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -162,6 +163,13 @@ void drawHeader(const GraphEditor& editor, const std::string& path) {
     ImGui::SameLine();
     if (ImGui::Button("Save")) {
         saveGraph(editor, path);
+    }
+    ImGui::SameLine();
+    if (ImGui::Checkbox("Auto-save", &state.autoSaveGraphs)) {
+        state.graphChangedAt = std::chrono::steady_clock::now();  // what was waiting for Save is saved too
+    }
+    if (ImGui::IsItemHovered()) {
+        gui::tooltip("Writes the graph shortly after each change, and before Play. Off: only Save writes it.");
     }
     ImGui::SameLine();
     if (ImGui::Button("New...")) {
@@ -1207,6 +1215,35 @@ bool applyGraph(const GraphEditor& editor, const AnimGraph& edited, std::string_
     editor.state->markGraphChanged(editor.id, label);
     editor.state->animatorMessage.clear();
     return true;
+}
+
+bool saveChangedGraphs(EditorState& state) {
+    const auto* graphs = std::as_const(*state.world).getResources().get<animation::AnimGraphAssets>();
+    if (!state.autoSaveGraphs || graphs == nullptr) {
+        return state.unsavedGraphs.empty();
+    }
+    std::erase_if(state.unsavedGraphs, [&](const core::asset::AssetId id) {
+        const animation::AnimGraphAssets::Entry* entry = graphs->get(id);
+        if (entry == nullptr || entry->graph == nullptr) {
+            return true;
+        }
+        if (const auto error = writeGraph(state, *entry->graph, entry->path)) {
+            state.refuse(*error);
+            return false;
+        }
+        state.graphHistory.markSaved(id);
+        return true;
+    });
+    return state.unsavedGraphs.empty();
+}
+
+void autoSaveGraphs(EditorState& state) {
+    constexpr std::chrono::milliseconds kQuiet{500};  // several changes in a row are written once
+    if (!state.graphChangedAt || std::chrono::steady_clock::now() - *state.graphChangedAt < kQuiet) {
+        return;
+    }
+    state.graphChangedAt.reset();  // a file that cannot be written is tried again at the next change, not each frame
+    static_cast<void>(saveChangedGraphs(state));
 }
 
 std::optional<GraphEditor> graphEditorOf(EditorState& state) {
