@@ -163,6 +163,10 @@ AYLO_EDITOR_API void drawAnimationPanel(EditorState& state, contract::renderer::
 /// of a new one. Refused while playing.
 AYLO_EDITOR_API void openPrefab(EditorState& state, const std::string& path);
 
+/// @brief Deletes the files and folders @p paths of @p root from the disk. Those the editor had open are closed.
+/// @return How many were deleted; the status line says the first that could not be.
+AYLO_EDITOR_API std::size_t deleteAssets(EditorState& state, AssetRoot root, const std::vector<std::string>& paths);
+
 /// @brief Closes the Actor tab of the capsule @p id. If it was the one shown, the scene is edited again.
 AYLO_EDITOR_API void closeActor(EditorState& state, plugins::capsule::CapsuleId id);
 

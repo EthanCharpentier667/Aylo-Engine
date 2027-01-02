@@ -35,6 +35,7 @@
 #include "editor/gui/GuiContext.hpp"
 #include "editor/gui/GuiInput.hpp"
 #include "editor/panels/AssetKind.hpp"
+#include "editor/panels/AssetSelection.hpp"
 #include "editor/play/PlaySession.hpp"
 #include "editor/preview/AssetPreview.hpp"
 #include "editor/preview/Thumbnails.hpp"
@@ -250,8 +251,9 @@ struct AYLO_EDITOR_API EditorState {
     std::uint64_t editClock{0};  ///< Stamps the steps of all of them: Undo takes back the newest of what is shown.
     ecs::Entity selected;        ///< The entity the Inspector shows while playing.
 
-    AssetAction assetAction{AssetAction::kNone};    ///< What the Assets panel's popup asks for.
-    std::string assetTarget;                        ///< The folder or file of assetAction, in assetActionRoot.
+    AssetAction assetAction{AssetAction::kNone};  ///< What the Assets panel's popup asks for.
+    std::string assetTarget;                      ///< The folder or file of assetAction, in assetActionRoot.
+    std::vector<std::string> assetDoomed;  ///< The files and folders the popup asks to delete, in assetActionRoot.
     AssetRoot assetActionRoot{AssetRoot::kAssets};  ///< The folder assetTarget is in.
     AssetRoot assetRoot{AssetRoot::kAssets};        ///< The folder the Assets panel browses.
     bool openAssetPopup{false};                     ///< Whether the popup opens at the end of the panel.
@@ -259,7 +261,7 @@ struct AYLO_EDITOR_API EditorState {
     std::vector<std::string> assetsDragged;  ///< The files and folders dragged from the panel, in assetsDraggedRoot.
     AssetRoot assetsDraggedRoot{AssetRoot::kAssets};  ///< The folder they are in.
     std::optional<std::string> assetsDroppedIn;  ///< The folder they were dropped in: moved once the panel is drawn.
-    std::string assetSelected;                   ///< The file or folder selected in the Assets panel; "": none.
+    panels::AssetSelection assetSelection;       ///< The files and folders selected in the folder shown.
     std::string inspectedAsset;  ///< The file the Inspector shows, in the assets; "": none (a node or an entity).
     panels::AssetKind inspectedKind{panels::AssetKind::kOther};  ///< What that file is.
     std::optional<InspectorLock> inspectorLock;  ///< What the Inspector is locked on; none: it shows what is selected.

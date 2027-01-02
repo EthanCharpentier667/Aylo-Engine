@@ -268,7 +268,7 @@ bool relocate(EditorState& state, AssetRoot root, const std::string& relative, c
         followInEditor(state, rename, capsulesOf(state, rename, report));
     }
     if (state.assetRoot == root) {
-        state.assetSelected = moved(rename, state.assetSelected);
+        state.assetSelection.rename([&rename](const std::string& path) { return moved(rename, path); });
         state.assetFolder = moved(rename, state.assetFolder);
     }
     tell(state, rename, report);
