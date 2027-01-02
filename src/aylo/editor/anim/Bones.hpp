@@ -30,6 +30,10 @@ namespace aylo::editor::anim {
 /// @return The name of @p bones whose boneId() is @p bone; empty when none is.
 [[nodiscard]] AYLO_EDITOR_API std::string boneNameOf(std::span<const std::string> bones, core::asset::AssetId bone);
 
+/// @return The boneId() of @p name, for a component to hold. The capsules remember the name: a saved one writes it, as
+/// it does the path of a file, and not the id.
+[[nodiscard]] AYLO_EDITOR_API core::asset::AssetId chooseBone(ecs::World& world, const std::string& name);
+
 /// @return Whether the bone @p name is among those searched with @p search: it holds it, whatever the case; every bone
 /// holds an empty one.
 [[nodiscard]] AYLO_EDITOR_API bool matchesSearch(std::string_view name, std::string_view search);

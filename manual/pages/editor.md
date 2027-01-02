@@ -418,6 +418,7 @@ its lifecycle in (`game.Spinner.Started`, `game.Spinner.Active`) never show.
 | Fixed arrays | One line per value, `name[0]`, `name[1]`... |
 | Text of 255 bytes at most (`string`) | Edit it |
 | Assets | The path of the file, or the name of a particle effect. Pick another in the list (the files of its kind in your `assets/`, and the [engine's own meshes](3d.md) for a `mesh`), or drop a file from the Assets on it |
+| `exposedBones` of an [`aylo.Animator`](animation.md#attach-things-to-bones) | The names of the bones: **+ Add a bone** lists those of its `skeleton`, type to search. A name the model does not have is marked **not in the model** |
 | Entity references | In a scene or an actor: the path of the node they name. Pick another node in the list, drop a node from the Hierarchy on it, or pick **(none)**. **(missing)** means the node it named was removed (saving writes it as none). While playing: read only |
 | Lists (an engine list, or a [list field](components.md#list-fields) of yours) | One line per item, with **^** and **v** to move it, **x** to remove it, and **+ Add** for a new one at the end |
 | Text of any length | Edit it |

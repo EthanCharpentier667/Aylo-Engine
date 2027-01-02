@@ -359,7 +359,7 @@ bool editNodeComponents(EditorState& state, const capsule::Capsules& capsules, c
             ImGui::PushID(static_cast<int>(id));
             const DefaultValue added{info->type};
             const std::span<const std::byte> base = inherited.value_or(added.getBytes());
-            if (editFields(*state.world, info->type, copy.getBytes(), &edited, base)) {
+            if (editFields(*state.world, info->type, copy.getBytes(), &edited, base, &state.boneSearch)) {
                 values.set(components, id, copy.getBytes());
                 changed = true;
             }
@@ -499,7 +499,8 @@ void drawInner(EditorState& state, const capsule::Capsules& capsules, const scen
             ValueCopy copy{info->type, valueOf(node, id, scene::inheritedValue(capsules, node, id))};
             ImGui::PushID(static_cast<int>(id));
             ImGui::BeginDisabled();
-            static_cast<void>(editFields(*state.world, info->type, copy.getBytes(), inner.capsule));
+            static_cast<void>(
+                editFields(*state.world, info->type, copy.getBytes(), inner.capsule, {}, &state.boneSearch));
             ImGui::EndDisabled();
             ImGui::PopID();
         }
@@ -605,7 +606,7 @@ void drawEntity(EditorState& state, const ecs::Entity entity) {
             ValueCopy copy{info->type, components.get(entity, id)};
             ImGui::PushID(static_cast<int>(index));
             const DefaultValue added{info->type};
-            if (editFields(world, info->type, copy.getBytes(), nullptr, added.getBytes())) {
+            if (editFields(world, info->type, copy.getBytes(), nullptr, added.getBytes(), &state.boneSearch)) {
                 // Written back through the access that marks it changed.
                 assignValue(info->type, components.getMut(entity, id), copy.getBytes());
             }

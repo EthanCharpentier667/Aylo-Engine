@@ -373,6 +373,14 @@ TEST_F(AnimationPreviewTest, TheBonesOfAModelAreNamed) {
     EXPECT_TRUE(anim::boneNamesOf(app.getWorld(), {}).empty());
 }
 
+TEST_F(AnimationPreviewTest, AChosenBoneIsSavedByItsName) {
+    const aylo::core::asset::AssetId hand = anim::chooseBone(app.getWorld(), "hand_r");
+    EXPECT_EQ(hand, aylo::plugins::animation::boneId("hand_r"));
+    const auto* capsules = app.getWorld().getResources().get<capsule::Capsules>();
+    ASSERT_NE(capsules->findAssetPath(hand), nullptr);
+    EXPECT_EQ(*capsules->findAssetPath(hand), "hand_r");
+}
+
 TEST(EditorBones, ASearchLooksForThePartOfANameWhateverTheCase) {
     EXPECT_TRUE(anim::matchesSearch("mixamorig:LeftHand", ""));
     EXPECT_TRUE(anim::matchesSearch("mixamorig:LeftHand", "lefth"));
