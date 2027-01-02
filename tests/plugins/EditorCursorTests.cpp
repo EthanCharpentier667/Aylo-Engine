@@ -90,6 +90,21 @@ TEST(EditorCursor, EscapeFreesNothingWhileTheCursorIsNotCaptured) {
     EXPECT_FALSE(bridge.input.isCursorFreed());
 }
 
+TEST(EditorCursor, KeepsTheKeysOfAPlayedGameFromTheEditor) {
+    EXPECT_TRUE(GuiInput::keepsKeys(true, true, false));
+    EXPECT_FALSE(GuiInput::keepsKeys(false, true, false));  // editing, or paused
+    EXPECT_FALSE(GuiInput::keepsKeys(true, false, false));  // another panel has the focus
+    EXPECT_FALSE(GuiInput::keepsKeys(true, true, true));    // a field of the editor is being typed in
+}
+
+TEST(EditorCursor, GivesAPlayedGameItsKeys) {
+    Bridge bridge;
+    bridge.input.setPlaying(true);
+    EXPECT_TRUE(bridge.filter(event::KeyPressed{.key = Key::kZ, .mods = {.control = true}}));
+    EXPECT_TRUE(bridge.filter(event::TextEntered{.codepoint = U'z'}));
+    EXPECT_TRUE(bridge.filter(event::KeyReleased{.key = Key::kZ}));
+}
+
 TEST(EditorCursor, AGameThatCapturesTheCursorDoesNotWhileTheEditorEdits) {
     auto state = std::make_shared<aylo::test::plugins::FakeBackendState>();
     aylo::core::config::Settings settings = aylo::test::plugins::makeFakeSettings();

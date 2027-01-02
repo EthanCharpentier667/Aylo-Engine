@@ -648,7 +648,9 @@ particles run in PostUpdate and Render, they play while editing.
 
 ## The input bridge
 
-`gui::GuiInput::filter()` is the `PlatformEventFilter`. Every event feeds ImGui first. Then:
+`gui::GuiInput::filter()` is the `PlatformEventFilter`. Every event feeds ImGui first, but the keys
+pressed and the text typed in a game that plays: they are the game's alone (`GuiInput::keepsKeys()`), so that no shortcut
+of the editor acts behind it. Pause, Stop or a click in another panel gives them back. Then:
 
 - the mouse reaches the game while it is over the picture of the game, or a button pressed there is still down, with
   its position moved to the picture's origin and scaled to the scene's pixels;
