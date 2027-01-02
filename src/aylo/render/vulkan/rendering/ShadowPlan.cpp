@@ -40,9 +40,9 @@ constexpr float kCascadeSplitBlend = 0.7F;    ///< Logarithmic share of the prac
 constexpr float kCasterReach = 200.0F;        ///< How far toward the sun a cascade looks for casters.
 
 /// @return @p projection with Y down, as the 3D camera's: the picture is not mirrored, so the faces keep their winding.
-glm::mat4 flipY(glm::mat4 projection) {
-    projection[1][1] *= -1.0F;  // NOLINT(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)
-    return projection;
+/// The whole of Y is flipped, not its scale alone: the projection of a cascade is off-centre, and so has a translation.
+glm::mat4 flipY(const glm::mat4& projection) {
+    return glm::scale(glm::mat4{1.0F}, glm::vec3{1.0F, -1.0F, 1.0F}) * projection;
 }
 
 /// @return A unit vector across @p direction, to look along it.
