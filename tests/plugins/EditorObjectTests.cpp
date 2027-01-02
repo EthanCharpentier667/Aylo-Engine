@@ -27,6 +27,7 @@
 
 #include "FakeAudioDevice.hpp"
 #include "FakeBackend.hpp"
+#include "SkinnedModels.hpp"
 #include "aylo/ecs/app/App.hpp"
 #include "aylo/ecs/change/Mut.hpp"
 #include "aylo/ecs/component/ComponentInfo.hpp"
@@ -372,6 +373,61 @@ TEST_F(EditorObjectTest, SeveralFilesAreDeletedAndWhatTheEditorHadOpenIsClosed) 
     EXPECT_FALSE(std::filesystem::exists(assets() / "props"));
     EXPECT_TRUE(editor->actors.empty());
     EXPECT_TRUE(std::filesystem::exists(assets() / "level.scene"));
+}
+
+TEST_F(EditorObjectTest, ACharacterSelectedOpensInTheAnimationPanels) {
+    namespace anim = aylo::editor::anim;
+    const auto write = [&](const char* path, std::string_view text) {
+        std::filesystem::create_directories((assets() / path).parent_path());
+        std::ofstream{assets() / path, std::ios::binary} << text;
+    };
+    const auto model = aylo::test::plugins::bytesOf(aylo::test::plugins::kRootWalkGlb);
+    write("models/walker.glb", std::string{reinterpret_cast<const char*>(model.data()), model.size()});
+    write("hero.animgraph", "[state name=\"walk\" clip=\"Walk\"]\n");
+    write("other.animgraph", "[state name=\"idle\"]\n");
+    write("hero.actor", R"([capsule format=1]
+[node path="."]
+aylo.Transform3D = {}
+[node path="Body"]
+aylo.Transform3D = {}
+aylo.Animator = { skeleton="models/walker.glb", graph="hero.animgraph" }
+)");
+    const std::string file = "hero.actor";
+    ASSERT_EQ(scene::readFiles(app->getWorld(), std::span{&file, 1}), std::vector<std::string>{});
+    panels::placeAsset(*editor, file, {}, {.at3D = glm::vec3{0.0F}}, scene::ObjectWorld::k3D);
+    panels::createObject(*editor, object("3D object", "Cube"), 0);
+    app->runFrame();
+    ASSERT_EQ(paths(), (std::vector<std::string>{".", "hero", "Cube"})) << editor->status;
+    const auto select = [&](std::string_view path) {
+        editor->selectedNode = level().findNode(path);
+        panels::followInAnimator(*editor);
+        panels::followInPreview(*editor);
+    };
+    const auto hero = aylo::core::asset::AssetId::fromPath("hero.animgraph");
+    select("Cube");
+    EXPECT_FALSE(editor->selectedGraph);
+    EXPECT_FALSE(editor->animationPreview);
+
+    select("hero");  // its animator is on a node of the actor
+    EXPECT_EQ(editor->selectedGraph, std::optional{hero});
+    ASSERT_TRUE(editor->animationPreview) << editor->animationMessage;
+    EXPECT_EQ(editor->animationPreview->source, "hero.actor");
+    EXPECT_TRUE(anim::runsGraph(app->getWorld(), *editor->animationPreview, hero));
+
+    // What is opened by hand stays, until a character is selected again; a graph only Save keeps is not left.
+    panels::openAnimGraph(*editor, "other.animgraph");
+    select("hero");
+    const auto other = aylo::core::asset::AssetId::fromPath("other.animgraph");
+    EXPECT_EQ(editor->selectedGraph, std::optional{other});
+    select("Cube");
+    EXPECT_TRUE(editor->animationPreview) << "nothing to show in its place";
+    editor->autoSaveGraphs = false;
+    editor->markGraphChanged(other, "Add a state");
+    select("hero");
+    EXPECT_EQ(editor->selectedGraph, std::optional{other});
+    editor->unsavedGraphs.clear();
+    select("hero");
+    EXPECT_EQ(editor->selectedGraph, std::optional{hero});
 }
 
 TEST_F(EditorObjectTest, AGraphChangedIsSavedOnceNothingChangesForAMoment) {
