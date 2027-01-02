@@ -149,6 +149,14 @@ AYLO_EDITOR_API void drawAnimatorPanel(EditorState& state);
 /// @brief Reads the graph file @p path (in the assets) if it is not known yet, and shows it in the Animator panel.
 AYLO_EDITOR_API void openAnimGraph(EditorState& state, const std::string& path);
 
+/// @brief Opens, in the Animation panel, the character just selected (EditorState::getSelectedAnimated()), running its
+/// graph. What the user opens or closes after that stays so until another is selected.
+AYLO_EDITOR_API void followInPreview(EditorState& state);
+
+/// @brief Opens, in the Animator panel, the graph of the character just selected, unless the one shown has changes that
+/// only Save keeps.
+AYLO_EDITOR_API void followInAnimator(EditorState& state);
+
 /// @brief Saves the graphs changed since they were saved, unless the user turned it off (EditorState::autoSaveGraphs):
 /// before what reads their files, or ends the editor.
 /// @return Whether none is left to save.

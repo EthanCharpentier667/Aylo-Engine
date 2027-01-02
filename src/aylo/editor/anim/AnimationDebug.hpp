@@ -40,4 +40,13 @@ struct BoneSegment {
 [[nodiscard]] AYLO_EDITOR_API const plugins::animation::Animator* graphAnimatorOf(const ecs::World& world,
                                                                                   ecs::Entity entity);
 
+/// @return The character @p entity is, or is a part of, for the animation panels to show: itself when it has an
+/// `aylo.Animator`; else the one under it, when there is only one or @p entity is an instance of an actor; else the
+/// nearest above it. Null when there is none.
+[[nodiscard]] AYLO_EDITOR_API ecs::Entity animatedOf(const ecs::World& world, ecs::Entity entity);
+
+/// @return The file that shows the character @p animated alone in the Animation panel: the actor it was spawned from,
+/// or the model of an entity of the scene itself; "": none is known.
+[[nodiscard]] AYLO_EDITOR_API std::string previewFileOf(const ecs::World& world, ecs::Entity animated);
+
 }  // namespace aylo::editor::anim

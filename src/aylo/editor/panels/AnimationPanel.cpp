@@ -41,6 +41,7 @@
 #include "editor/scene/EditorLight.hpp"
 #include "editor/scene/SceneCamera.hpp"
 #include "plugins/animation/AnimGraph.hpp"
+#include "plugins/animation/AnimGraphAssets.hpp"
 #include "plugins/capsule/format/CapsuleText.hpp"
 #include "plugins/mesh/MeshAssets.hpp"
 
@@ -314,10 +315,31 @@ void drawPicture(EditorState& state, contract::renderer::IRenderer& renderer) {
 }
 }  // namespace
 
+void followInPreview(EditorState& state) {
+    std::optional<AnimatedSelection> selected = state.getSelectedAnimated();
+    if (selected == state.followedPreview) {
+        return;  // what the user opened or closed since stays so
+    }
+    state.followedPreview = std::move(selected);
+    if (!state.followedPreview || state.followedPreview->file.empty()) {
+        return;
+    }
+    const AnimatedSelection& shown = *state.followedPreview;
+    if (!state.animationPreview || state.animationPreview->source != shown.file) {
+        openPreview(state, shown.file);
+    }
+    auto graphs = state.world->getResources().getMut<plugins::animation::AnimGraphAssets>();
+    const bool hasGraph = graphs && graphs->read(shown.graph) != nullptr;
+    if (hasGraph && state.animationPreview && !anim::runsGraph(*state.world, *state.animationPreview, shown.graph)) {
+        anim::runGraph(*state.world, *state.animationPreview, shown.graph);
+    }
+}
+
 void drawAnimationPanel(EditorState& state, contract::renderer::IRenderer& renderer) {
     // What the panel spawned is no game entity: Play ends it, and Stop may have despawned it.
     if (state.animationPreview && (state.play.isPlaying() || !anim::isAlive(*state.world, *state.animationPreview))) {
         closePreview(state);
+        state.followedPreview.reset();  // shown again once it stops
     }
     if (!state.showAnimation) {
         return;
@@ -332,8 +354,10 @@ void drawAnimationPanel(EditorState& state, contract::renderer::IRenderer& rende
         ImGui::End();
         return;
     }
+    followInPreview(state);
     if (!state.animationPreview) {
-        gui::textDisabled("Drop a model (.glb, .gltf, .fbx) or a capsule from the Assets panel here.");
+        gui::textDisabled(
+            "Drop a model (.glb, .gltf, .fbx) or a capsule from the Assets panel here, or select a character.");
         if (!state.animationMessage.empty()) {
             gui::textDisabled(state.animationMessage);
         }

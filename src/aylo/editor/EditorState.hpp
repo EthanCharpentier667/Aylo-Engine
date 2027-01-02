@@ -132,6 +132,19 @@ struct RevealedSelection {
     bool operator==(const RevealedSelection& other) const = default;
 };
 
+/// @brief A character selected, as the animation panels follow it: one that differs from the last followed is opened in
+/// them. It names the node, not its entity, which every edit of the scene spawns again.
+struct AnimatedSelection {
+    std::optional<plugins::capsule::CapsuleId> capsule;  ///< The capsule edited; none: the game plays.
+    std::optional<std::uint32_t> node;                   ///< The node selected in it.
+    std::vector<std::uint32_t> inner;                    ///< The way to the one inside it, if it is an instance.
+    ecs::Entity playing;                                 ///< While the game plays, the entity selected.
+    core::asset::AssetId graph;                          ///< The graph its animator runs; the empty id: none.
+    std::string file;                                    ///< The file showing it alone (anim::previewFileOf()).
+
+    [[nodiscard]] bool operator==(const AnimatedSelection& other) const = default;
+};
+
 /// @brief The "Active" box of a node that belongs to a capsule the scene instances, changed in the Inspector and not
 /// applied to that capsule yet: a scene cannot hold it, since an instance changes only its own root.
 struct ActiveChange {
@@ -357,6 +370,8 @@ struct AYLO_EDITOR_API EditorState {
                                        .distance = 4.0F};  ///< The Animation panel's camera, around the model.
     float animationSpeed{1.0F};                            ///< How fast the Animation panel plays its clip.
     bool animationLoop{true};                              ///< Whether it loops it.
+    std::optional<AnimatedSelection> followedPreview;      ///< The character the Animation panel last followed.
+    std::optional<AnimatedSelection> followedGraph;        ///< The one the Animator panel last followed.
     std::string animationMessage;                          ///< Why the last model dropped on it was not shown.
     bool showAnimator{true};                               ///< Whether the Animator panel is open.
     std::optional<core::asset::AssetId> selectedGraph;     ///< The animation graph the Animator panel edits.
@@ -397,6 +412,11 @@ struct AYLO_EDITOR_API EditorState {
     [[nodiscard]] std::optional<scene::PickedNode> getSelectedInner() const;
     /// @return Its entity, or nothing.
     [[nodiscard]] std::optional<ecs::Entity> getSelectedInnerEntity() const;
+    /// @return The entity selected, in the game while it plays, else in the capsule edited: the one inside an instance
+    /// if that is what is selected. Nothing when none is.
+    [[nodiscard]] std::optional<ecs::Entity> getSelectedEntity() const;
+    /// @return The character it is or is a part of (anim::animatedOf()); nothing when there is none.
+    [[nodiscard]] std::optional<AnimatedSelection> getSelectedAnimated() const;
     /// @brief Opens the Game panel if it is closed, puts its tab in front and gives it the keyboard: a game played is
     /// meant to be seen and to get its keys.
     void showGameInFront() noexcept;

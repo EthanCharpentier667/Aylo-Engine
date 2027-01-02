@@ -23,16 +23,20 @@
 #include <vector>
 
 #include "aylo/ecs/app/App.hpp"
+#include "aylo/ecs/entity/Entity.hpp"
 #include "aylo/ecs/resource/Resources.hpp"
 #include "aylo/ecs/world/World.hpp"
 #include "core/asset/AssetId.hpp"
 #include "editor/EditorSession.hpp"
+#include "editor/anim/AnimationDebug.hpp"
 #include "editor/gui/GuiContext.hpp"
 #include "editor/gui/GuiInput.hpp"
 #include "editor/gui/Theme.hpp"
 #include "editor/panels/AssetKind.hpp"
+#include "editor/scene/Picking.hpp"
 #include "editor/scene/SceneCamera.hpp"
 #include "plugins/AssetDirectory.hpp"
+#include "plugins/animation/Animator.hpp"
 #include "plugins/capsule/Capsule.hpp"
 #include "plugins/capsule/Capsules.hpp"
 
@@ -126,9 +130,49 @@ std::optional<scene::PickedNode> EditorState::getSelectedInner() const {
 
 std::optional<ecs::Entity> EditorState::getSelectedInnerEntity() const {
     const auto inner = getSelectedInner();
+    const auto edited = getEdited();
     const auto* capsules = std::as_const(*world).getResources().get<plugins::capsule::Capsules>();
-    const auto* capsule = inner && capsules != nullptr ? capsules->find(*getEdited()) : nullptr;
+    if (!inner || !edited || capsules == nullptr) {
+        return std::nullopt;
+    }
+    const auto* capsule = capsules->find(*edited);
     return capsule != nullptr ? scene::entityOfPicked(*world, *capsules, *capsule, *inner) : std::nullopt;
+}
+
+std::optional<ecs::Entity> EditorState::getSelectedEntity() const {
+    if (play.isPlaying()) {
+        return world->isAlive(selected) ? std::optional{selected} : std::nullopt;
+    }
+    if (const auto inner = getSelectedInnerEntity()) {
+        return inner;
+    }
+    const auto* capsules = std::as_const(*world).getResources().get<plugins::capsule::Capsules>();
+    const auto edited = getEdited();
+    if (!edited || !selectedNode || capsules == nullptr) {
+        return std::nullopt;
+    }
+    const auto* capsule = capsules->find(*edited);
+    return capsule != nullptr ? scene::entityOfNode(*world, *capsule, *selectedNode) : std::nullopt;
+}
+
+std::optional<AnimatedSelection> EditorState::getSelectedAnimated() const {
+    const std::optional<ecs::Entity> entity = getSelectedEntity();
+    const ecs::Entity animated = entity ? anim::animatedOf(*world, *entity) : ecs::Entity{};
+    if (animated == ecs::Entity{}) {
+        return std::nullopt;
+    }
+    AnimatedSelection found{.graph = world->getComponents().get<plugins::animation::Animator>(animated)->graph,
+                            .file = anim::previewFileOf(*world, animated)};
+    if (play.isPlaying()) {
+        found.playing = animated;
+        return found;
+    }
+    found.capsule = getEdited();
+    found.node = selectedNode;
+    if (const auto inner = getSelectedInner()) {
+        found.inner = inner->path;
+    }
+    return found;
 }
 
 bool EditorState::isEditedUnsaved() const noexcept {

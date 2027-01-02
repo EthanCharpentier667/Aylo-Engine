@@ -89,7 +89,8 @@ struct Live {
 Live liveOf(const GraphEditor& editor) {
     const EditorState& state = *editor.state;
     if (state.play.isPlaying()) {
-        const animation::Animator* animator = anim::graphAnimatorOf(*state.world, state.selected);
+        const animation::Animator* animator =
+            anim::graphAnimatorOf(*state.world, anim::animatedOf(*state.world, state.selected));
         return animator != nullptr && animator->graph == editor.id ? Live{.animator = animator, .game = true} : Live{};
     }
     const anim::AnimationPreview* preview = previewOf(state);
@@ -1149,17 +1150,12 @@ void drawGraph(const GraphEditor& editor, const std::string& path) {
     ImGui::EndChild();
 }
 
-/// @brief Shows the graph of the entity selected while playing, when it runs one, so the panel follows it.
-void followSelected(EditorState& state, animation::AnimGraphAssets& graphs) {
-    if (!state.play.isPlaying()) {
+/// @brief Shows the graph @p id in the panel: its first layer, whole, with nothing selected.
+void showGraph(EditorState& state, core::asset::AssetId id) {
+    if (state.selectedGraph == id) {
         return;
     }
-    const animation::Animator* animator = anim::graphAnimatorOf(*state.world, state.selected);
-    if (animator == nullptr || std::optional{animator->graph} == state.selectedGraph ||
-        graphs.read(animator->graph) == nullptr) {
-        return;
-    }
-    state.selectedGraph = animator->graph;
+    state.selectedGraph = id;
     state.animatorGraph = graph::NodeGraph{};
     state.animatorLayer = 0;
     state.animatorFrame = true;
@@ -1259,6 +1255,23 @@ std::optional<GraphEditor> graphEditorOf(EditorState& state) {
                        .current = entry->graph};
 }
 
+void followInAnimator(EditorState& state) {
+    std::optional<AnimatedSelection> selected = state.getSelectedAnimated();
+    if (selected == state.followedGraph) {
+        return;  // a graph opened by hand since stays open
+    }
+    auto graphs = state.world->getResources().getMut<animation::AnimGraphAssets>();
+    const bool opens = selected && graphs && std::optional{selected->graph} != state.selectedGraph &&
+                       graphs->read(selected->graph) != nullptr;
+    if (opens && !saveChangedGraphs(state)) {
+        return;  // it would leave the screen with changes only Save keeps: followed once saved
+    }
+    state.followedGraph = std::move(selected);
+    if (opens) {
+        showGraph(state, state.followedGraph->graph);
+    }
+}
+
 void drawAnimatorPanel(EditorState& state) {
     if (!state.showAnimator) {
         return;
@@ -1273,7 +1286,7 @@ void drawAnimatorPanel(EditorState& state) {
         ImGui::End();
         return;
     }
-    followSelected(state, *graphs);
+    followInAnimator(state);
     const animation::AnimGraphAssets::Entry* entry = state.selectedGraph ? graphs->read(*state.selectedGraph) : nullptr;
     if (entry == nullptr) {
         ImGui::TextUnformatted("Double-click a .animgraph in the Assets to edit it, or make one:");
@@ -1322,13 +1335,7 @@ void openAnimGraph(EditorState& state, const std::string& path) {
             state.refuse(error.what());
         }
     }
-    if (state.selectedGraph != id) {
-        state.animatorGraph = graph::NodeGraph{};
-        state.animatorLayer = 0;
-        state.animatorFrame = true;
-        state.animatorMessage.clear();
-    }
-    state.selectedGraph = id;
+    showGraph(state, id);
     state.showAnimator = true;
     ImGui::SetWindowFocus("Animator");
     state.status = std::format("Editing {}", path);
