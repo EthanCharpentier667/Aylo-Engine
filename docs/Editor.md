@@ -484,8 +484,8 @@ steps stay, and one changed since (`setUnsaved()`).
   (`EditorState::animatorMessage`). The panel never holds a graph the game could not read.
 - **Undo** is a `scene::KeyedHistory<AssetId, AnimGraph>` (`EditorState::graphHistory`), a fourth document of
   `EditHistory.cpp` beside the capsule, the material and the effect: whole copies of the graph, the newest step of what
-  is shown undone first. Its revision is the entry's `version`, so a graph read again from its file (a hot reload, or
-  the save itself being read back) with no edit starts the history over, saved.
+  is shown undone first. Its revision is the entry's `version`, so a graph read again from a file changed elsewhere
+  (a hot reload) with no edit starts the history over, saved.
 - **The node graph** is the [node graph widget](#the-node-graph-widget), one layer at a time (`animatorLayer`): a node
   per state (`anim::nodeIdOf()`, the state's id folded to 32 bits, so a node keeps its id across edits), placed at
   `GraphState::place` (`editorX`, `editorY` in the file) or laid out in rows (`anim::placeOf()`), and an "Any state"
@@ -494,6 +494,13 @@ steps stay, and one changed since (`setUnsaved()`).
   one step while the button is held. A connection adds a transition with `exit=1`, valid at once. A node's id comes from the
   state's name: when an edit, an undo or a redo renames it, `keepNodeSelected()` selects the node it has now
   (`anim::nodeAfter()`).
+- **A blend is a graph of its own** (`panels/BlendTreeView.cpp`). A double click on the node (`GraphEvents::opened`), its
+  menu or its inspector enters it (`enterBlend()`): `EditorState::animatorBlend` holds its node, which
+  `keepNodeSelected()` keeps through a rename, and `blendGraph` the view and the selection in it, apart from the
+  layer's. `anim::blendNodesOf()` (`anim/BlendTree.cpp`, no ImGui) lays it out: the start, with the parameters read, a
+  node per motion whose id is its index, and the end. The inspector shows the motion selected
+  (`drawMotionInspector()`), else the state. `enteredBlend()` gives the layer back when the state is gone, blends no
+  more, or is in another layer.
 - **A text field** (`graphTextField()`) gives what was typed at Enter or a click elsewhere. A click that selects another
   node leaves the field in the same frame, so the inspector shows what it did for that frame
   (`EditorState::graphTyping`): the name goes to the state it was typed for. The field of a mask's bone also takes what
@@ -501,7 +508,7 @@ steps stay, and one changed since (`setUnsaved()`).
 - **A model file dropped on the graph** gives a state per clip to the layer shown (`anim::addClipStates()`): each names
   its clip and its file, a clip the layer plays from that file already is left out, and the untouched state of a new
   graph (`anim::kNewGraph`) gives way to them. Dropped on the panel with no graph open, it makes the graph next to the
-  file. The clip and file fields of a state and of a motion are the same function (`drawClipFields()`): the list of
+  file. The clip and file fields of a state and of a motion are the same function (`drawClipFields()`, `panels/ClipFields.hpp`): the list of
   clips is that of the file (`anim::clipsOf()`), and a clip the new file does not have becomes its first one.
 - **The preview** runs the graph on the Animation panel's model (`anim::runGraph()`: the animator's `graph`, its
   state none so it enters the first one, `direct` false). `cursorOf()` reads where each layer is (state, part of its

@@ -31,8 +31,8 @@ struct GraphEditor {
         current;  ///< Kept alive for the frame, whatever an edit replaces.
 };
 
-/// @brief Keeps the node selected in the Animator panel on its state, once its graph goes from @p before to @p after: a
-/// state renamed has another node.
+/// @brief Keeps the node selected in the Animator panel, and the blend it is in, on their state, once its graph goes
+/// from @p before to @p after: a state renamed has another node.
 void keepNodeSelected(EditorState& state, const plugins::animation::AnimGraph& before,
                       const plugins::animation::AnimGraph& after);
 
