@@ -987,7 +987,7 @@ vk::DescriptorSet VulkanRenderer::recordScene(const vk::raii::CommandBuffer& com
     rendering::FrameUniforms screenUniforms = makeFrameUniforms(view, extent);
     if (_view3D) {
         const contract::renderer::CameraView3D shown{*_view3D, viewSize, framebufferSize};
-        rendering::setCamera(screenUniforms, shown.getViewMatrix(), shown.getProjection(),
+        rendering::setCamera(screenUniforms, shown.getViewMatrix(), shown.getProjection(), _view3D->position,
                              std::holds_alternative<contract::renderer::Perspective>(_view3D->projection));
         screenUniforms.viewProjection = makeFrameUniforms(view, extent).viewProjection;
     }
@@ -1130,7 +1130,7 @@ void VulkanRenderer::recordWorld3D(const vk::raii::CommandBuffer& commandBuffer,
     rendering::FrameUniforms uniforms = makeFrameUniforms(
         contract::renderer::CameraView{contract::renderer::View{}, target.viewSize, target.framebufferSize},
         target.extent);
-    rendering::setCamera(uniforms, view.getViewMatrix(), view.getProjection(),
+    rendering::setCamera(uniforms, view.getViewMatrix(), view.getProjection(), target.view->position,
                          std::holds_alternative<contract::renderer::Perspective>(target.view->projection));
     World3D& world = *target.world;
     world.globals->update(frameIndex, uniforms);
@@ -1417,6 +1417,8 @@ void VulkanRenderer::recordShadows(const vk::raii::CommandBuffer& commandBuffer,
         }
         rendering::FrameUniforms uniforms;
         uniforms.viewProjection = tile.viewProjection;
+        // The light's matrix is not cut into a view and a projection: the meshes go through it whole, from the origin.
+        uniforms.projection = tile.viewProjection;
         world.shadowGlobals.at(index)->update(frameIndex, uniforms);
         world.shadowGlobals.at(index)->bind(commandBuffer, *_meshLayout, frameIndex);
         const vk::Viewport viewport{
@@ -1597,7 +1599,7 @@ void VulkanRenderer::recordPictureModels(const vk::raii::CommandBuffer& commandB
         makeFrameUniforms(contract::renderer::CameraView{contract::renderer::View{}, glm::vec2{0.0F},
                                                          glm::uvec2{extent.width, extent.height}},
                           extent);
-    rendering::setCamera(uniforms, view.getViewMatrix(), view.getProjection(),
+    rendering::setCamera(uniforms, view.getViewMatrix(), view.getProjection(), picture.view3D.position,
                          std::holds_alternative<contract::renderer::Perspective>(picture.view3D.projection));
     slot.globals3D->update(frameIndex, uniforms);
     std::vector<rendering::StaticMeshPass::Draw> draws;

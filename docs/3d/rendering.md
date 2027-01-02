@@ -189,6 +189,15 @@ A game cutout shader's `fragment()` writes a colour in the shadow pass, which ha
 layer warns that the write is unused, which is harmless. Shadows of the preview (the editor's Scene tab) are the scene
 camera's cascades.
 
+## Far from the world's origin
+
+A float holds 20000 to two millimetres, and a matrix product of such numbers to far less: with `viewProjection * model`,
+the depth of a model 10 m from the camera there was wrong by half a metre, and its skin showed through its clothes. The
+vertex stage of the meshes, and that of the 3D lines, takes each point from the camera first (`MODEL_MATRIX`'s place less
+`cameraPosition`, which `rendering::setCamera()` is given rather than reads from the inverse view), then turns and
+projects it. A shadow tile has no view of its own: its uniforms give the light's whole matrix as the projection, seen from
+the origin.
+
 ## Depth in screen effects (R3D-09)
 
 Screen effects get a set 3 (`_screenLayout`) holding the scene's 3D depth, and frame uniforms of their own

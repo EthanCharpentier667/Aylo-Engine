@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <glm/ext/matrix_float4x4.hpp>
 #include <glm/ext/vector_float2.hpp>
+#include <glm/ext/vector_float3.hpp>
 #include <glm/ext/vector_float4.hpp>
 
 #include "render/vulkan/Export.hpp"
@@ -47,9 +48,11 @@ static_assert(offsetof(FrameUniforms, view) == 80 && offsetof(FrameUniforms, pro
 static_assert(sizeof(FrameUniforms) % 16 == 0, "FrameUniforms' size must be a multiple of 16 bytes (std140)");
 
 /// @brief Sets @p uniforms' camera: @p view and @p projection, their product, their inverses and the camera's place
-/// (from the inverse view), @p perspective telling a perspective projection from an orthographic one. A matrix that
-/// cannot be inverted keeps an identity inverse.
+/// @p position, @p perspective telling a perspective projection from an orthographic one. A matrix that cannot be
+/// inverted keeps an identity inverse.
+/// @details The place is given rather than read from the inverse of the view, which is less precise: the meshes are
+/// drawn from it (mesh.vert.glsl), so that they are sharp far from the world's origin.
 AYLO_RENDER_VULKAN_API void setCamera(FrameUniforms& uniforms, const glm::mat4& view, const glm::mat4& projection,
-                                      bool perspective) noexcept;
+                                      const glm::vec3& position, bool perspective) noexcept;
 
 }  // namespace aylo::render::vulkan::rendering

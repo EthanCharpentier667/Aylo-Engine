@@ -19,6 +19,7 @@ layout(location = 1) in vec4 inColor;
 layout(location = 0) out vec4 outColor;
 
 void main() {
-    gl_Position = frame.viewProjection * vec4(inPosition, 1.0);
+    // From the camera first, as the meshes (mesh.vert.glsl), so a line stays on what it outlines far from the origin.
+    gl_Position = frame.projection * vec4(mat3(frame.view) * (inPosition - frame.cameraPosition.xyz), 1.0);
     outColor = vec4(inColor.rgb * inColor.a, inColor.a);
 }

@@ -11,7 +11,6 @@
 #include <glm/ext/matrix_float4x4.hpp>
 #include <glm/ext/vector_float3.hpp>
 #include <glm/ext/vector_float4.hpp>
-#include <glm/gtc/matrix_access.hpp>
 #include <glm/matrix.hpp>
 
 namespace aylo::render::vulkan::rendering {
@@ -26,13 +25,14 @@ glm::mat4 inverseOrIdentity(const glm::mat4& matrix) noexcept {
 
 }  // namespace
 
-void setCamera(FrameUniforms& uniforms, const glm::mat4& view, const glm::mat4& projection, bool perspective) noexcept {
+void setCamera(FrameUniforms& uniforms, const glm::mat4& view, const glm::mat4& projection, const glm::vec3& position,
+               bool perspective) noexcept {
     uniforms.view = view;
     uniforms.projection = projection;
     uniforms.viewProjection = projection * view;
     uniforms.inverseView = inverseOrIdentity(view);
     uniforms.inverseProjection = inverseOrIdentity(projection);
-    uniforms.cameraPosition = glm::vec4{glm::vec3{glm::column(uniforms.inverseView, 3)}, perspective ? 1.0F : 0.0F};
+    uniforms.cameraPosition = glm::vec4{position, perspective ? 1.0F : 0.0F};
 }
 
 }  // namespace aylo::render::vulkan::rendering
