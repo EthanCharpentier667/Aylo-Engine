@@ -17,11 +17,14 @@
 #include "SkinnedModels.hpp"
 #include "TestModels.hpp"
 #include "aylo/ecs/app/App.hpp"
+#include "aylo/ecs/query/QueryState.hpp"
 #include "aylo/ecs/schedule/RunMode.hpp"
 #include "aylo/ecs/time/TimePlugin.hpp"
 #include "aylo/scripting/ScriptHost.hpp"
+#include "core/asset/AssetId.hpp"
 #include "plugins/AssetDirectory.hpp"
 #include "plugins/animation/AnimationPlugin.hpp"
+#include "plugins/animation/Animator.hpp"
 #include "plugins/transform/TransformPlugin.hpp"
 
 namespace {
@@ -668,6 +671,85 @@ TEST(ScriptAnimation, TheLayerSpeedFormsNameTheirMistakes) {
         assert(animator.layerNames == nil, "a speed gives the layer no weight")
     )"),
               "");
+}
+
+TEST(ScriptAnimation, AScriptChangesTheFileAGraphPlays) {
+    ServerScripts server;
+    server.app.addPlugin(aylo::ecs::TimePlugin::manual(std::chrono::milliseconds{50}));
+    server.assets.write("models/other.glb", aylo::test::plugins::bytesOf(aylo::test::plugins::kSkinnedBarGlb));
+    server.assets.write("hero.animgraph", std::string_view{"[state name=\"bend\" clip=\"Bend\"]\n"});
+    ASSERT_EQ(server.run(R"(
+        local bar = engine.assets.animations("models/bar.glb")
+        local other = engine.assets.animations("models/other.glb")
+        local graph = engine.assets.animgraph("hero.animgraph")
+        probe.frame = 0
+        engine.ecs.system("test.Spawn", {
+            phase = "Startup",
+            run = function(ctx)
+                local animator = { skeleton = bar, graph = graph }
+                engine.animation.replaceAnimations(animator, bar, other)
+                ctx.commands:spawn({ ["aylo.Animator"] = animator })
+            end,
+        })
+        engine.ecs.system("test.PutAway", {
+            phase = "Update",
+            query = { write = { "aylo.Animator" } },
+            run = function(ctx)
+                probe.frame += 1
+                for _, animator in ctx.query do
+                    if probe.frame == 5 then
+                        engine.animation.replaceAnimations(animator, bar, nil)
+                    end
+                end
+            end,
+        })
+    )"),
+              "");
+    const auto played = [&server] {
+        aylo::ecs::QueryState<const aylo::plugins::animation::AnimatorPose> poses{
+            server.app.getWorld().getComponents()};
+        for (auto [entity, pose] : poses.iter(0)) {
+            return pose.clips.empty() ? aylo::core::asset::AssetId{} : pose.clips.front()->animations;
+        }
+        return aylo::core::asset::AssetId{};
+    };
+    for (int frame = 0; frame < 3; ++frame) {
+        server.app.runFrame();
+    }
+    EXPECT_EQ(played(), aylo::core::asset::AssetId::fromPath("models/other.glb"));
+    for (int frame = 0; frame < 4; ++frame) {
+        server.app.runFrame();
+    }
+    EXPECT_EQ(played(), aylo::core::asset::AssetId::fromPath("models/bar.glb"));
+}
+
+TEST(ScriptAnimation, ReplacingAnimationsKeepsOneFilePerFileAndNamesItsMistakes) {
+    ServerScripts server;
+    EXPECT_EQ(server.run(R"(
+        local rifle, pistol, knife = engine.assetId("rifle.glb"), engine.assetId("pistol.glb"), engine.assetId("knife.glb")
+        local hands = engine.assetId("hands.glb")
+        local replace = engine.animation.replaceAnimations
+        local animator = {}
+        replace(animator, rifle, pistol)
+        replace(animator, hands, knife)
+        replace(animator, rifle, knife)
+        assert(#animator.replacedAnimations == 2 and #animator.replacementAnimations == 2)
+        assert(animator.replacedAnimations[2] == rifle and animator.replacementAnimations[2] == knife)
+        assert(animator.replacedAnimations[1] == hands and animator.replacementAnimations[1] == knife)
+        replace(animator, hands)
+        replace(animator, rifle, rifle)
+        assert(#animator.replacedAnimations == 0 and #animator.replacementAnimations == 0)
+    )"),
+              "");
+    EXPECT_NE(server.run("engine.animation.replaceAnimations(nil, engine.assetId('a'))")
+                  .find("engine.animation.replaceAnimations: expected an aylo.Animator"),
+              std::string::npos);
+    EXPECT_NE(server.run("engine.animation.replaceAnimations({}, 'rifle.glb')")
+                  .find("engine.animation.replaceAnimations: expected the file to replace second"),
+              std::string::npos);
+    EXPECT_NE(server.run("engine.animation.replaceAnimations({}, engine.assetId('a'), 'pistol.glb')")
+                  .find("engine.animation.replaceAnimations: expected the file that replaces it third"),
+              std::string::npos);
 }
 
 TEST(ScriptAnimation, AServerSyncsTheAnimatorsItReplicatesOnly) {

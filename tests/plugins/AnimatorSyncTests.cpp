@@ -103,6 +103,25 @@ TEST(AnimatorSync, AClientFollowsTheSpeedsTheServerSet) {
     EXPECT_FLOAT_EQ(aylo::plugins::animation::layerSpeed(pair.client, pair.graph, 1), 0.5F);
 }
 
+TEST(AnimatorSync, AClientFollowsTheFilesTheServerReplaces) {
+    Pair pair;
+    const AnimatorSync before = syncOf(pair.server);
+    pair.server.replacedAnimations = {id("rifle.glb")};
+    pair.server.replacementAnimations = {id("pistol.glb")};
+    const AnimatorSync pistol = syncOf(pair.server);
+    EXPECT_FALSE(aylo::plugins::animation::sameButTimes(before, pistol));
+    pair.follow(false);
+    EXPECT_EQ(pair.client.replacedAnimations, (std::vector<AssetId>{id("rifle.glb")}));
+    EXPECT_EQ(aylo::plugins::animation::playedFile(pair.client, id("rifle.glb")), id("pistol.glb"));
+
+    pair.server.replacementAnimations = {id("knife.glb")};
+    EXPECT_FALSE(aylo::plugins::animation::sameButTimes(pistol, syncOf(pair.server)));
+    pair.server.replacedAnimations.clear();
+    pair.server.replacementAnimations.clear();
+    pair.follow(false);
+    EXPECT_EQ(aylo::plugins::animation::playedFile(pair.client, id("rifle.glb")), id("rifle.glb"));
+}
+
 TEST(AnimatorSync, AClientEntersTheServersStateWithItsFadeAndTime) {
     Pair pair;
     aylo::plugins::animation::enterState(pair.server, pair.graph, 1, 0.2F);

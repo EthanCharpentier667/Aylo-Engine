@@ -134,6 +134,29 @@ when = {{ parameter="hold" }}
     [[nodiscard]] std::string firstClip(AssetId file) { return assets.read(file)->animations->clips.at(0).name; }
 };
 
+/// @return The root motion model with the names of its clips swapped: its "Walk" turns.
+std::string swappedWalker() {
+    std::string bytes{aylo::test::plugins::kRootWalkGlb.begin(), aylo::test::plugins::kRootWalkGlb.end()};
+    const std::size_t walk = bytes.find("\"Walk\"");
+    const std::size_t turn = bytes.find("\"Turn\"");
+    bytes.replace(walk, 6, "\"Turn\"");
+    bytes.replace(turn, 6, "\"Walk\"");
+    return bytes;
+}
+
+/// @brief The root motion model, twice: its "Walk" walks in one file and turns in the other.
+struct Weapons : Files {
+    AssetId rifle;
+    AssetId pistol;
+
+    Weapons() {
+        folder.write("models/rifle.glb", aylo::test::plugins::bytesOf(aylo::test::plugins::kRootWalkGlb));
+        folder.write("models/pistol.glb", swappedWalker());
+        rifle = assets.load("models/rifle.glb");
+        pistol = assets.load("models/pistol.glb");
+    }
+};
+
 /// @brief Expects @p actual and @p expected to hold the same matrices, within @p tolerance.
 void expectSameJoints(const std::vector<glm::mat4>& actual, const std::vector<glm::mat4>& expected,
                       float tolerance = 1e-4F) {
@@ -622,4 +645,90 @@ TEST(AnimationPlugin, HearsTheMarkersOfTheSidesItRuns) {
         EXPECT_EQ(sides->server, server);
         EXPECT_EQ(sides->client, client);
     }
+}
+
+TEST(Animator, AFileReplacesAnotherInEveryStateAndMotionOfTheGraph) {
+    Weapons files;
+    const aylo::plugins::animation::AnimGraph graph =
+        aylo::plugins::animation::readAnimGraph(R"([parameter name="pace" type=float]
+[state name="walk" clip="Walk"]
+[layer name="top"]
+[state name="move" x="pace"]
+motion = { clip="Walk", x=0, animations="models/rifle.glb" }
+motion = { clip="Turn", x=1, animations="models/rifle.glb" }
+)",
+                                                "weapons.animgraph");
+    Animator animator{.skeleton = files.rifle};
+    AnimatorPose pose;
+    animate(animator, pose, files.assets, 0.5F, &graph);
+    expectSameJoints(pose.joints, files.expected(files.rifle, files.rifle, 0, 0.5F));
+
+    animator.replacedAnimations = {files.rifle};  // the base layer's names no file: the skeleton's, which is that one
+    animator.replacementAnimations = {files.pistol};
+    animate(animator, pose, files.assets, 0.0F, &graph);
+    expectSameJoints(pose.joints, files.expected(files.rifle, files.rifle, 1, 0.5F));
+    ASSERT_FALSE(pose.clips.empty());
+    for (const auto& bound : pose.clips) {
+        EXPECT_EQ(bound->animations, files.pistol);
+    }
+
+    animator.replacedAnimations.clear();
+    animator.replacementAnimations.clear();
+    animate(animator, pose, files.assets, 0.0F, &graph);
+    expectSameJoints(pose.joints, files.expected(files.rifle, files.rifle, 0, 0.5F));
+}
+
+TEST(Animator, AFileThatLacksAClipLeavesTheGraphItsOwn) {
+    Weapons files;
+    const aylo::plugins::animation::AnimGraph graph =
+        aylo::plugins::animation::readAnimGraph("[state name=\"walk\" clip=\"Walk\"]\n", "weapons.animgraph");
+    Animator animator{
+        .skeleton = files.rifle, .replacedAnimations = {files.rifle}, .replacementAnimations = {files.glb}};
+    AnimatorPose pose;
+    const auto result = animate(animator, pose, files.assets, 0.5F, &graph);
+    ASSERT_EQ(result.warnings.size(), 1U);
+    EXPECT_NE(result.warnings.front().find("models/bar.glb"), std::string::npos) << result.warnings.front();
+    expectSameJoints(pose.joints, files.expected(files.rifle, files.rifle, 0, 0.5F));
+    EXPECT_TRUE(animate(animator, pose, files.assets, 0.0F, &graph).warnings.empty());  // said once
+
+    animator.replacementAnimations = {AssetId::fromPath("models/unknown.glb")};  // a client that did not ask for it
+    animate(animator, pose, files.assets, 0.0F, &graph);
+    expectSameJoints(pose.joints, files.expected(files.rifle, files.rifle, 0, 0.5F));
+}
+
+TEST(Animator, AClipAScriptPlaysIsNotReplaced) {
+    Weapons files;
+    const aylo::plugins::animation::AnimGraph graph =
+        aylo::plugins::animation::readAnimGraph("[state name=\"turn\" clip=\"Turn\"]\n", "weapons.animgraph");
+    Animator animator{.skeleton = files.rifle,
+                      .clip = clipId("Walk"),
+                      .graph = AssetId::fromPath("weapons.animgraph"),
+                      .state = AssetId::fromPath("turn"),
+                      .direct = true,
+                      .replacedAnimations = {files.rifle},
+                      .replacementAnimations = {files.pistol}};
+    AnimatorPose pose;
+    animate(animator, pose, files.assets, 0.5F, &graph);
+    expectSameJoints(pose.joints, files.expected(files.rifle, files.rifle, 0, 0.5F));
+}
+
+TEST(Animator, AReplacedClipKeepsItsMarkersUnlessTheOtherFileHasSome) {
+    Weapons files;
+    const auto marked = [&](const std::string& more) {
+        const aylo::plugins::animation::AnimGraph graph = aylo::plugins::animation::readAnimGraph(
+            std::format(R"([state name="walk" clip="Walk" animations="models/rifle.glb"]
+[clip name="Walk" animations="models/rifle.glb"]
+marker = {{ name="rifle", at=0 }}
+{})",
+                        more),
+            "weapons.animgraph");
+        Animator animator{
+            .skeleton = files.rifle, .replacedAnimations = {files.rifle}, .replacementAnimations = {files.pistol}};
+        AnimatorPose pose;
+        const auto result = animate(animator, pose, files.assets, 0.1F, &graph);
+        return result.markers.size() == 1 ? result.markers.front().name : std::string{};
+    };
+    EXPECT_EQ(marked(""), "rifle");
+    EXPECT_EQ(marked("[clip name=\"Walk\" animations=\"models/pistol.glb\"]\nmarker = { name=\"pistol\", at=0 }\n"),
+              "pistol");
 }
