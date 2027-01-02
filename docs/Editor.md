@@ -509,10 +509,18 @@ steps stay, and one changed since (`setUnsaved()`).
   (`setGraphParameter()`, as `engine.animation.set` does). A clip played in the Animation panel sets `direct` again,
   which stops it.
 
-### While playing
+### Following the selection
 
-ANIM-21: while the game plays, the panel follows the entity the Inspector shows (`EditorState::selected`). When its
-`Animator` runs a graph (`anim::graphAnimatorOf()`), `followSelected()` opens that graph, and `liveOf()` gives the
+The Animator and the Animation panels open the character selected, in the scene edited as in the game played (ANIM-21).
+`EditorState::getSelectedEntity()` gives the entity selected and `anim::animatedOf()` the character it is or is a part of
+(itself, the one under it when it is the only one or the entity is an actor, else the nearest above).
+`getSelectedAnimated()` names it by its node, with its graph and the file that shows it alone
+(`anim::previewFileOf()`: its actor, or its model), so an edit that spawns the scene again does not change it.
+`followInAnimator()` and `followInPreview()` act once, when it is not the one each followed last (`followedGraph`,
+`followedPreview`): what the user opens or closes after that stays. The Animator does not leave a graph that only Save
+keeps (Auto-save off), and the preview runs the character's graph.
+
+While the game plays, `liveOf()` gives the
 animator whose run is drawn: that entity's while playing (shown only: parameters through `parameterValue()`, layer
 weights through `layerWeight()`, nothing written), the preview's otherwise (driven by hand). `anim::cursorOf()` takes
 any animator, so the node and arrow lit are computed the same way for both.
