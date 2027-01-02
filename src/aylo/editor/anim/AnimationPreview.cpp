@@ -349,13 +349,19 @@ float clipLength(ecs::World& world, const animation::Animator& animator, core::a
     if (!assets || name.empty()) {
         return 0.0F;
     }
-    const animation::AnimationAssets::Entry* entry =
-        assets->read(file != core::asset::AssetId{} ? file : animator.skeleton);
-    if (entry == nullptr || entry->animations == nullptr) {
-        return 0.0F;
+    // The file that replaces it has the clip or not, as the animator sees it.
+    for (const core::asset::AssetId played :
+         {animation::playedFile(animator, file), file != core::asset::AssetId{} ? file : animator.skeleton}) {
+        const animation::AnimationAssets::Entry* entry = assets->read(played);
+        if (entry == nullptr || entry->animations == nullptr) {
+            continue;
+        }
+        const auto clip = std::ranges::find(entry->animations->clips, name, &model::Clip::name);
+        if (clip != entry->animations->clips.end()) {
+            return clip->duration;
+        }
     }
-    const auto clip = std::ranges::find(entry->animations->clips, name, &model::Clip::name);
-    return clip != entry->animations->clips.end() ? clip->duration : 0.0F;
+    return 0.0F;
 }
 
 void runGraph(ecs::World& world, const AnimationPreview& preview, core::asset::AssetId graph) {
