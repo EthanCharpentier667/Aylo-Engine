@@ -311,6 +311,7 @@ struct AYLO_EDITOR_API EditorState {
     bool buildLayout{true};        ///< Whether the first frame docks the panels as by default, if no layout was kept.
     bool dockActor{false};         ///< Whether focusActor's tab is new, so it docks next to the Game panel.
     bool keepTabs{false};          ///< Whether this frame is the first: the tabs in front stay those of the layout.
+    int framesToGame{0};           ///< Frames the Game panel still asks for the focus (showGameInFront()).
     int framesToFront{0};          ///< Frames before the Assets and the Scene panels come in front of a default layout.
     bool resetLayout{false};       ///< Whether the next frame docks them as by default anyway.
     bool showGame{true};           ///< Whether the Game panel is open.
@@ -364,6 +365,9 @@ struct AYLO_EDITOR_API EditorState {
     /// @brief Selects the instance @p instance of the edited capsule, and the node @p path leads to inside it
     /// (scene::findInner()): the one the Inspector shows.
     void selectInner(std::uint32_t instance, std::span<const std::uint32_t> path);
+    /// @brief Opens the Game panel if it is closed, puts its tab in front and gives it the keyboard: a game played is
+    /// meant to be seen and to get its keys.
+    void showGameInFront() noexcept;
 
     /// @brief Selects @p nodes of the edited capsule: the first is the one the Inspector shows; none selects nothing.
     void selectNodes(std::span<const std::uint32_t> nodes);

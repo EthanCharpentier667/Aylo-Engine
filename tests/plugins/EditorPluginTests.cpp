@@ -353,3 +353,36 @@ TEST(EditorPlugin, StartsEditingWithTheGameplayPaused) {
     EditorApp editor;
     EXPECT_TRUE(editor.app().getSchedules().isPaused());
 }
+
+namespace {
+/// @brief Presses Play, wherever the toolbar shows it: clicks along the bar until the gameplay runs.
+/// @return Whether it was found.
+bool clickPlay(EditorApp& editor) {
+    constexpr float kBarY = 16.0F;
+    constexpr float kStep = 12.0F;
+    for (float x = kStep; x < 800.0F; x += kStep) {
+        editor.state().frames.push_back({event::MouseMoved{.position = {x, kBarY}}});
+        runFrames(editor, 2);  // a button is under the mouse once a frame has seen the mouse there
+        editor.state().frames.push_back({event::MouseButtonPressed{.button = MouseButton::kLeft}});
+        editor.app().runFrame();
+        editor.state().frames.push_back({event::MouseButtonReleased{.button = MouseButton::kLeft}});
+        runFrames(editor, 2);
+        if (!editor.app().getSchedules().isPaused()) {
+            return true;
+        }
+    }
+    return false;
+}
+}  // namespace
+
+TEST(EditorPlugin, PlayPutsTheGameInFrontAndGivesItTheKeyboard) {
+    EditorApp editor;
+    editor.state().sceneTexture = {.index = 1, .generation = 1};
+    runFrames(editor, 12);  // the Scene panel comes in front of a default layout
+    Event before = event::KeyPressed{.key = Key::kA};
+    EXPECT_FALSE(editor.filter(before));
+    ASSERT_TRUE(clickPlay(editor));
+    runFrames(editor, kLayoutFrames);
+    Event after = event::KeyPressed{.key = Key::kA};
+    EXPECT_TRUE(editor.filter(after));
+}

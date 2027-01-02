@@ -279,6 +279,10 @@ void runFrame(EditorState& state, contract::platform::IPlatform& platform, contr
             ImGui::SetWindowFocus("Scene");
         }
     }
+    if (state.framesToGame > 0) {  // after the panels: one that appears takes the focus
+        --state.framesToGame;
+        ImGui::SetWindowFocus("Game");
+    }
     panels::settleMaterial(state);
     panels::endEditStep(state);
     panels::keepEditor(state);
@@ -319,6 +323,7 @@ void EditorPlugin::build(ecs::App& app) {
         online.adopt();
         state->play.play(app);
         state->status = "Online: playing as a client of the server";
+        state->showGameInFront();
     } else {
         if (online.isActive()) {  // the engine could not build a client and went back to its previous mode
             online.fail("The game could not be built as a client: see the Console");
