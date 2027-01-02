@@ -981,7 +981,7 @@ void swapShown(EditorState& state, Shown& other) {
 }
 
 /// @brief The graph @p id, read: its parameters, its layers' graphs and the inspector side by side.
-void drawGraph(const GraphEditor& editor, const std::string& path) {
+void drawGraph(const GraphEditor& editor, contract::renderer::IRenderer& renderer, const std::string& path) {
     EditorState& state = *editor.state;
     const bool typing = std::exchange(state.graphTyping, false);
     Shown before = shownIn(state);
@@ -997,7 +997,7 @@ void drawGraph(const GraphEditor& editor, const std::string& path) {
     if (ImGui::BeginChild("##layer", ImVec2{rest * (1.0F - kInspectorShare), 0.0F}, ImGuiChildFlags_Borders)) {
         drawLayerTabs(editor);
         if (const auto blend = enteredBlend(editor)) {
-            drawBlendTree(editor, *blend);
+            drawBlendTree(editor, renderer, *blend);
         } else {
             drawLayerGraph(editor);
         }
@@ -1148,7 +1148,7 @@ void followInAnimator(EditorState& state) {
     }
 }
 
-void drawAnimatorPanel(EditorState& state) {
+void drawAnimatorPanel(EditorState& state, contract::renderer::IRenderer& renderer) {
     if (!state.showAnimator) {
         return;
     }
@@ -1189,7 +1189,7 @@ void drawAnimatorPanel(EditorState& state) {
                                  .graphs = &*graphs,
                                  .id = core::asset::AssetId::fromPath(entry->path),
                                  .current = entry->graph};
-        drawGraph(editor, entry->path);
+        drawGraph(editor, renderer, entry->path);
     }
     drawNewGraphPopup(state);
     ImGui::End();

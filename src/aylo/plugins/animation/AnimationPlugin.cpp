@@ -161,7 +161,7 @@ void animateModels(ecs::ResMut<AnimationAssets> assets, ecs::ResMut<AnimGraphAss
         const std::span<const BoneOverride> turns =
             turned != overrides.end() ? std::span<const BoneOverride>{turned->second} : std::span<const BoneOverride>{};
         AnimateResult result;
-        if (held->mode == HoldMode::kNone || held->except == entity) {
+        if (held->mode == HoldMode::kNone || std::ranges::contains(held->except, entity)) {
             result = animate(*animator, target, *assets, time->delta, graphOf(*graphs, *animator), turns);
         } else {
             hold(held->mode, animator.get(), target, *assets, turns);

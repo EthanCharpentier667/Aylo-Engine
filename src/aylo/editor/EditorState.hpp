@@ -30,6 +30,7 @@
 #include "editor/EditorSession.hpp"
 #include "editor/Export.hpp"
 #include "editor/anim/AnimationPreview.hpp"
+#include "editor/anim/PartPreview.hpp"
 #include "editor/behaviour/BehaviourCatalog.hpp"
 #include "editor/console/ConsoleLog.hpp"
 #include "editor/graph/NodeGraph.hpp"
@@ -373,9 +374,14 @@ struct AYLO_EDITOR_API EditorState {
     std::optional<AnimatedSelection> followedPreview;      ///< The character the Animation panel last followed.
     std::optional<AnimatedSelection> followedGraph;        ///< The one the Animator panel last followed.
     std::string animationMessage;                          ///< Why the last model dropped on it was not shown.
-    bool showAnimator{true};                               ///< Whether the Animator panel is open.
-    std::optional<core::asset::AssetId> selectedGraph;     ///< The animation graph the Animator panel edits.
-    std::vector<core::asset::AssetId> unsavedGraphs;       ///< The graphs changed since they were read or saved.
+    std::optional<anim::PartPreview> partPreview;  ///< What the Animator panel plays alone: a blend; none: nothing.
+    bool partUsed{false};                          ///< Whether the panel played it this frame.
+    scene::SceneCamera partCamera{.pivot = anim::kPartOrigin + glm::vec3{0.0F, 1.0F, 0.0F},
+                                  .pitch = -0.25F,
+                                  .distance = 4.0F};    ///< Its camera, around the model.
+    bool showAnimator{true};                            ///< Whether the Animator panel is open.
+    std::optional<core::asset::AssetId> selectedGraph;  ///< The animation graph the Animator panel edits.
+    std::vector<core::asset::AssetId> unsavedGraphs;    ///< The graphs changed since they were read or saved.
     bool autoSaveGraphs{true};  ///< Whether they are saved by themselves, shortly after their last change.
     std::optional<std::chrono::steady_clock::time_point>
         graphChangedAt;                          ///< When one last changed; none: what is not saved waits for Save.

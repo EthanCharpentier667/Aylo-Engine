@@ -175,7 +175,7 @@ TEST_F(AnimationPreviewTest, AnimatorsRestWhileEditingAndOnlyThePreviewPlays) {
         return world().getComponents().get<Animator>(entity)->time;
     };
 
-    anim::holdAnimators(world(), false, preview->animated);
+    anim::holdAnimators(world(), false, {preview->animated});
     anim::scrub(world(), *preview, 0.5F);
     app.runFrame();
     app.runFrame();

@@ -9,12 +9,8 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdint>
 #include <filesystem>
 #include <format>
-#include <glm/ext/vector_float2.hpp>
-#include <glm/ext/vector_float3.hpp>
-#include <glm/ext/vector_uint2.hpp>
 #include <optional>
 #include <string>
 #include <utility>
@@ -23,23 +19,17 @@
 #include "AssetKind.hpp"
 #include "FieldEditor.hpp"
 #include "GraphEditor.hpp"
+#include "ModelPicture.hpp"
 #include "Panels.hpp"
 #include "ScenePreviews.hpp"
 #include "aylo/contract/renderer/IRenderer.hpp"
-#include "aylo/contract/renderer/drawing/Lines3D.hpp"
-#include "aylo/contract/renderer/drawing/Texture.hpp"
-#include "aylo/contract/renderer/view/ScenePreview.hpp"
 #include "aylo/ecs/resource/Resources.hpp"
 #include "aylo/ecs/world/World.hpp"
 #include "core/asset/AssetId.hpp"
 #include "editor/EditorState.hpp"
 #include "editor/anim/AnimationPreview.hpp"
-#include "editor/gui/GuiMesh.hpp"
-#include "editor/gui/HeldMouse.hpp"
 #include "editor/gui/Text.hpp"
 #include "editor/gui/Theme.hpp"
-#include "editor/scene/EditorLight.hpp"
-#include "editor/scene/SceneCamera.hpp"
 #include "plugins/animation/AnimGraph.hpp"
 #include "plugins/animation/AnimGraphAssets.hpp"
 #include "plugins/capsule/format/CapsuleText.hpp"
@@ -50,28 +40,6 @@ namespace aylo::editor::panels {
 namespace {
 constexpr float kClipListWidth = 200.0F;  ///< The width of the list of clips, in window units.
 constexpr float kMaxSpeed = 4.0F;         ///< The fastest the panel plays a clip.
-constexpr int kGridHalf = 5;              ///< Grid lines on each side of the model.
-constexpr float kFrameRadius = 1.2F;      ///< F frames a thing this big, around the model's middle.
-
-/// @return @p length window units as pixels, at least 1.
-std::uint32_t toPixels(float length, float scale) {
-    return static_cast<std::uint32_t>(std::max(1.0F, std::round(length * scale)));
-}
-
-/// @return The ground under the model: a grid of one metre around kPreviewOrigin, at its height.
-std::vector<contract::renderer::Lines3D> groundGrid() {
-    contract::renderer::Lines3D grid{.color = {0.45F, 0.45F, 0.5F, 1.0F}};
-    const glm::vec3 origin = anim::kPreviewOrigin;
-    const auto extent = static_cast<float>(kGridHalf);
-    for (int line = -kGridHalf; line <= kGridHalf; ++line) {
-        const auto along = static_cast<float>(line);
-        grid.points.emplace_back(origin.x + along, origin.y, origin.z - extent);
-        grid.points.emplace_back(origin.x + along, origin.y, origin.z + extent);
-        grid.points.emplace_back(origin.x - extent, origin.y, origin.z + along);
-        grid.points.emplace_back(origin.x + extent, origin.y, origin.z + along);
-    }
-    return {std::move(grid)};
-}
 
 /// @brief Ends the preview shown, if any.
 void closePreview(EditorState& state) {
@@ -105,41 +73,6 @@ void offerGraphClips(EditorState& state, anim::AnimationPreview& preview) {
 /// @brief Plays the clip @p name of @p file (empty: the model's own) as the controls say.
 void play(EditorState& state, anim::AnimationPreview& preview, const std::string& name, const std::string& file) {
     anim::playClip(*state.world, preview, name, state.animationLoop, state.animationSpeed, file);
-}
-
-/// @brief Shows the file @p path, a model or a capsule, in place of what was shown; says why not otherwise.
-void openPreview(EditorState& state, const std::string& path) {
-    std::string error;
-    std::optional<anim::AnimationPreview> opened;
-    // Animations dropped before their character: their clips stay, on it.
-    const std::string clipsBefore =
-        state.animationPreview && isMeshless(state) ? state.animationPreview->source : std::string{};
-    if (plugins::capsule::format::isCapsuleFile(path)) {
-        closePreview(state);
-        opened = anim::previewCapsule(*state.world, path, error);
-    } else if (kindOf(path, false) == AssetKind::kModel) {
-        closePreview(state);
-        opened = anim::previewModel(*state.world, path, error);
-    } else {
-        state.animationMessage = std::format("'{}' is neither a model nor a capsule", path);
-        return;
-    }
-    if (!opened) {
-        state.animationMessage = error;
-        return;
-    }
-    state.animationMessage.clear();
-    state.animationPreview = std::move(opened);
-    anim::AnimationPreview& preview = *state.animationPreview;
-    if (!clipsBefore.empty()) {
-        static_cast<void>(anim::addClips(*state.world, preview, clipsBefore));
-    }
-    offerGraphClips(state, preview);
-    if (!preview.clips.empty()) {
-        play(state, preview, preview.clips.front(), {});
-    } else if (!preview.added.empty()) {
-        play(state, preview, preview.added.front().names.front(), preview.added.front().file);
-    }
 }
 
 /// @brief Offers the clips of the file @p path on the model shown and plays the first; says why not otherwise.
@@ -248,72 +181,56 @@ void drawControls(EditorState& state, const anim::AnimationPreview& preview) {
     }
 }
 
-/// @brief The orbit camera, as the Scene panel's: right or Alt + left to turn around the model, middle to pan, the
-/// wheel to come closer, F to frame the model again.
-void moveCamera(EditorState& state, bool hovered, float viewHeight) {
-    const ImGuiIO& io = ImGui::GetIO();
-    scene::SceneCamera& camera = state.animationCamera;
-    const glm::vec2 delta{io.MouseDelta.x, io.MouseDelta.y};
-    if (hovered && io.MouseWheel != 0.0F) {
-        camera.dolly(io.MouseWheel);
-    }
-    // Asked for each button, not only until one is held: each remembers its own press.
-    const bool left = gui::isHeldFrom(ImGuiMouseButton_Left, hovered);
-    const bool right = gui::isHeldFrom(ImGuiMouseButton_Right, hovered);
-    const bool middle = gui::isHeldFrom(ImGuiMouseButton_Middle, hovered);
-    if (right || (io.KeyAlt && left)) {
-        camera.orbit(delta);
-    } else if (middle) {
-        camera.pan(delta, viewHeight);
-    }
-    if (hovered && ImGui::IsKeyPressed(ImGuiKey_F, false)) {
-        camera.frame(anim::kPreviewOrigin + glm::vec3{0.0F, 1.0F, 0.0F}, kFrameRadius);
-    }
-}
-
 /// @brief The picture of the model, from the panel's camera.
 void drawPicture(EditorState& state, contract::renderer::IRenderer& renderer) {
-    const ImVec2 available = ImGui::GetContentRegionAvail();
-    if (available.x < 1.0F || available.y < 1.0F) {
+    if (!drawModelPicture(state, renderer,
+                          ModelView{.slot = PreviewSlot::kAnimation,
+                                    .camera = &state.animationCamera,
+                                    .origin = anim::kPreviewOrigin,
+                                    .shown = state.animationPreview ? &*state.animationPreview : nullptr},
+                          ImGui::GetContentRegionAvail())) {
         return;
     }
-    if (!renderer.supports3D()) {
-        gui::textDisabled("This renderer draws no 3D world.");
-        return;
-    }
-    const ImVec2 scale = ImGui::GetIO().DisplayFramebufferScale;
-    const glm::uvec2 size{toPixels(available.x, scale.x), toPixels(available.y, scale.y)};
-    // Alone: what lights the scene does not reach it.
-    const contract::renderer::TextureId texture = showPreview(
-        state, renderer, PreviewSlot::kAnimation,
-        contract::renderer::ScenePreview{
-            .view = state.animationCamera.view2D(scale.x),
-            .size = size,
-            .view3D = state.animationCamera.view3D(),
-            .lines = groundGrid(),
-            .world2D = false,
-            .lighting = scene::lightingOf(state.editorLight, *state.world,
-                                          state.animationPreview ? state.animationPreview->anchor : ecs::Entity{}),
-        });
-    if (texture == contract::renderer::TextureId{}) {
-        ImGui::Dummy(available);
-        return;
-    }
-    const ImVec2 corner = ImGui::GetCursorScreenPos();
-    ImGui::Image(ImTextureRef{gui::toImGuiTexture(texture)}, available);
-    const bool hovered = ImGui::IsItemHovered();
     if (const auto file = droppedAsset()) {
         dropOnPicture(state, *file);
     }
     drawDropMenu(state);
-    if (state.showBones && state.animationPreview) {
-        Picture picture{.corner = corner, .size = available, .scale = scale.x};
-        picture.view3D.emplace(state.animationCamera.view3D(), glm::vec2{0.0F}, size);
-        drawBones(state, picture, std::span{&state.animationPreview->animated, 1});
-    }
-    moveCamera(state, hovered, available.y);
 }
 }  // namespace
+
+void openPreview(EditorState& state, const std::string& path) {
+    std::string error;
+    std::optional<anim::AnimationPreview> opened;
+    // Animations dropped before their character: their clips stay, on it.
+    const std::string clipsBefore =
+        state.animationPreview && isMeshless(state) ? state.animationPreview->source : std::string{};
+    if (plugins::capsule::format::isCapsuleFile(path)) {
+        closePreview(state);
+        opened = anim::previewCapsule(*state.world, path, error);
+    } else if (kindOf(path, false) == AssetKind::kModel) {
+        closePreview(state);
+        opened = anim::previewModel(*state.world, path, error);
+    } else {
+        state.animationMessage = std::format("'{}' is neither a model nor a capsule", path);
+        return;
+    }
+    if (!opened) {
+        state.animationMessage = error;
+        return;
+    }
+    state.animationMessage.clear();
+    state.animationPreview = std::move(opened);
+    anim::AnimationPreview& preview = *state.animationPreview;
+    if (!clipsBefore.empty()) {
+        static_cast<void>(anim::addClips(*state.world, preview, clipsBefore));
+    }
+    offerGraphClips(state, preview);
+    if (!preview.clips.empty()) {
+        play(state, preview, preview.clips.front(), {});
+    } else if (!preview.added.empty()) {
+        play(state, preview, preview.added.front().names.front(), preview.added.front().file);
+    }
+}
 
 void followInPreview(EditorState& state) {
     std::optional<AnimatedSelection> selected = state.getSelectedAnimated();

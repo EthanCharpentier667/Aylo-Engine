@@ -23,6 +23,7 @@
 #include <span>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "EditorState.hpp"
 #include "aylo/contract/platform/IPlatform.hpp"
@@ -44,6 +45,7 @@
 #include "editor/panels/MaterialDrop.hpp"
 #include "editor/panels/MissingPlugins.hpp"
 #include "editor/panels/Panels.hpp"
+#include "editor/panels/PartView.hpp"
 #include "editor/panels/ScenePreviews.hpp"
 #include "editor/play/OnlinePlay.hpp"
 #include "editor/play/PlaySession.hpp"
@@ -250,13 +252,14 @@ void runFrame(EditorState& state, contract::platform::IPlatform& platform, contr
     panels::drawActorPanel(state, renderer);
     panels::drawAnimationPanel(state, renderer);
     panels::drawScenePanel(state, renderer);
-    panels::endPreviews(state, renderer);
     panels::drawHierarchyPanel(state);
     panels::drawInspectorPanel(state);
     panels::drawAssetsPanel(state);
     panels::drawStatsPanel(state, renderer);
     panels::drawParticlesPanel(state);
-    panels::drawAnimatorPanel(state);
+    panels::drawAnimatorPanel(state, renderer);
+    panels::endUnusedPart(state);
+    panels::endPreviews(state, renderer);
     panels::drawConsolePanel(state);
     panels::drawServerPanel(state);
     panels::drawPluginsPanel(state);
@@ -291,8 +294,14 @@ void runFrame(EditorState& state, contract::platform::IPlatform& platform, contr
     }
     panels::keepEditor(state);
     state.session->online.update(*state.supervisor);
-    anim::holdAnimators(*state.world, state.play.isPlaying(),
-                        state.animationPreview ? state.animationPreview->animated : ecs::Entity{});
+    std::vector<ecs::Entity> previewed;
+    if (state.animationPreview) {
+        previewed.push_back(state.animationPreview->animated);
+    }
+    if (state.partPreview) {
+        previewed.push_back(state.partPreview->model.animated);
+    }
+    anim::holdAnimators(*state.world, state.play.isPlaying(), std::move(previewed));
     ImGui::Render();
     ImDrawData& drawData = *ImGui::GetDrawData();
     gui::updateTextures(drawData, renderer);
@@ -352,7 +361,7 @@ void EditorPlugin::build(ecs::App& app) {
     state->scriptEntries = _options.scriptEntries;
     scene::addHoldActorSystem(app);
     anim::addHoldAnimatorsSystems(app);
-    anim::holdAnimators(app.getWorld(), state->play.isPlaying(), ecs::Entity{});
+    anim::holdAnimators(app.getWorld(), state->play.isPlaying(), {});
     ecs::Resources& resources = app.getWorld().getResources();
     // The graphics plugin, which this one requires, inserted both hooks; they live and die with this App.
     resources.getMut<plugins::graphics::PlatformEventFilter>()->filter =

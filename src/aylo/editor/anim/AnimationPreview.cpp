@@ -109,24 +109,6 @@ bool movesBones(const model::Animations& file, const model::Skeleton& target) {
     });
 }
 
-/// @return The length in seconds of the clip of the graph state @p state, from @p animator's files; 0: not read.
-float clipLength(ecs::World& world, const animation::Animator& animator, const animation::GraphState& state) {
-    auto assets = world.getResources().getMut<animation::AnimationAssets>();
-    if (!assets || state.clip.empty()) {
-        return 0.0F;
-    }
-    const core::asset::AssetId file = state.animations != core::asset::AssetId{} ? state.animations : animator.skeleton;
-    const animation::AnimationAssets::Entry* entry = assets->read(file);
-    if (entry == nullptr || entry->animations == nullptr) {
-        return 0.0F;
-    }
-    for (const model::Clip& clip : entry->animations->clips) {
-        if (clip.name == state.clip) {
-            return clip.duration;
-        }
-    }
-    return 0.0F;
-}
 }  // namespace
 
 std::optional<AnimationPreview> previewModel(ecs::World& world, std::string_view path, std::string& error) {
@@ -361,6 +343,21 @@ float lengthOf(ecs::World& world, const AnimationPreview& preview) {
     return 0.0F;
 }
 
+float clipLength(ecs::World& world, const animation::Animator& animator, core::asset::AssetId file,
+                 std::string_view name) {
+    auto assets = world.getResources().getMut<animation::AnimationAssets>();
+    if (!assets || name.empty()) {
+        return 0.0F;
+    }
+    const animation::AnimationAssets::Entry* entry =
+        assets->read(file != core::asset::AssetId{} ? file : animator.skeleton);
+    if (entry == nullptr || entry->animations == nullptr) {
+        return 0.0F;
+    }
+    const auto clip = std::ranges::find(entry->animations->clips, name, &model::Clip::name);
+    return clip != entry->animations->clips.end() ? clip->duration : 0.0F;
+}
+
 void runGraph(ecs::World& world, const AnimationPreview& preview, core::asset::AssetId graph) {
     animation::Animator* animator = animatorOf(world, preview);
     if (animator == nullptr) {
@@ -441,7 +438,7 @@ GraphCursor cursorOf(ecs::World& world, const animation::Animator& animator, con
         cursor.part = std::clamp(at.time, 0.0F, 1.0F);
         return cursor;
     }
-    const float length = clipLength(world, animator, state);
+    const float length = clipLength(world, animator, state.animations, state.clip);
     if (length > 0.0F) {
         cursor.part = std::clamp(at.time / length, 0.0F, 1.0F);
     }

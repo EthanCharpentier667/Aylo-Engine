@@ -117,6 +117,11 @@ AYLO_EDITOR_API void setPace(ecs::World& world, const AnimationPreview& preview,
 /// @return The length of the clip played, in seconds; 0 with none.
 [[nodiscard]] AYLO_EDITOR_API float lengthOf(ecs::World& world, const AnimationPreview& preview);
 
+/// @return The length in seconds of the clip @p name of the file @p file (none: the skeleton's of @p animator); 0: not
+/// read, or it has no such clip.
+[[nodiscard]] AYLO_EDITOR_API float clipLength(ecs::World& world, const plugins::animation::Animator& animator,
+                                               core::asset::AssetId file, std::string_view name);
+
 /// @brief Where a layer of a graph the preview runs is, for the Animator panel to light it.
 struct GraphCursor {
     std::optional<std::size_t> state;      ///< The state it plays, its index; none: none the graph has yet.

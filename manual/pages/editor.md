@@ -681,6 +681,11 @@ A [blend state](animation.md#blend-clips-by-a-parameter) holds several clips, it
 follows, a box per motion with its clip and where it plays alone, and **End**, the pose they give together. The button
 with the layer's name, at the top, goes back to the states.
 
+Under it, the character you selected plays the blend alone. Drag the slider of a parameter, from the first motion to the
+last, and watch the clips mix: each box is lit while its clip counts, with a bar for its share of the pose. **Pause**
+holds the pose, and the mouse moves the camera as in the [Animation panel](#animation). The sliders change neither the
+file nor the game. With no character selected, drop a model on the picture.
+
 | To | Do |
 |---|---|
 | Make a blend state | Right-click on nothing, **New blend state**; or tick **blend clips** on a state, whose clip becomes the first motion. The graph needs a `float` or `int` parameter |
