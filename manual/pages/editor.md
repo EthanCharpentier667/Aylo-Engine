@@ -278,6 +278,19 @@ Right-click a file or a folder in **Assets**, **Rename**. You type the name only
 To move it, drag it onto a folder: one shown on the right, one of the tree on the left, or one of the path above the
 files. A folder moves with everything it holds. A file stays in its root: what is in `assets/` cannot go to `scripts/`.
 
+To move or delete several files at once, select them first:
+
+| To | Do |
+|---|---|
+| Add a file to the selection, or remove it | Ctrl+click it (Cmd on macOS) |
+| Select every file from the last one clicked to this one | Shift+click it |
+| Select the whole folder | Ctrl+A (Cmd+A on macOS) |
+| Move what is selected | Drag any of the selected files onto a folder |
+| Delete what is selected | Delete or Backspace, or right-click, **Delete**: the editor lists what it deletes and asks first |
+| Rename the one selected | F2 |
+
+Dropped on a field, the Scene or the Hierarchy, only the file you dragged is used.
+
 Everything that names the file follows: the scenes, actors and materials, your scripts and `project.luau`. The Console
 lists the files that changed. A scene with changes you have not saved keeps them, and stays not saved.
 

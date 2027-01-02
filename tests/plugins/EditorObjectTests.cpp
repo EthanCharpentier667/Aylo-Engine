@@ -357,6 +357,20 @@ TEST_F(EditorObjectTest, SeveralFilesAreMovedAndAFolderTakesWhatItHolds) {
     EXPECT_TRUE(std::filesystem::exists(assets() / "b.png"));
 }
 
+TEST_F(EditorObjectTest, SeveralFilesAreDeletedAndWhatTheEditorHadOpenIsClosed) {
+    touch("a.png");
+    touch("props/b.png");
+    ASSERT_EQ(scene::createCapsuleFile(app->getWorld(), assets(), "props/crate.actor"), std::nullopt);
+    panels::openPrefab(*editor, "props/crate.actor");
+    ASSERT_EQ(editor->actors.size(), 1U) << editor->status;
+
+    EXPECT_EQ(panels::deleteAssets(*editor, aylo::editor::AssetRoot::kAssets, {"a.png", "props"}), 2U);
+    EXPECT_FALSE(std::filesystem::exists(assets() / "a.png"));
+    EXPECT_FALSE(std::filesystem::exists(assets() / "props"));
+    EXPECT_TRUE(editor->actors.empty());
+    EXPECT_TRUE(std::filesystem::exists(assets() / "level.scene"));
+}
+
 TEST_F(EditorObjectTest, ARenameNeverReplacesAnotherFile) {
     touch("a.png");
     touch("b.png");

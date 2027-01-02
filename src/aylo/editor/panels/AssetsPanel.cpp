@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cfloat>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -25,6 +26,7 @@
 
 #include "AssetKind.hpp"
 #include "AssetRenaming.hpp"
+#include "AssetSelection.hpp"
 #include "FieldEditor.hpp"
 #include "Panels.hpp"
 #include "SceneActions.hpp"
@@ -105,6 +107,12 @@ void request(EditorState& state, AssetRoot root, AssetAction action, std::string
     state.openAssetPopup = true;
 }
 
+/// @brief Asks, in the popup, to confirm that the files and folders @p paths of @p root are deleted.
+void requestDelete(EditorState& state, AssetRoot root, std::vector<std::string> paths) {
+    state.assetDoomed = std::move(paths);
+    request(state, root, AssetAction::kDelete, {});
+}
+
 /// @brief Stops editing the capsule @p id, deleted: its prefab mode ends, or its scene closes.
 void forget(EditorState& state, capsule::CapsuleId id) {
     closeActor(state, id);
@@ -134,20 +142,22 @@ bool ensureLoaded(EditorState& state, const std::string& path) {
 }
 
 /// @brief Starts to drag the last item, the file or folder @p relative of @p root shown as @p label, when the mouse
-/// does: to a folder of the panel, or, for a file of the assets, to a field, the Scene or the Hierarchy.
-void dragItem(EditorState& state, AssetRoot root, const std::string& relative, bool isFolder,
-              const std::string& label) {
+/// does: to a folder of the panel, with @p carried (@p relative too, when it is one of several), or, for a file of the
+/// assets, alone to a field, the Scene or the Hierarchy.
+void dragItem(EditorState& state, AssetRoot root, const std::string& relative, bool isFolder, const std::string& label,
+              const std::vector<std::string>& carried = {}) {
     if (!ImGui::BeginDragDropSource()) {
         return;
     }
-    state.assetsDragged = {relative};
+    const bool several = carried.size() > 1 && std::ranges::find(carried, relative) != carried.end();
+    state.assetsDragged = several ? carried : std::vector{relative};
     state.assetsDraggedRoot = root;
     if (root == AssetRoot::kAssets && !isFolder) {
         ImGui::SetDragDropPayload(kAssetPayload, relative.data(), relative.size());
     } else {
         ImGui::SetDragDropPayload(kMovePayload, nullptr, 0);
     }
-    ImGui::TextUnformatted(label.c_str());
+    ImGui::TextUnformatted((several ? std::format("{}  and {} more", label, carried.size() - 1) : label).c_str());
     ImGui::EndDragDropSource();
 }
 
@@ -260,7 +270,7 @@ void fileMenu(EditorState& state, AssetRoot root, const std::string& relative, b
         request(state, root, AssetAction::kRename, relative, std::filesystem::path{relative}.stem().string());
     }
     if (ImGui::MenuItem("Delete")) {
-        request(state, root, AssetAction::kDelete, relative);
+        requestDelete(state, root, {relative});
     }
 }
 
@@ -276,7 +286,7 @@ ImU32 toImColor(std::uint32_t rgb) {
 void enter(EditorState& state, AssetRoot root, const std::string& relative) {
     state.assetRoot = root;
     state.assetFolder = relative;
-    state.assetSelected.clear();
+    state.assetSelection.clear();
 }
 
 /// @return The flags of a node of the folder tree.
@@ -301,7 +311,7 @@ void folderItemMenu(EditorState& state, AssetRoot root, const std::string& relat
         request(state, root, AssetAction::kRename, relative, name);
     }
     if (ImGui::MenuItem("Delete")) {
-        request(state, root, AssetAction::kDelete, relative);
+        requestDelete(state, root, {relative});
     }
 }
 
@@ -439,8 +449,14 @@ void itemMenu(EditorState& state, AssetRoot root, const std::string& relative, c
     if (!ImGui::BeginPopupContextItem()) {
         return;
     }
-    state.assetSelected = relative;
-    if (kind == AssetKind::kFolder) {
+    if (!state.assetSelection.contains(relative)) {
+        state.assetSelection.selectOnly(relative);
+    }
+    if (const std::vector<std::string>& selected = state.assetSelection.getPaths(); selected.size() > 1) {
+        if (ImGui::MenuItem(std::format("Delete {} items", selected.size()).c_str(), "Del")) {
+            requestDelete(state, root, selected);
+        }
+    } else if (kind == AssetKind::kFolder) {
         if (ImGui::MenuItem("Open")) {
             enter(state, root, relative);
         }
@@ -453,10 +469,19 @@ void itemMenu(EditorState& state, AssetRoot root, const std::string& relative, c
     ImGui::EndPopup();
 }
 
-/// @brief Draws one entry of the folder shown as its picture, or its icon, with its name: a click selects it, a
-/// double-click enters a folder, opens a capsule or a script, a drag carries an asset's path, a right-click opens its
-/// menu.
-void drawItem(EditorState& state, const std::filesystem::directory_entry& entry, const ImVec2& cell) {
+/// @return What a click does to the selection, with the keys held.
+AssetSelection::Click clickOf(const ImGuiIO& io) {
+    if (io.KeyShift) {
+        return AssetSelection::Click::kExtend;
+    }
+    return io.KeyCtrl ? AssetSelection::Click::kToggle : AssetSelection::Click::kAlone;
+}
+
+/// @brief Draws one entry of the folder shown, whose paths are @p shown, as its picture, or its icon, with its name: a
+/// click selects it, a double-click enters a folder, opens a capsule or a script, a drag carries an asset's path, a
+/// right-click opens its menu.
+void drawItem(EditorState& state, const std::filesystem::directory_entry& entry, const ImVec2& cell,
+              const std::vector<std::string>& shown) {
     const AssetRoot root = state.assetRoot;
     const bool inAssets = root == AssetRoot::kAssets;
     const std::string relative = relativeOf(state, root, entry.path());
@@ -466,7 +491,7 @@ void drawItem(EditorState& state, const std::filesystem::directory_entry& entry,
     const bool isCapsule = inAssets && !isFolder && capsule::format::isCapsuleFile(relative);
     const bool isOpen = isCapsule && state.getEdited() == capsule::CapsuleId::fromPath(relative);
     ImGui::PushID(relative.c_str());
-    const bool released = ImGui::Selectable("##item", relative == state.assetSelected || isOpen,
+    const bool released = ImGui::Selectable("##item", state.assetSelection.contains(relative) || isOpen,
                                             ImGuiSelectableFlags_AllowDoubleClick, cell);
     const ImVec2 min = ImGui::GetItemRectMin();
     const bool hasPicture = inAssets && !isFolder && preview::Thumbnails::hasPicture(kind);
@@ -477,13 +502,17 @@ void drawItem(EditorState& state, const std::filesystem::directory_entry& entry,
         std::error_code error;
         thumbnail = &state.thumbnails.find(relative, kind, entry.last_write_time(error));
     }
+    const AssetSelection::Click click = clickOf(ImGui::GetIO());
     if (ImGui::IsItemClicked()) {
-        state.assetSelected = relative;
+        static_cast<void>(state.assetSelection.press(shown, relative, click));
     }
     // On the release, and not at the end of a drag: a file dragged onto a field of the Inspector leaves it as it is.
     const bool single = ImGui::GetIO().MouseClickedLastCount[ImGuiMouseButton_Left] < 2;  // a double-click opens it
-    if (released && single && hasPicture && ImGui::GetDragDropPayload() == nullptr) {
-        state.inspectAsset(relative, kind);
+    if (released && single && click == AssetSelection::Click::kAlone && ImGui::GetDragDropPayload() == nullptr) {
+        state.assetSelection.selectOnly(relative);  // it may have been one of several
+        if (hasPicture) {
+            state.inspectAsset(relative, kind);
+        }
     }
     if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
         openItem(state, root, entry, kind);
@@ -496,7 +525,8 @@ void drawItem(EditorState& state, const std::filesystem::directory_entry& entry,
     if (isFolder) {
         acceptDrop(state, root, relative);
     }
-    dragItem(state, root, relative, isFolder, std::format("{}  {}", toUtf8(iconOf(kind)), relative));
+    dragItem(state, root, relative, isFolder, std::format("{}  {}", toUtf8(iconOf(kind)), relative),
+             state.assetSelection.getPaths());
     itemMenu(state, root, relative, name, kind);
 
     const ImVec2 iconMin{min.x + ((cell.x - state.assetIconSize) * 0.5F), min.y + 4.0F};
@@ -516,6 +546,28 @@ void drawItem(EditorState& state, const std::filesystem::directory_entry& entry,
     ImGui::PopID();
 }
 
+/// @brief The keys of the panel on what is selected, once it is focused and no text is typed: F2 renames it, Delete or
+/// Backspace deletes it, Ctrl+A selects everything in the folder, whose paths are @p shown.
+void useAssetKeys(EditorState& state, const std::vector<std::string>& shown) {
+    if (!ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) || ImGui::GetIO().WantTextInput ||
+        ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup)) {
+        return;
+    }
+    const std::vector<std::string>& selected = state.assetSelection.getPaths();
+    if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_A)) {
+        state.assetSelection.selectAll(shown);
+    } else if (ImGui::IsKeyPressed(ImGuiKey_F2, false) && selected.size() == 1) {
+        const std::filesystem::path path{selected.front()};
+        std::error_code error;
+        const bool isFolder = std::filesystem::is_directory(rootPath(state, state.assetRoot) / path, error);
+        request(state, state.assetRoot, AssetAction::kRename, selected.front(),
+                (isFolder ? path.filename() : path.stem()).string());
+    } else if (!selected.empty() &&
+               (ImGui::IsKeyPressed(ImGuiKey_Delete, false) || ImGui::IsKeyPressed(ImGuiKey_Backspace, false))) {
+        requestDelete(state, state.assetRoot, selected);
+    }
+}
+
 /// @brief The content area: the files and folders of the folder shown, as a grid of icons.
 void drawGrid(EditorState& state) {
     const std::filesystem::path folder = rootPath(state, state.assetRoot) / state.assetFolder;
@@ -524,12 +576,19 @@ void drawGrid(EditorState& state) {
     const float spacing = ImGui::GetStyle().ItemSpacing.x;
     const int columns =
         std::max(1, static_cast<int>((ImGui::GetContentRegionAvail().x + spacing) / (cell.x + spacing)));
+    std::vector<std::string> shown;
+    shown.reserve(entries.size());
+    for (const auto& entry : entries) {
+        shown.push_back(relativeOf(state, state.assetRoot, entry.path()));
+    }
+    state.assetSelection.keepOnly(shown);
+    useAssetKeys(state, shown);
     int index = 0;
     for (const auto& entry : entries) {
         if (index % columns != 0) {
             ImGui::SameLine();
         }
-        drawItem(state, entry, cell);
+        drawItem(state, entry, cell, shown);
         ++index;
     }
     if (entries.empty()) {
@@ -542,8 +601,9 @@ void drawGrid(EditorState& state) {
         folderMenu(state, state.assetRoot, state.assetFolder);
         ImGui::EndPopup();
     }
-    if (ImGui::IsWindowHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ImGui::IsAnyItemHovered()) {
-        state.assetSelected.clear();
+    if (ImGui::IsWindowHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ImGui::IsAnyItemHovered() &&
+        clickOf(ImGui::GetIO()) == AssetSelection::Click::kAlone) {
+        state.assetSelection.clear();
     }
 }
 
@@ -669,9 +729,7 @@ void newCapsule(EditorState& state, const std::string& text) {
 void runAction(EditorState& state) {
     std::error_code error;
     const std::string text{state.assetName.data()};
-    const bool inAssets = state.assetActionRoot == AssetRoot::kAssets;
     const std::filesystem::path& base = rootPath(state, state.assetActionRoot);
-    const std::filesystem::path target = base / state.assetTarget;
     switch (state.assetAction) {
         case AssetAction::kNewScene:
         case AssetAction::kNewActor:
@@ -693,11 +751,8 @@ void runAction(EditorState& state) {
             static_cast<void>(renameAsset(state, state.assetActionRoot, state.assetTarget, text));
             return;
         case AssetAction::kDelete:
-            std::filesystem::remove_all(target, error);
-            if (!error && inAssets) {
-                forget(state, capsule::CapsuleId::fromPath(state.assetTarget));
-            }
-            break;
+            static_cast<void>(deleteAssets(state, state.assetActionRoot, state.assetDoomed));
+            return;
         case AssetAction::kNone:
             return;
     }
@@ -724,6 +779,23 @@ std::string nameLabel(const EditorState& state) {
     return action == AssetAction::kNewBehaviour ? "Name (game.<Name>, in scripts/behaviours/)" : "Name";
 }
 
+/// @brief What the popup asks to delete: the one, or how many there are and the first of them.
+void drawDoomed(const EditorState& state) {
+    constexpr std::size_t kListed = 8;
+    const std::vector<std::string>& doomed = state.assetDoomed;
+    if (doomed.size() == 1) {
+        ImGui::TextUnformatted(std::format("Delete '{}'? This cannot be undone.", doomed.front()).c_str());
+        return;
+    }
+    ImGui::TextUnformatted(std::format("Delete these {} items? This cannot be undone.", doomed.size()).c_str());
+    for (const std::string& path : std::span{doomed}.first(std::min(doomed.size(), kListed))) {
+        gui::textDisabled(path);
+    }
+    if (doomed.size() > kListed) {
+        gui::textDisabled(std::format("and {} more", doomed.size() - kListed));
+    }
+}
+
 /// @brief The popup of the panel's action: a name to type, or a deletion to confirm.
 void drawPopup(EditorState& state) {
     if (state.openAssetPopup) {
@@ -735,7 +807,7 @@ void drawPopup(EditorState& state) {
     }
     bool confirmed = false;
     if (state.assetAction == AssetAction::kDelete) {
-        ImGui::TextUnformatted(std::format("Delete '{}'? This cannot be undone.", state.assetTarget).c_str());
+        drawDoomed(state);
     } else {
         ImGui::TextUnformatted(nameLabel(state).c_str());
         if (ImGui::IsWindowAppearing()) {
@@ -757,7 +829,47 @@ void drawPopup(EditorState& state) {
     }
     ImGui::EndPopup();
 }
+
+/// @return The capsule files the file or folder @p relative of the assets is or holds.
+std::vector<std::string> capsulesIn(const EditorState& state, const std::string& relative) {
+    std::vector<std::string> found;
+    if (capsule::format::isCapsuleFile(relative)) {
+        found.push_back(relative);
+    }
+    std::error_code error;
+    for (const auto& entry : std::filesystem::recursive_directory_iterator{state.assets / relative, error}) {
+        if (std::string path = relativeOf(state, AssetRoot::kAssets, entry.path());
+            capsule::format::isCapsuleFile(path)) {
+            found.push_back(std::move(path));
+        }
+    }
+    return found;
+}
 }  // namespace
+
+std::size_t deleteAssets(EditorState& state, AssetRoot root, const std::vector<std::string>& paths) {
+    state.status.clear();
+    std::size_t done = 0;
+    std::string failure;
+    for (const std::string& path : paths) {
+        const std::vector<std::string> capsules =
+            root == AssetRoot::kAssets ? capsulesIn(state, path) : std::vector<std::string>{};
+        std::error_code error;
+        std::filesystem::remove_all(rootPath(state, root) / path, error);
+        if (error) {
+            failure = failure.empty() ? std::format("'{}': {}", path, error.message()) : std::move(failure);
+            continue;
+        }
+        for (const std::string& one : capsules) {
+            forget(state, capsule::CapsuleId::fromPath(one));
+        }
+        ++done;
+    }
+    if (!failure.empty()) {
+        state.refuse(std::move(failure));
+    }
+    return done;
+}
 
 void openScene(EditorState& state, const std::string& path) {
     if (state.play.isPlaying()) {
