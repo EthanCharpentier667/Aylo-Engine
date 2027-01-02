@@ -59,8 +59,10 @@ class AYLO_PLUGIN_ANIMATION_API AnimGraphAssets {
     /// @brief Reads every queued file.
     /// @return The entries that failed to be read by this call, to report.
     std::vector<const Entry*> readQueued();
-    /// @brief Reads the file of @p path again, if it was asked for. A file that cannot be read keeps its last graph.
-    /// @return Whether it was asked for.
+    /// @brief Reads the file of @p path again, if it was asked for and is not ahead of its file (setUnsaved()). A file
+    /// that cannot be read keeps its last graph.
+    /// @return Whether it has a new graph: false too when the file says what the graph is already, as after an editor
+    /// saved it.
     /// @throws exceptions::AnimGraphException Or core::vfs errors, when the file cannot be read.
     bool reload(const std::filesystem::path& path);
 
@@ -69,9 +71,13 @@ class AYLO_PLUGIN_ANIMATION_API AnimGraphAssets {
     /// @return Whether @p id was asked for.
     bool replace(core::asset::AssetId id, AnimGraph graph);
 
+    /// @brief Says which graphs an editor changed and did not save: reload() leaves them, whatever their file says.
+    void setUnsaved(std::vector<core::asset::AssetId> graphs);
+
   private:
     std::shared_ptr<const core::vfs::FileSource> _source;      ///< Where files are read.
     std::unordered_map<core::asset::AssetId, Entry> _entries;  ///< By id.
+    std::vector<core::asset::AssetId> _unsaved;                ///< The graphs ahead of their file (setUnsaved()).
 };
 AYLO_ECS_RESOURCE(AnimGraphAssets, "aylo.AnimGraphAssets");
 

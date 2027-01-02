@@ -18,7 +18,6 @@
 #include "aylo/core/reload/ChangeSet.hpp"
 #include "aylo/core/reload/ReloadOutcome.hpp"
 #include "aylo/core/reload/Reloadable.hpp"
-#include "core/asset/AssetId.hpp"
 #include "plugins/animation/AnimGraph.hpp"
 #include "plugins/animation/AnimGraphAssets.hpp"
 
@@ -39,12 +38,10 @@ core::reload::ReloadOutcome AnimGraphReloadable::reload(const core::reload::Chan
     const auto reloadAll = [&](const std::vector<std::string>& files) {
         for (const std::string& file : files) {
             const std::filesystem::path path = std::filesystem::path{file}.lexically_relative(_assets);
-            if (_graphs->get(core::asset::AssetId::fromPath(path.generic_string())) == nullptr) {
-                continue;  // the game did not load it
-            }
             try {
-                static_cast<void>(_graphs->reload(path));
-                done.push_back(std::format("animation graph {}", path.generic_string()));
+                if (_graphs->reload(path)) {  // else the game did not load it, or the editor wrote it
+                    done.push_back(std::format("animation graph {}", path.generic_string()));
+                }
             } catch (const std::exception& error) {
                 failed.emplace_back(error.what());
             }

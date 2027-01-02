@@ -51,6 +51,7 @@ struct KeptView {
     bool showColliders{true};      ///< The colliders of what is selected.
     bool showAllColliders{false};  ///< Every collider.
     bool showBones{true};          ///< The bones of what is selected.
+    bool autoSaveGraphs{true};     ///< Whether the Animator panel saves by itself.
     bool inScripts{false};         ///< Whether the Assets panel browses the scripts, not the assets.
     std::string folder;            ///< The folder it shows there; "": the root.
 

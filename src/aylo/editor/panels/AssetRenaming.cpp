@@ -248,6 +248,7 @@ bool relocate(EditorState& state, AssetRoot root, const std::string& relative, c
     const std::filesystem::path to = base / destination;
     std::error_code error;
     const bool folder = std::filesystem::is_directory(from, error);
+    static_cast<void>(saveChangedGraphs(state));
     if (std::string problem = whyNot(state, from, to); !problem.empty()) {
         state.refuse(std::move(problem));
         return false;

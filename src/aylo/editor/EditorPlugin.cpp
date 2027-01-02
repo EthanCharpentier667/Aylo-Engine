@@ -286,6 +286,9 @@ void runFrame(EditorState& state, contract::platform::IPlatform& platform, contr
     }
     panels::settleMaterial(state);
     panels::endEditStep(state);
+    if (!platform.isOpen()) {  // the last frame
+        static_cast<void>(panels::saveChangedGraphs(state));
+    }
     panels::keepEditor(state);
     state.session->online.update(*state.supervisor);
     anim::holdAnimators(*state.world, state.play.isPlaying(),

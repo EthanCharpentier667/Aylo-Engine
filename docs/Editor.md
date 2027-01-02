@@ -470,7 +470,11 @@ theme's tones (`gui::toneColor()`).
 
 The Animator panel (ANIM-19 of `docs/animation/design.md`, `panels/AnimatorPanel.cpp`) edits the `.animgraph` opened by
 a double-click in the Assets panel (`openAnimGraph()`) or made by its New. It works like the Particles panel: the graph
-is edited in place in `AnimGraphAssets`, so the animators running it follow at once, and Save writes the file.
+is edited in place in `AnimGraphAssets`, so the animators running it follow at once. `autoSaveGraphs()` writes the file
+once nothing changed for half a second, and `saveChangedGraphs()` at once before what reads the files (Play, a file
+renamed) or the end of the editor; with the **Auto-save** box off (`EditorState::autoSaveGraphs`, kept with the view), only
+Save does. Hot reload sees the file written: `AnimGraphAssets::reload()` leaves a graph its file agrees with, so the undo
+steps stay, and one changed since (`setUnsaved()`).
 
 - **An edit is checked before it applies.** The panel copies the graph, changes the copy with an `anim::AnimGraphEdit`
   function (`addState()`, `removeState()`, `addTransition()`, `setParameterType()`, `removeLayer()`...), which keeps

@@ -8,6 +8,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <exception>
 #include <format>
@@ -219,6 +220,7 @@ void travelGraph(EditorState& state, bool redo, const std::string& done) {
     } else if (std::ranges::find(state.unsavedGraphs, id) == state.unsavedGraphs.end()) {
         state.unsavedGraphs.push_back(id);
     }
+    state.graphChangedAt = std::chrono::steady_clock::now();
     state.status = done;
 }
 
@@ -332,6 +334,9 @@ void endEditStep(EditorState& state) {
     if (auto files = state.world->getResources().getMut<capsule::CapsuleFiles>()) {
         files->setUnsaved(state.unsaved);
     }
+    if (auto graphs = state.world->getResources().getMut<animation::AnimGraphAssets>()) {
+        graphs->setUnsaved(state.unsavedGraphs);
+    }
     if (ImGui::IsAnyItemActive() || state.sceneDrag) {
         return;
     }
@@ -339,6 +344,7 @@ void endEditStep(EditorState& state) {
     endMaterialStep(state);
     endEffectStep(state);
     endGraphStep(state);
+    autoSaveGraphs(state);
 }
 
 }  // namespace aylo::editor::panels
