@@ -234,7 +234,7 @@ TEST(ScriptAnimation, AGraphTakesACharacterThroughItsStatesFromParametersOnly) {
 [transition from="idle" to="walk"]
 when = { parameter="speed", above=0.1 }
 [transition from="walk" to="run"]
-when = { parameter="speed", above=3 }
+when = { parameter="speed", atLeast=5 }
 when = { parameter="grounded", equals=true }
 [transition from="*" to="attack"]
 when = { parameter="attack" }

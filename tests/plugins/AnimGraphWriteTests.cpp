@@ -56,6 +56,8 @@ mask = { bone="Head" }
 [state name="rest"]
 [transition from="rest" to="wave"]
 when = { parameter="speed", below=2 }
+when = { parameter="speed", atLeast=0.5 }
+when = { parameter="combo", atMost=3 }
 [clip name="Walk"]
 marker = { name="footstep", at=0.25, side="client" }
 interval = { name="hit", from=0.3, to=0.55, side="server" }
@@ -104,6 +106,9 @@ TEST(AnimGraphWrite, WritesAGraphThatReadsBackTheSame) {
     EXPECT_EQ(again.transitions.at(1).conditions.at(1).comparison, Comparison::kEquals);
     EXPECT_EQ(again.transitions.at(2).exit, std::optional{0.5F});
     EXPECT_EQ(again.transitions.at(2).conditions.at(0).comparison, Comparison::kDiffers);
+    EXPECT_EQ(again.transitions.at(4).conditions.at(1).comparison, Comparison::kAtLeast);
+    EXPECT_EQ(again.transitions.at(4).conditions.at(1).value, 0.5F);
+    EXPECT_EQ(again.transitions.at(4).conditions.at(2).comparison, Comparison::kAtMost);
     ASSERT_EQ(again.clips.size(), 2U);
     EXPECT_EQ(again.clips.at(0).markers.at(1).to, std::optional{0.55F});
     EXPECT_EQ(again.clips.at(0).markers.at(1).side, MarkerSide::kServer);
