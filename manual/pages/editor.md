@@ -615,7 +615,7 @@ the clients.
 | Rename it, give it its side | Click it: its name (Enter to apply), who hears it, and where it is (from 0, the clip's start, to 1, its end) appear next to the buttons |
 | Delete it | Click it, **Delete** |
 | See one instant | Click or drag on the timeline where there is no marker: the clip pauses there |
-| Save | **Save graph** writes the graph's file, as the Animator panel's **Save** does |
+| Save | **Save graph** writes the graph's file, as the Animator panel's **Save** does; with its **Auto-save** ticked, it is written by itself |
 
 Ctrl+Z takes a change back. The markers apply at once to the graph your scene runs.
 
@@ -659,7 +659,7 @@ The panel has three parts:
 | Move states | Drag them; drag on nothing to select several in a box, Shift or Ctrl+click to add one |
 | Delete | Select, then Delete; or right-click, **Delete** |
 | Look around | The middle mouse moves the view, the wheel zooms, right-click on nothing, **Frame all** fits the layer |
-| Save | **Save** writes the file; the title shows `*` while it has unsaved changes |
+| Save | Nothing to do: the file is written shortly after each change, and before the game plays. Untick **Auto-save** to write it only with **Save**; the title shows `*` while it has unsaved changes |
 
 Every change is checked as the game would read the file: one the game would refuse (two states of the same name, a
 transition with no condition and no exit) is not made, and the panel says why in red. A change applies at once to the
