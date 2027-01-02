@@ -431,6 +431,10 @@ its lifecycle in (`game.Spinner.Started`, `game.Spinner.Active`) never show.
 | **Step** | While paused: one frame, with one fixed tick |
 | **Stop** | Back to editing: everything spawned since Play goes, and the scene is spawned again as you left it |
 
+While editing, a character with an [`aylo.Animator`](animation.md) stands in the rest pose of its model, where the scene
+puts it: it is animated from Play, and holds its pose while the game is paused. To see its clips without playing, use the
+[Animation panel](#animation).
+
 While editing, and while paused, the gameplay waits: `FixedUpdate` and `Update` do not run, nor do the hooks of the
 [Behaviours](behaviours.md#while-the-game-is-paused). An actor with a Behaviour stays as you wrote it until you press
 Play.

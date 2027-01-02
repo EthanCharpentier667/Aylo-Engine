@@ -7,6 +7,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <memory>
 #include <optional>
@@ -17,12 +18,15 @@
 #include "SkinnedModels.hpp"
 #include "TestModels.hpp"
 #include "aylo/ecs/app/App.hpp"
+#include "aylo/ecs/entity/Entity.hpp"
 #include "aylo/ecs/event/EventCursor.hpp"
 #include "aylo/ecs/hierarchy/Parent.hpp"
 #include "aylo/ecs/resource/Resources.hpp"
+#include "aylo/ecs/schedule/Schedules.hpp"
 #include "aylo/ecs/world/World.hpp"
 #include "editor/anim/AnimGraphEdit.hpp"
 #include "editor/anim/AnimationDebug.hpp"
+#include "editor/anim/AnimationHold.hpp"
 #include "editor/anim/AnimationPreview.hpp"
 #include "plugins/AssetDirectory.hpp"
 #include "plugins/animation/AnimGraph.hpp"
@@ -137,6 +141,56 @@ TEST_F(AnimationPreviewTest, WhatCannotBeShownSaysWhy) {
     EXPECT_FALSE(anim::previewCapsule(world(), "actors/still.actor", error));
     EXPECT_EQ(error, "'actors/still.actor' has no aylo.Animator");
     EXPECT_EQ(world().getEntityCount(), 0U);
+}
+
+TEST_F(AnimationPreviewTest, AnimatorsRestWhileEditingAndOnlyThePreviewPlays) {
+    anim::addHoldAnimatorsSystems(app);
+    app.getSchedules().setPaused(true);  // as the editor does while editing
+    std::string error;
+    std::optional<anim::AnimationPreview> preview = anim::previewModel(world(), "models/walker.glb", error);
+    ASSERT_TRUE(preview) << error;
+    anim::playClip(world(), *preview, "Turn", true, 1.0F);
+    const aylo::core::asset::AssetId skeleton = world().getComponents().get<Animator>(preview->animated)->skeleton;
+    const aylo::ecs::Entity character = world().spawn(
+        Transform3D{}, Animator{.skeleton = skeleton, .clip = clipId("Turn"), .time = 0.25F, .loop = true});
+    const auto poseOf = [this](aylo::ecs::Entity entity) -> const aylo::plugins::animation::AnimatorPose& {
+        return *world().getComponents().get<aylo::plugins::animation::AnimatorPose>(entity);
+    };
+    const auto isSame = [](const aylo::plugins::animation::Pose& one, const aylo::plugins::animation::Pose& other) {
+        return std::ranges::equal(one, other, [](const auto& left, const auto& right) {
+            return left.translation == right.translation && left.rotation == right.rotation;
+        });
+    };
+    const auto isAtRest = [&](aylo::ecs::Entity entity) {
+        const aylo::plugins::animation::AnimatorPose& pose = poseOf(entity);
+        return isSame(pose.local, aylo::plugins::animation::restPoseOf(pose.skeleton->skeleton));
+    };
+    const auto timeOf = [this](aylo::ecs::Entity entity) {
+        return world().getComponents().get<Animator>(entity)->time;
+    };
+
+    anim::holdAnimators(world(), false, preview->animated);
+    anim::scrub(world(), *preview, 0.5F);
+    app.runFrame();
+    app.runFrame();
+    EXPECT_TRUE(isAtRest(character));
+    EXPECT_FLOAT_EQ(timeOf(character), 0.25F);
+    EXPECT_FALSE(isAtRest(preview->animated));
+
+    anim::holdAnimators(world(), true, {});  // Play
+    app.getSchedules().setPaused(false);
+    app.runFrame();
+    EXPECT_FALSE(isAtRest(character));
+
+    app.getSchedules().setPaused(true);  // Pause: as it was, whatever its animator says now
+    const aylo::plugins::animation::Pose before = poseOf(character).local;
+    world().getComponents().getMut<Animator>(character)->time = 0.75F;
+    app.runFrame();
+    EXPECT_TRUE(isSame(poseOf(character).local, before));
+    EXPECT_FLOAT_EQ(timeOf(character), 0.75F);
+    app.getSchedules().step();
+    app.runFrame();
+    EXPECT_FALSE(isSame(poseOf(character).local, before));
 }
 
 TEST_F(AnimationPreviewTest, AGraphRunsOnThePreviewDrivenByHand) {

@@ -492,6 +492,10 @@ capsule's first animated entity), seen from an orbit camera through the renderer
 animator's clip, time, speed, loop and `playing`, and sets `direct` so a graph waits. Nothing new in the plugin: the
 animation runs in PostUpdate, which runs while the editor is paused.
 
+The editor holds every other animator with the resource `AnimatorHold`: `kRest` while a scene is edited (the rest pose,
+`poseAtRest()`, no value of the animator moved), `kStill` in the frames of a paused game (the pose it has), `kNone` in
+those that simulate. `except` is the previewed entity, which always plays. A game never changes it.
+
 ## Not in this plan
 
 Retargeting between different skeletons, morph targets (blend shapes), animation compression, GPU or compute
