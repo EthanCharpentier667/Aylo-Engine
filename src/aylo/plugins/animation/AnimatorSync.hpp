@@ -23,10 +23,10 @@ struct AnimGraph;
 /// @brief What the server says an Animator plays ("aylo.AnimatorSync", replicated on every change): the AnimationPlugin
 /// writes it on the server and each client's animator follows it (decision A12 of docs/animation/design.md).
 ///
-/// @details The server writes it when a state, a clip, a parameter, a weight or a speed changes, and the times once a
-/// second (kResyncSeconds): between those, its bytes do not change, so a snapshot does not send it again. A client runs
-/// the same graph on the same parameters, and snaps to it when it diverges: another state, or a time too far off. No
-/// bone pose crosses the network.
+/// @details The server writes it when a state, a clip, a parameter, a weight, a speed or a file replaced changes, and
+/// the times once a second (kResyncSeconds): between those, its bytes do not change, so a snapshot does not send it
+/// again. A client runs the same graph on the same parameters, and snaps to it when it diverges: another state, or a
+/// time too far off. No bone pose crosses the network.
 struct AnimatorSync {
     core::asset::AssetId animations;           ///< The base layer's clip file, as Animator::animations.
     core::asset::AssetId clip;                 ///< The base layer's clip, as Animator::clip.
@@ -45,12 +45,14 @@ struct AnimatorSync {
     std::vector<core::asset::AssetId> layerSpeedNames;  ///< As Animator::layerSpeedNames.
     std::vector<float> layerSpeeds;                     ///< As Animator::layerSpeeds.
     float timeScale = 1.0F;                             ///< As Animator::timeScale.
+    std::vector<core::asset::AssetId> replacedAnimations;     ///< As Animator::replacedAnimations.
+    std::vector<core::asset::AssetId> replacementAnimations;  ///< As Animator::replacementAnimations.
 
     bool operator==(const AnimatorSync&) const = default;
 };
 AYLO_ECS_COMPONENT(AnimatorSync, "aylo.AnimatorSync", animations, clip, speed, loop, playing, direct, states, times,
                    fades, parameterNames, parameterValues, layerNames, layerWeights, layerSpeedNames, layerSpeeds,
-                   timeScale);
+                   timeScale, replacedAnimations, replacementAnimations);
 
 /// @brief How often the server writes the times of a sync that did not change otherwise, in seconds.
 inline constexpr float kResyncSeconds = 1.0F;

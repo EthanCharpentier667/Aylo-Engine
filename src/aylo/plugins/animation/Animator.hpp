@@ -97,12 +97,21 @@ struct Animator {
     /// True: the AnimationPlugin moves the entity's Transform3D by its root motion (aylo.RootMotion). False: a script
     /// moves it, with moveAndSlide or a body, so it stops at walls.
     bool applyRootMotion = true;
+    /// The files whose clips another file's play in place of, in the states and motions of the graph, every layer
+    /// included: engine.animation.replaceAnimations().
+    std::vector<core::asset::AssetId> replacedAnimations;
+    std::vector<core::asset::AssetId> replacementAnimations;  ///< The file each plays instead, in the same order.
 };
 AYLO_ECS_COMPONENT(Animator, "aylo.Animator", skeleton, animations, clip, time, speed, loop, playing, fromAnimations,
                    fromClip, fromTime, fromSpeed, fromLoop, fade, fadeDuration, graph, state, direct, parameterNames,
                    parameterValues, fromState, exposedBones, layerStates, layerTimes, layerFromStates, layerFromTimes,
                    layerFades, layerFadeDurations, layerNames, layerWeights, layerSpeedNames, layerSpeeds, timeScale,
-                   replicate, applyRootMotion);
+                   replicate, applyRootMotion, replacedAnimations, replacementAnimations);
+
+/// @return The file whose clip @p animator plays for a state of its graph that names @p file (none: the skeleton's):
+/// the one that replaces it, or that file.
+[[nodiscard]] AYLO_PLUGIN_ANIMATION_API core::asset::AssetId playedFile(const Animator& animator,
+                                                                        core::asset::AssetId file);
 
 /// @brief How far the root bone moved the entity in the last frame ("aylo.RootMotion", both sides, not replicated):
 /// written by the AnimationPlugin while its animator is in a state with `rootMotion`, zero otherwise.

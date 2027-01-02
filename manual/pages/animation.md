@@ -120,7 +120,7 @@ The plugin computes the pose on the server and on the clients, so both get the s
 **The server decides what plays.** On a server, the plugin gives each animated entity an `aylo.AnimatorSync`, which is
 replicated: the clip, the state of each layer of the graph, its time, and the parameters, layer weights and speeds your
 scripts set. Each client's animator follows it. So your server scripts call `engine.animation.set`, `trigger`, `play`,
-`setLayerWeight` or `setLayerSpeed`, or write `timeScale`, and every client shows the same thing, even a trigger that
+`setLayerWeight`, `setLayerSpeed` or `replaceAnimations`, or write `timeScale`, and every client shows the same thing, even a trigger that
 came and went between two snapshots: the client enters the state the server entered. A client runs the same graph
 between snapshots, so the motion stays smooth; it jumps to the server's time only when it is more than a fifth of a
 second off (`0.15` of a blend's cycle). No bone pose crosses the network. The sync is sent when something in it changes,
@@ -390,6 +390,37 @@ their duration. The layer of the states before the first `[layer]` is named `"ba
 
 Do not use the animator's `speed` for this in a character with a graph: it drives the base layer only, and the graph
 writes it each time that layer changes state.
+
+### Change weapon: the same graph, other clips
+
+A character moves the same way with a rifle and with a pistol, but its clips differ. Keep one graph, and one file of
+clips per weapon, where the clips have the **same names**. `replaceAnimations` then makes the graph play one file in
+place of another:
+
+```luau
+-- while loading, on both sides
+local rifle = engine.assets.animations("characters/rifle.glb")
+local pistol = engine.assets.animations("characters/pistol.glb")
+
+-- in a system that writes the animator:
+engine.animation.replaceAnimations(animator, rifle, pistol) -- every clip of rifle.glb now comes from pistol.glb
+engine.animation.replaceAnimations(animator, rifle, nil) -- those of rifle.glb again
+```
+
+It reaches every state and every motion of the graph that uses the first file, in **every layer**. A state that names no
+file uses the character's own: give that file's id to replace it. Call the function again with a third file to change
+weapon once more: the second argument stays the file the graph names. Several files can be replaced at once, one call
+each.
+
+What to know:
+
+- The change is immediate, in the state the character is in, at the same time of the clip. There is no crossfade.
+- A clip the other file does not have, by its exact name, goes on from the file the graph names, and the console says
+  so once.
+- The [markers](#footsteps-and-hit-windows-markers) of the clip replaced still fire, at the same part of the new clip. A
+  `[clip]` section that names the other file gives it markers of its own.
+- A clip your script starts with `play` or `crossfade` is not replaced: you name its file yourself.
+- Call it on the server: the clients follow. They need the files too, so ask for them while loading on both sides.
 
 ### Footsteps and hit windows: markers
 
@@ -918,12 +949,14 @@ bones) fits in both.
 | `layerFromStates`, `layerFromTimes`, `layerFades`, `layerFadeDurations` | lists | empty | Each layer's crossfade under way, as `fromState`, `fromTime`, `fade` and `fadeDuration` for the base layer |
 | `layerNames`, `layerWeights` | list of assets, list of numbers | empty | The layers whose weight a script set, as `engine.assetId(name)`, and their weight, `0` to `1` |
 | `layerSpeedNames`, `layerSpeeds` | list of assets, list of numbers | empty | The layers whose speed a script set, as `engine.assetId(name)`, and what multiplies the speed of their states |
+| `replacedAnimations`, `replacementAnimations` | lists of assets | empty | The files another one [replaces](#change-weapon-the-same-graph-other-clips) in the graph, and the file each one plays instead |
 | `replicate` | boolean | `true` | On a server, whether the entity gets an `aylo.AnimatorSync` that the clients' animators follow (and so is replicated). See [Which side](#which-side) |
 | `applyRootMotion` | boolean | `true` | Whether the plugin moves the entity's `aylo.Transform3D` by its [root motion](#walk-with-the-feet-root-motion); `false`: your script does, from `aylo.RootMotion` |
 | `exposedBones` | list of assets | empty | The bones that get an entity, as `engine.assetId("hand_r")`; in a capsule, `exposedBones = ["hand_r"]`. See [Attach things to bones](#attach-things-to-bones) |
 
 Both sides. You rarely write the `from`, `fade`, `state`, `direct`, `parameter` and `layer` fields:
-`engine.animation.crossfade`, `set`, `trigger`, `setLayerWeight`, `setLayerSpeed` and the graph do.
+`engine.animation.crossfade`, `set`, `trigger`, `setLayerWeight`, `setLayerSpeed` and the graph do. `replaceAnimations`
+writes `replacedAnimations` and `replacementAnimations`.
 
 ### Functions
 
@@ -940,6 +973,7 @@ Both sides. You rarely write the `from`, `fade`, `state`, `direct`, `parameter` 
 | `engine.animation.layerWeight(animator, layer)` | The weight a script gave the layer `layer`, or `nil` (the file's `weight` applies) |
 | `engine.animation.setLayerSpeed(animator, layer, speed)` | Multiplies the speed of the states of the layer named `layer` (`"base"` for the first one): `0.5` twice as slow, `0` stopped, below `0` backward |
 | `engine.animation.layerSpeed(animator, layer)` | What multiplies the speed of the layer `layer`: the number a script gave, or `1` |
+| `engine.animation.replaceAnimations(animator, from, to)` | Every state and motion of the graph that plays a clip of the file `from` plays the clip of that name of the file `to`, in every layer. `from` and `to` are ids, from `engine.assets.animations`; with `to` `nil`, the clips of `from` again |
 
 `animator` is an `aylo.Animator` from a query that writes it, or the table you give to `spawn`. These functions only
 write its fields: they need no `calls`.
@@ -1040,7 +1074,7 @@ Written by the server, replicated to the clients, never written by a script. Rea
 | `states` | list of assets | The base layer's state, then each other layer's |
 | `times` | list of numbers | The time of each, when the server wrote it (once a second, or when a state changes) |
 | `fades` | list of numbers | The crossfade each had left then, in seconds |
-| `parameterNames`, `parameterValues`, `layerNames`, `layerWeights`, `layerSpeedNames`, `layerSpeeds` | lists | As in `aylo.Animator` |
+| `parameterNames`, `parameterValues`, `layerNames`, `layerWeights`, `layerSpeedNames`, `layerSpeeds`, `replacedAnimations`, `replacementAnimations` | lists | As in `aylo.Animator` |
 | `timeScale` | number | As in `aylo.Animator` |
 
 ### aylo.AnimationMarker
@@ -1204,6 +1238,8 @@ A transition needs a `when` or an `exit`.
 | `engine.animation.setLayerWeight: expected the weight third: a number from 0 to 1` | The weight is missing, or out of `0` to `1`. |
 | `engine.animation.setLayerSpeed: expected the layer's name second` | The name is not a non-empty string. |
 | `engine.animation.setLayerSpeed: expected the speed third: a number` | The speed is missing, infinite or not a number (`0 / 0`). |
+| `engine.animation.replaceAnimations: expected the file to replace second: its id, from engine.assets.animations` | The file the graph names is missing, or is a path: give its id. |
+| `engine.animation.replaceAnimations: expected the file that replaces it third: its id, from engine.assets.animations, or nil for none` | The other file is a path: give its id. |
 | `engine.animation.bone: expected the animated entity second` | The second argument is not an entity. |
 | `engine.animation.bone: expected the bone's name third` | The name is not a non-empty string. |
 

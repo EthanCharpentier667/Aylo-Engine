@@ -280,6 +280,41 @@ engine.animation.layerSpeed = function(animator, layer)
 	return getNamed(animator, "layerSpeedNames", "layerSpeeds", layerOf(form, layer)) or 1
 end
 
+-- engine.animation.replaceAnimations(animator, from, to): every state and motion of the animator's graph, in every
+-- layer, that plays a clip of the file `from` plays the clip of that name of the file `to`; nil plays those of `from`
+-- again. Kept in the animator itself (the lists replacedAnimations and replacementAnimations), so it replicates.
+--
+--   engine.animation.replaceAnimations(animator, rifle, pistol)
+--   engine.animation.replaceAnimations(animator, rifle, nil)
+engine.forms.describe("engine.animation.replaceAnimations", "(animator: any, from: AssetId, to: AssetId?) -> ()")
+engine.animation.replaceAnimations = function(animator, from, to)
+	local form = "engine.animation.replaceAnimations"
+	animator = animatorOf(form, animator)
+	if typeof(from) ~= "AssetId" then
+		engine.forms.fail(form, "expected the file to replace second: its id, from engine.assets.animations")
+	end
+	if to ~= nil and typeof(to) ~= "AssetId" then
+		engine.forms.fail(
+			form,
+			"expected the file that replaces it third: its id, from engine.assets.animations, or nil for none"
+		)
+	end
+	local replacements = animator.replacementAnimations or {}
+	local keptFrom, keptTo = {}, {}
+	for index, replaced in animator.replacedAnimations or {} do
+		if replaced ~= from and replacements[index] ~= nil then
+			table.insert(keptFrom, replaced)
+			table.insert(keptTo, replacements[index])
+		end
+	end
+	if to ~= nil and to ~= from then
+		table.insert(keptFrom, from)
+		table.insert(keptTo, to)
+	end
+	animator.replacedAnimations = keptFrom
+	animator.replacementAnimations = keptTo
+end
+
 -- engine.animation.bone(ctx, entity, name) -> the entity of the exposed bone `name` of `entity`'s aylo.Animator, or nil
 -- while it has none: list the bone in the animator's exposedBones, and its entity is there from the next frame.
 --

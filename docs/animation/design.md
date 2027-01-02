@@ -347,11 +347,25 @@ workflow, a character in one FBX and each animation in another (`Pose.AClipOfAno
 - **A clip that does not move passes no marker**, not even one at its start: a clip frozen there would pass it again
   each frame. It passes it when it moves.
 
+## Replaced files (#447)
+
+- **`Animator::replacedAnimations` and `replacementAnimations`** pair a file the graph names with the one that plays in
+  its place. They are plain fields, so the animator, its sync and the inspector hold them as the rest;
+  `engine.animation.replaceAnimations(animator, from, to)` writes them, in Luau only.
+- **Where**: in `bindPlaying()`, the only place a clip is bound, through `playedFile()`. The state keeps the file the
+  graph names, so `stepGraph()`, the root motion and a hot reload see no change, and taking a replacement away needs
+  nothing. It applies once: a file that replaces another is not replaced in turn.
+- **The graph's clips only**: a clip a script plays (`direct`) names its file, so it is left (`isOfState()` tells the two
+  apart, for the clip faded out too).
+- **A clip the other file lacks**, or a file not asked for on that side, leaves the graph's own, with the warning of a
+  missing clip, once: a character that keeps moving is better than one at rest.
+- **Markers**: those of the `[clip]` of the file played if the graph has some, else those of the file it replaces.
+
 ## Replication (ANIM-10)
 
 - **What crosses**: `aylo.AnimatorSync` (`AnimatorSync.hpp`), registered `kBoth` / `kEveryChange`: the base layer's
-  clip settings, each layer's state, time and remaining fade, the parameters, the layer weights and speeds, and
-  the time scale. No pose, no bone. The animator itself stays local on each side (a capsule spawns it), so a client may
+  clip settings, each layer's state, time and remaining fade, the parameters, the layer weights and speeds,
+  the time scale and the files replaced. No pose, no bone. The animator itself stays local on each side (a capsule spawns it), so a client may
   write its own and the server's bytes are only what A12 lists.
 - **Server** (`aylo.Animation.Sync`, PostUpdate, server side, after the poses and the bones): `syncOf()` the animator;
   the component is written only when `sameButTimes()` says something besides the times changed, or once in

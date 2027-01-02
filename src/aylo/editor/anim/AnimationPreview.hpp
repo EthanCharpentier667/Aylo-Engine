@@ -117,8 +117,8 @@ AYLO_EDITOR_API void setPace(ecs::World& world, const AnimationPreview& preview,
 /// @return The length of the clip played, in seconds; 0 with none.
 [[nodiscard]] AYLO_EDITOR_API float lengthOf(ecs::World& world, const AnimationPreview& preview);
 
-/// @return The length in seconds of the clip @p name of the file @p file (none: the skeleton's of @p animator); 0: not
-/// read, or it has no such clip.
+/// @return The length in seconds of the clip @p name a graph plays from the file @p file (none: the skeleton's of
+/// @p animator), or from the one that replaces it in @p animator; 0: not read, or it has no such clip.
 [[nodiscard]] AYLO_EDITOR_API float clipLength(ecs::World& world, const plugins::animation::Animator& animator,
                                                core::asset::AssetId file, std::string_view name);
 

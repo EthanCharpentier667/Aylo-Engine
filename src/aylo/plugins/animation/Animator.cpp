@@ -103,6 +103,7 @@ struct Motion {
     const BoundClip* clip{nullptr};  ///< Bound; never null.
     float weight = 1.0F;             ///< Its share; the motions' sum to 1.
     AssetId file;                    ///< The clip's file.
+    AssetId named;                   ///< The file the graph names for it, which `file` may replace.
     AssetId name;                    ///< clipId() of the clip.
 };
 
@@ -233,28 +234,49 @@ void markUsed(const AnimatorPose& pose, const Playing& playing, std::vector<cons
 /// @return The file a clip comes from: @p file, or the skeleton's when it is none.
 AssetId fileOf(AssetId file, AssetId skeleton) { return file != AssetId{} ? file : skeleton; }
 
-/// @brief Binds what an animator plays: the clip @p clip of the file @p file, or the motions of @p blend weighted
-/// at @p animator's parameters. Each clip it uses goes into @p used.
-Playing bindPlaying(AnimatorPose& pose, AnimationAssets& assets, const Animator& animator, AssetId file, AssetId clip,
+/// @return Whether the clip @p clip of the file @p file is the one of the state @p state of @p graph, rather than one a
+/// script plays.
+bool isOfState(const AnimGraph* graph, AssetId state, AssetId file, AssetId clip) {
+    const std::optional<std::size_t> found = graph != nullptr ? graph->findState(state) : std::nullopt;
+    return found && graph->states.at(*found).clipId == clip && graph->states.at(*found).animations == file;
+}
+
+/// @brief What an animator plays by itself, or fades out.
+struct Played {
+    AssetId file;             ///< The file of its clip; none: the skeleton's.
+    AssetId clip;             ///< The clip; none: a blend, or the rest pose.
+    bool replaceable{false};  ///< Whether the graph names it, so another file may take the place of its own.
+};
+
+/// @brief Binds what an animator plays: the clip of @p played, or the motions of @p blend weighted at @p animator's
+/// parameters. A clip of the graph is the one of that name in the file that replaces its own, if it has one. Each clip
+/// it uses goes into @p used.
+Playing bindPlaying(AnimatorPose& pose, AnimationAssets& assets, const Animator& animator, const Played& played,
                     const AnimGraph* graph, const GraphState* blend, std::vector<const BoundAnimatorClip*>& used,
                     AnimateResult& result) {
     Playing playing{.motions = {}, .blend = blend != nullptr};
-    const auto bind = [&](AssetId motionFile, AssetId motionClip, float weight) {
-        const BoundClip* bound = boundClip(pose, assets, fileOf(motionFile, animator.skeleton), motionClip, result);
+    const auto bind = [&](const Played& motion, float weight) {
+        const AssetId named = fileOf(motion.file, animator.skeleton);
+        AssetId file = motion.replaceable ? playedFile(animator, motion.file) : named;
+        const BoundClip* bound = boundClip(pose, assets, file, motion.clip, result);
+        if (bound == nullptr && file != named) {  // not read yet, or it has no such clip: the graph's own goes on
+            file = named;
+            bound = boundClip(pose, assets, file, motion.clip, result);
+        }
         if (bound != nullptr) {
-            playing.motions.push_back(Motion{
-                .clip = bound, .weight = weight, .file = fileOf(motionFile, animator.skeleton), .name = motionClip});
+            playing.motions.push_back(
+                Motion{.clip = bound, .weight = weight, .file = file, .named = named, .name = motion.clip});
         }
     };
     if (blend == nullptr) {
-        bind(file, clip, 1.0F);
+        bind(played, 1.0F);
     } else {
         const std::vector<float> weights = motionWeights(animator, *graph, *blend);
         for (std::size_t index = 0; index < blend->motions.size(); ++index) {
             const GraphMotion& motion = blend->motions.at(index);
             if (weights.at(index) > 0.0F) {
                 askForPath(assets, motion.animationsPath, result);
-                bind(motion.animations, motion.clipId, weights.at(index));
+                bind(Played{.file = motion.animations, .clip = motion.clipId, .replaceable = true}, weights.at(index));
             }
         }
         normalize(playing);
@@ -274,6 +296,10 @@ void passMarkers(const AnimGraph* graph, const Playing& playing, float before, f
     }
     const Motion& heaviest = *std::ranges::max_element(playing.motions, {}, &Motion::weight);
     const GraphClip* clip = graph->findClip(heaviest.file, heaviest.name);
+    if (heaviest.file != heaviest.named && (clip == nullptr || clip->animations == AssetId{})) {
+        // None of its own: the markers of the clip it replaces.
+        clip = graph->findClip(heaviest.named, heaviest.name);
+    }
     if (clip == nullptr) {
         return;
     }
@@ -310,7 +336,8 @@ Playing bindState(AnimatorPose& pose, AnimationAssets& assets, const Animator& a
     if (state == nullptr) {
         return {};
     }
-    return bindPlaying(pose, assets, animator, state->animations, state->clipId, &graph,
+    return bindPlaying(pose, assets, animator,
+                       Played{.file = state->animations, .clip = state->clipId, .replaceable = true}, &graph,
                        state->isBlend() ? state : nullptr, used, result);
 }
 
@@ -603,6 +630,16 @@ void finishPose(AnimatorPose& pose, std::span<const BoneOverride> overrides) {
 
 AssetId clipId(std::string_view name) { return AssetId::fromPath(std::filesystem::path{name}); }
 
+AssetId playedFile(const Animator& animator, AssetId file) {
+    const AssetId named = fileOf(file, animator.skeleton);
+    const auto slot = static_cast<std::size_t>(std::ranges::find(animator.replacedAnimations, named) -
+                                               animator.replacedAnimations.begin());
+    if (slot >= animator.replacedAnimations.size() || slot >= animator.replacementAnimations.size()) {
+        return named;
+    }
+    return fileOf(animator.replacementAnimations.at(slot), named);
+}
+
 AnimateResult animate(Animator& animator, AnimatorPose& pose, AnimationAssets& assets, float delta,
                       const AnimGraph* graph, std::span<const BoneOverride> overrides) {
     AnimateResult result;
@@ -614,8 +651,11 @@ AnimateResult animate(Animator& animator, AnimatorPose& pose, AnimationAssets& a
     std::vector<const BoundAnimatorClip*> used;
     std::vector<const BoundAnimatorClip*> unused;
     const auto playingNow = [&](std::vector<const BoundAnimatorClip*>& into) {
-        return bindPlaying(pose, assets, animator, animator.animations, animator.clip, graph,
-                           blendOf(graph, animator.state, animator.clip), into, result);
+        return bindPlaying(pose, assets, animator,
+                           Played{.file = animator.animations,
+                                  .clip = animator.clip,
+                                  .replaceable = isOfState(graph, animator.state, animator.animations, animator.clip)},
+                           graph, blendOf(graph, animator.state, animator.clip), into, result);
     };
     Playing current = playingNow(unused);
     if (graph != nullptr && !animator.direct) {
@@ -637,8 +677,12 @@ AnimateResult animate(Animator& animator, AnimatorPose& pose, AnimationAssets& a
     extractRootMotion(animator, pose, graph, current, before, result);
 
     if (animator.fadeDuration > 0.0F) {
-        const Playing from = bindPlaying(pose, assets, animator, animator.fromAnimations, animator.fromClip, graph,
-                                         blendOf(graph, animator.fromState, animator.fromClip), used, result);
+        const Playing from = bindPlaying(
+            pose, assets, animator,
+            Played{.file = animator.fromAnimations,
+                   .clip = animator.fromClip,
+                   .replaceable = isOfState(graph, animator.fromState, animator.fromAnimations, animator.fromClip)},
+            graph, blendOf(graph, animator.fromState, animator.fromClip), used, result);
         animator.fade += delta;
         // At its own speed, and held at its end when it does not loop: `speed` and `loop` are the entered clip's.
         const float fromSpeed = baseSpeed(animator, graph, animator.fromSpeed);
