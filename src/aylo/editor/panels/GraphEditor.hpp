@@ -51,8 +51,9 @@ bool editGraph(const GraphEditor& editor, std::string_view label, const Change& 
 /// @brief Writes the graph of @p editor to its file @p path, in the assets, and marks it saved.
 void saveGraph(const GraphEditor& editor, const std::string& path);
 
-/// @brief A text field showing @p text, which the user types into until Enter.
-/// @return What was typed, on Enter; none otherwise.
+/// @brief A text field showing @p text, which the user types into until Enter or a click elsewhere; Escape gives it
+/// up.
+/// @return What was typed, once it is; none otherwise.
 std::optional<std::string> graphTextField(EditorState& state, const char* label, std::string_view text);
 
 /// @return The editor of the graph the Animator panel edits, read; none: it edits none, or its file is broken.

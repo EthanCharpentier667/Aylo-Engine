@@ -161,6 +161,16 @@ AYLO_EDITOR_API std::size_t addLayer(plugins::animation::AnimGraph& graph);
 /// @brief Removes the layer @p layer (not the base one, 0), its states and their transitions.
 AYLO_EDITOR_API void removeLayer(plugins::animation::AnimGraph& graph, std::size_t layer);
 
+/// @brief Adds the bone @p bone to the mask of the layer @p layer, with the bones under it when @p subtree.
+/// @return False, and nothing changed, when the name is empty or the mask has it already that way.
+AYLO_EDITOR_API bool addMaskBone(plugins::animation::AnimGraph& graph, std::size_t layer, std::string_view bone,
+                                 bool subtree);
+
+/// @brief Makes the bone @p index of the mask of the layer @p layer, one of its `subtree` ones (@p subtree) or of its
+/// `bone` ones, one of the others: with or without the bones under it.
+AYLO_EDITOR_API void switchMaskBone(plugins::animation::AnimGraph& graph, std::size_t layer, std::size_t index,
+                                    bool subtree);
+
 /// @return The index of the `[clip]` section of the clip @p clip that names no file (the clip of that name in any
 /// file, as the editor places markers), or none.
 [[nodiscard]] AYLO_EDITOR_API std::optional<std::size_t> clipSectionOf(const plugins::animation::AnimGraph& graph,

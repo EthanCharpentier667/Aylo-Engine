@@ -24,16 +24,19 @@
 #include "aylo/ecs/resource/Resources.hpp"
 #include "aylo/ecs/schedule/Schedules.hpp"
 #include "aylo/ecs/world/World.hpp"
+#include "core/asset/AssetId.hpp"
 #include "editor/anim/AnimGraphEdit.hpp"
 #include "editor/anim/AnimationDebug.hpp"
 #include "editor/anim/AnimationHold.hpp"
 #include "editor/anim/AnimationPreview.hpp"
+#include "editor/anim/Bones.hpp"
 #include "plugins/AssetDirectory.hpp"
 #include "plugins/animation/AnimGraph.hpp"
 #include "plugins/animation/AnimGraphAssets.hpp"
 #include "plugins/animation/AnimationAssets.hpp"
 #include "plugins/animation/AnimationPlugin.hpp"
 #include "plugins/animation/Animator.hpp"
+#include "plugins/animation/Bone.hpp"
 #include "plugins/capsule/Capsule.hpp"
 #include "plugins/capsule/CapsulePlugin.hpp"
 #include "plugins/capsule/Capsules.hpp"
@@ -355,4 +358,23 @@ motion = { clip="Turn", x=1, animations="models/walker.glb" }
 
     ASSERT_EQ(preview->added.size(), 1U);
     EXPECT_EQ(preview->added.front().file, "models/walker.glb");
+}
+
+TEST_F(AnimationPreviewTest, TheBonesOfAModelAreNamed) {
+    auto assets = app.getWorld().getResources().getMut<aylo::plugins::animation::AnimationAssets>();
+    const aylo::core::asset::AssetId walker = assets->load("models/walker.glb");
+    const aylo::core::asset::AssetId broken = assets->load("models/broken.glb");
+
+    const std::vector<std::string> bones = anim::boneNamesOf(app.getWorld(), walker);
+    ASSERT_FALSE(bones.empty());
+    EXPECT_EQ(anim::boneNameOf(bones, aylo::plugins::animation::boneId(bones.back())), bones.back());
+    EXPECT_EQ(anim::boneNameOf(bones, aylo::plugins::animation::boneId("no such bone")), "");
+    EXPECT_TRUE(anim::boneNamesOf(app.getWorld(), broken).empty());
+    EXPECT_TRUE(anim::boneNamesOf(app.getWorld(), {}).empty());
+}
+
+TEST(EditorBones, ASearchLooksForThePartOfANameWhateverTheCase) {
+    EXPECT_TRUE(anim::matchesSearch("mixamorig:LeftHand", ""));
+    EXPECT_TRUE(anim::matchesSearch("mixamorig:LeftHand", "lefth"));
+    EXPECT_FALSE(anim::matchesSearch("mixamorig:LeftHand", "right"));
 }

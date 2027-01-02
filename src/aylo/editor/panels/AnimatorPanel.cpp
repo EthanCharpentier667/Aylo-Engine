@@ -32,6 +32,7 @@
 
 #include "AssetChoices.hpp"
 #include "AssetKind.hpp"
+#include "BoneField.hpp"
 #include "FieldEditor.hpp"
 #include "GraphEditor.hpp"
 #include "MissingPlugins.hpp"
@@ -43,6 +44,7 @@
 #include "editor/anim/AnimGraphEdit.hpp"
 #include "editor/anim/AnimationDebug.hpp"
 #include "editor/anim/AnimationPreview.hpp"
+#include "editor/anim/Bones.hpp"
 #include "editor/graph/NodeGraph.hpp"
 #include "editor/gui/NodeGraphWidget.hpp"
 #include "editor/gui/Text.hpp"
@@ -940,36 +942,87 @@ void drawTransitionInspector(const GraphEditor& editor, std::size_t index) {
     }
 }
 
+/// @return The bones of the model the Animation panel shows, or none: nothing says which rig a graph is for.
+std::vector<std::string> previewBones(const EditorState& state) {
+    const anim::AnimationPreview* preview = previewOf(state);
+    const auto* animator =
+        preview != nullptr ? state.world->getComponents().get<animation::Animator>(preview->animated) : nullptr;
+    return animator != nullptr ? anim::boneNamesOf(*state.world, animator->skeleton) : std::vector<std::string>{};
+}
+
+/// @brief The field of a bone's name to add to a mask.
+/// @return The name typed, once the field is left, whichever way: Enter, Escape, or a click elsewhere.
+std::optional<std::string> typedMaskBone(EditorState& state) {
+    const bool entered = ImGui::InputTextWithHint("##maskBone", "Type a bone's name", state.maskBone.data(),
+                                                  state.maskBone.size(), ImGuiInputTextFlags_EnterReturnsTrue);
+    if (ImGui::IsItemActive()) {
+        state.maskBoneTyped = state.maskBone.data();
+        state.graphTyping = true;
+    }
+    if (!entered && !ImGui::IsItemDeactivated()) {
+        return std::nullopt;
+    }
+    const bool escaped = ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+    std::string bone = escaped ? state.maskBoneTyped : std::string{state.maskBone.data()};
+    state.maskBone.fill('\0');
+    state.maskBoneTyped.clear();
+    return bone;
+}
+
+/// @brief The bones @p bones of the mask of the layer @p index, each with the buttons that remove it and take the bones
+/// under it or not (@p subtree: it does).
+void drawMaskBones(const GraphEditor& editor, std::size_t index, bool subtree, std::span<const std::string> known) {
+    const animation::GraphLayer& layer = editor.current->layers.at(index);
+    const std::vector<std::string>& bones = subtree ? layer.subtrees : layer.bones;
+    ImGui::PushID(subtree ? "##subtrees" : "##bones");
+    for (std::size_t bone = 0; bone < bones.size(); ++bone) {
+        ImGui::PushID(static_cast<int>(bone));
+        if (ImGui::SmallButton("x")) {
+            editGraph(editor, "Change a mask", [&](AnimGraph& graph) {
+                std::vector<std::string>& edited =
+                    subtree ? graph.layers.at(index).subtrees : graph.layers.at(index).bones;
+                edited.erase(std::next(edited.begin(), static_cast<std::ptrdiff_t>(bone)));
+                return true;
+            });
+        }
+        ImGui::SameLine();
+        if (ImGui::SmallButton(subtree ? "and under" : "alone")) {
+            editGraph(editor, "Change a mask", [&](AnimGraph& graph) {
+                anim::switchMaskBone(graph, index, bone, subtree);
+                return true;
+            });
+        }
+        ImGui::SetItemTooltip("%s", "Whether the layer also moves the bones under this one");
+        ImGui::SameLine();
+        ImGui::TextUnformatted(bones.at(bone).c_str());
+        if (!known.empty() && std::ranges::find(known, bones.at(bone)) == known.end()) {
+            ImGui::SameLine();
+            gui::textTone("not in the model shown", gui::Tone::kWarning);
+        }
+        ImGui::PopID();
+    }
+    ImGui::PopID();
+}
+
 /// @brief The mask of the layer @p index: the bones it plays on.
 void drawMask(const GraphEditor& editor, std::size_t index) {
-    const animation::GraphLayer& layer = editor.current->layers.at(index);
+    EditorState& state = *editor.state;
     ImGui::SeparatorText("Mask (none: every bone)");
-    const auto list = [&](const std::vector<std::string>& bones, bool subtree) {
-        for (std::size_t bone = 0; bone < bones.size(); ++bone) {
-            ImGui::PushID(static_cast<int>(bone + (subtree ? 0U : bones.size() + 1)));
-            ImGui::TextUnformatted(std::format("{} {}", subtree ? "subtree" : "bone", bones.at(bone)).c_str());
-            ImGui::SameLine();
-            if (ImGui::SmallButton("x")) {
-                editGraph(editor, "Change a mask", [&](AnimGraph& graph) {
-                    std::vector<std::string>& edited =
-                        subtree ? graph.layers.at(index).subtrees : graph.layers.at(index).bones;
-                    edited.erase(std::next(edited.begin(), static_cast<std::ptrdiff_t>(bone)));
-                    return true;
-                });
-            }
-            ImGui::PopID();
+    const std::vector<std::string> known = previewBones(state);
+    drawMaskBones(editor, index, true, known);
+    drawMaskBones(editor, index, false, known);
+    std::optional<std::string> added = typedMaskBone(state);
+    if (!known.empty()) {
+        if (std::optional<std::string> picked = pickBone("##pickBone", "Pick a bone", known, state.boneSearch)) {
+            added = std::move(picked);
         }
-    };
-    list(layer.subtrees, true);
-    list(layer.bones, false);
-    if (const auto bone = graphTextField(*editor.state, "add bone", "")) {
-        const bool subtree = !ImGui::GetIO().KeyShift;
-        editGraph(editor, "Change a mask", [&](AnimGraph& graph) {
-            (subtree ? graph.layers.at(index).subtrees : graph.layers.at(index).bones).push_back(*bone);
-            return !bone->empty();
-        });
     }
-    gui::textDisabled("Enter adds the bone and those under it; Shift+Enter the bone alone.");
+    if (added) {
+        editGraph(editor, "Change a mask",
+                  [&](AnimGraph& graph) { return anim::addMaskBone(graph, index, *added, true); });
+    }
+    gui::textDisabled(known.empty() ? "Show a model in the Animation panel to pick its bones in a list."
+                                    : "A bone added takes those under it: its button leaves it alone.");
 }
 
 /// @brief The settings of the layer shown and of the graph, when nothing is selected.
@@ -1048,6 +1101,10 @@ void drawInspector(const GraphEditor& editor) {
 
 /// @brief The graph @p id, read: its parameters, its layers' graphs and the inspector side by side.
 void drawGraph(const GraphEditor& editor, const std::string& path) {
+    EditorState& state = *editor.state;
+    const bool typing = std::exchange(state.graphTyping, false);
+    graph::NodeGraph selection = state.animatorGraph;
+    std::size_t layer = state.animatorLayer;
     drawHeader(editor, path);
     const float width = ImGui::GetContentRegionAvail().x;
     if (ImGui::BeginChild("##parameters", ImVec2{width * kListShare, 0.0F},
@@ -1064,7 +1121,21 @@ void drawGraph(const GraphEditor& editor, const std::string& path) {
     ImGui::EndChild();
     ImGui::SameLine();
     if (ImGui::BeginChild("##inspector", ImVec2{0.0F, 0.0F}, ImGuiChildFlags_Borders)) {
-        drawInspector(editor);
+        if (!typing) {
+            drawInspector(editor);
+        } else {
+            // A click that selects another node also leaves the field typed in, which is given what was typed in this
+            // frame: the inspector shows what it did once more, or the other node would get it.
+            std::swap(state.animatorGraph, selection);
+            std::swap(state.animatorLayer, layer);
+            drawInspector(editor);
+            std::swap(state.animatorGraph, selection);
+            std::swap(state.animatorLayer, layer);
+            if (const auto edited = editor.graphs->get(editor.id); edited != nullptr && edited->graph != nullptr) {
+                keepNodeSelected(state, *editor.current, *edited->graph);
+                state.animatorLayer = std::min(state.animatorLayer, edited->graph->layers.size() - 1);
+            }
+        }
     }
     ImGui::EndChild();
 }
@@ -1087,15 +1158,18 @@ void followSelected(EditorState& state, animation::AnimGraphAssets& graphs) {
 }
 }  // namespace
 
-/// @brief A text field showing @p text, which the user types into until Enter.
-/// @return What was typed, on Enter; none otherwise.
 std::optional<std::string> graphTextField(EditorState& state, const char* label, std::string_view text) {
     if (ImGui::GetActiveID() != ImGui::GetID(label)) {
         state.textField.fill('\0');
         text.copy(state.textField.data(), std::min(text.size(), state.textField.size() - 1));
     }
-    if (ImGui::InputText(label, state.textField.data(), state.textField.size(), ImGuiInputTextFlags_EnterReturnsTrue)) {
-        return std::string{state.textField.data()};
+    const bool entered =
+        ImGui::InputText(label, state.textField.data(), state.textField.size(), ImGuiInputTextFlags_EnterReturnsTrue);
+    state.graphTyping = state.graphTyping || ImGui::IsItemActive();
+    std::string typed{state.textField.data()};
+    // Left with a click elsewhere, the field still holds what was typed; with Escape, what it had.
+    if (entered || (ImGui::IsItemDeactivatedAfterEdit() && typed != text)) {
+        return typed;
     }
     return std::nullopt;
 }

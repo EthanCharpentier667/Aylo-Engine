@@ -634,6 +634,7 @@ The panel has three parts:
 | Add a transition | Right-click a state, **Make transition**, then click the state it goes to. It passes at the end of the clip (`exit=1`) until you give it conditions |
 | Choose the first state | Right-click a state, **Set as entry state** |
 | Test a parameter | Select the arrow, **+ Condition**, then pick the parameter and how it compares |
+| Choose the bones a layer moves | With nothing selected, in the layer's **Mask**: type a bone's name and press Enter or click elsewhere, or **Pick a bone** in the list of the model the [Animation panel](#animation) shows (type to search). A bone takes those under it, **and under**; click that button to make it **alone** |
 | Change which transition wins | Select it, **Earlier** or **Later**: the first that holds passes |
 | Move states | Drag them; drag on nothing to select several in a box, Shift or Ctrl+click to add one |
 | Delete | Select, then Delete; or right-click, **Delete** |

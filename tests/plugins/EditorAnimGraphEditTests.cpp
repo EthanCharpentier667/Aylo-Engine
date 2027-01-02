@@ -350,3 +350,21 @@ TEST(AnimGraphEdit, AClipIsKeptWhenItsNewFileHasIt) {
     EXPECT_EQ(anim::clipAmong(clips, "Run"), "Idle");
     EXPECT_EQ(anim::clipAmong({}, "Run"), "Run");  // not known
 }
+
+TEST(AnimGraphEdit, AMaskTakesABoneOnceAndSwitchesWhatItTakesUnderIt) {
+    AnimGraph graph = walk();
+    EXPECT_FALSE(anim::addMaskBone(graph, 1, "", true));
+    EXPECT_TRUE(anim::addMaskBone(graph, 1, "Spine", true));
+    EXPECT_FALSE(anim::addMaskBone(graph, 1, "Spine", true));
+    EXPECT_TRUE(anim::addMaskBone(graph, 1, "Head", false));
+
+    AnimGraph again = read(graph);
+    EXPECT_EQ(again.layers.at(1).subtrees, std::vector<std::string>{"Spine"});
+    EXPECT_EQ(again.layers.at(1).bones, std::vector<std::string>{"Head"});
+
+    anim::switchMaskBone(again, 1, 0, true);
+    EXPECT_TRUE(again.layers.at(1).subtrees.empty());
+    EXPECT_EQ(again.layers.at(1).bones, (std::vector<std::string>{"Head", "Spine"}));
+    anim::switchMaskBone(again, 1, 0, false);
+    EXPECT_EQ(again.layers.at(1).subtrees, std::vector<std::string>{"Head"});
+}

@@ -258,6 +258,10 @@ struct AYLO_EDITOR_API EditorState {
     preview::Thumbnails thumbnails;              ///< The pictures of the files in the Assets panel.
     preview::AssetPreview assetPreview;          ///< The picture of inspectedAsset, in the Inspector.
     float previewHeight{240.0F};                 ///< How high the Inspector draws it, in pixels.
+    std::array<char, 64> boneSearch{};           ///< What is typed in the list of bones open (panels::pickBone()).
+    std::array<char, 256> maskBone{};            ///< The bone being typed in the mask of a layer.
+    std::string maskBoneTyped;                   ///< The same a frame ago: Escape empties the field, not the word.
+    bool graphTyping{false};                     ///< Whether a field of the Animator panel was typed in last frame.
     std::array<char, 256> textField{};           ///< The text the rename fields of the Inspector and the Animator edit.
     std::array<char, 256> assetName{};           ///< The name the popup of the Assets panel asks for: its own, as the
                                                  ///< Inspector fills textField with the name of what is selected.

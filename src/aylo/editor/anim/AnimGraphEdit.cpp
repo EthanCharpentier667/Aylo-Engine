@@ -426,6 +426,22 @@ void removeLayer(AnimGraph& graph, std::size_t layer) {
     }
 }
 
+bool addMaskBone(AnimGraph& graph, std::size_t layer, std::string_view bone, bool subtree) {
+    std::vector<std::string>& bones = subtree ? graph.layers.at(layer).subtrees : graph.layers.at(layer).bones;
+    if (bone.empty() || std::ranges::find(bones, bone) != bones.end()) {
+        return false;
+    }
+    bones.emplace_back(bone);
+    return true;
+}
+
+void switchMaskBone(AnimGraph& graph, std::size_t layer, std::size_t index, bool subtree) {
+    std::vector<std::string>& bones = subtree ? graph.layers.at(layer).subtrees : graph.layers.at(layer).bones;
+    const std::string bone = bones.at(index);
+    bones.erase(std::next(bones.begin(), static_cast<std::ptrdiff_t>(index)));
+    addMaskBone(graph, layer, bone, !subtree);
+}
+
 std::optional<std::size_t> clipSectionOf(const AnimGraph& graph, std::string_view clip) {
     const auto found = std::ranges::find_if(graph.clips, [clip](const animation::GraphClip& section) {
         return section.clip == clip && section.animationsPath.empty();
