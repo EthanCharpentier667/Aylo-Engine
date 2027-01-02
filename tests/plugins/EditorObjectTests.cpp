@@ -315,6 +315,48 @@ TEST_F(EditorObjectTest, RenamingTheSceneKeepsItOpenWithItsChanges) {
     EXPECT_TRUE(level().findNode("Node"));
 }
 
+TEST_F(EditorObjectTest, AFileMovedToAFolderIsFollowedByTheSceneAndTheScripts) {
+    touch("props/crate.glb");
+    touch("models/old/readme.txt");
+    std::filesystem::create_directories(assets().parent_path() / "scripts");
+    std::ofstream{assets().parent_path() / "scripts/main.luau"}
+        << R"(local a = "props/crate.glb" local b = "crate.glb")";
+    panels::placeAsset(*editor, "props/crate.glb", {}, {.at3D = glm::vec3{0.0F}}, scene::ObjectWorld::k3D);
+
+    EXPECT_EQ(panels::moveAssets(*editor, aylo::editor::AssetRoot::kAssets, {"props/crate.glb"}, "models/old"), 1U)
+        << editor->status;
+    EXPECT_TRUE(std::filesystem::exists(assets() / "models/old/crate.glb"));
+    EXPECT_TRUE(editor->status.starts_with("Moved props/crate.glb to models/old/crate.glb")) << editor->status;
+    EXPECT_EQ(node("crate").values.get<MeshRenderer>(components())->mesh,
+              aylo::core::asset::AssetId::fromPath("models/old/crate.glb"));
+    std::ifstream script{assets().parent_path() / "scripts/main.luau"};
+    EXPECT_EQ((std::string{std::istreambuf_iterator<char>{script}, {}}),
+              R"(local a = "models/old/crate.glb" local b = "crate.glb")");
+}
+
+TEST_F(EditorObjectTest, SeveralFilesAreMovedAndAFolderTakesWhatItHolds) {
+    touch("props/a.png");
+    touch("props/b.png");
+    touch("c.png");
+    std::filesystem::create_directories(assets() / "all");
+    const auto move = [&](const std::vector<std::string>& paths, const std::string& folder) {
+        return panels::moveAssets(*editor, aylo::editor::AssetRoot::kAssets, paths, folder);
+    };
+    EXPECT_EQ(move({"props/a.png", "props", "c.png"}, "all"), 2U) << editor->status;
+    EXPECT_TRUE(std::filesystem::exists(assets() / "all/props/a.png"));
+    EXPECT_TRUE(std::filesystem::exists(assets() / "all/c.png"));
+    EXPECT_EQ(move({"all/props/b.png"}, ""), 1U) << editor->status;
+    EXPECT_TRUE(std::filesystem::exists(assets() / "b.png"));
+
+    // Nowhere to go: where it is, or in itself. And never over another file.
+    EXPECT_EQ(move({"all"}, "all/props"), 0U);
+    EXPECT_EQ(move({"b.png"}, ""), 0U);
+    touch("all/b.png");
+    EXPECT_EQ(move({"b.png"}, "all"), 0U);
+    EXPECT_EQ(editor->status, "b.png exists already");
+    EXPECT_TRUE(std::filesystem::exists(assets() / "b.png"));
+}
+
 TEST_F(EditorObjectTest, ARenameNeverReplacesAnotherFile) {
     touch("a.png");
     touch("b.png");

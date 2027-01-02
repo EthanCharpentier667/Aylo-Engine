@@ -14,9 +14,11 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <functional>
 #include <ios>
 #include <iterator>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -93,6 +95,48 @@ std::optional<std::string> renameName(std::string_view name, const GameFile& fil
         return std::nullopt;
     }
     return renameRelative(name, file.before, file.after, moved);
+}
+
+/// @return What @p name, relative to the folder of @p file before it moved, is from its new one; nothing: it is the
+/// same, or names no file (@p exists).
+std::optional<std::string> followName(std::string_view name, const GameFile& file, const AssetRename& rename,
+                                      const std::function<bool(const std::string&)>& exists) {
+    const bool script = file.where == GameFolder::kScripts;
+    if (name.empty() || name.starts_with('/') || (script && !isRelative(name))) {
+        return std::nullopt;
+    }
+    const auto nowAt = [&](const std::string& path) { return movedPath(rename, path).value_or(path); };
+    if (!script && exists(nowAt(std::string{name}))) {
+        return std::nullopt;  // a path from the assets, which says the same from everywhere
+    }
+    // A require() leaves the extension out, and names a folder for its init.luau.
+    constexpr std::array<std::string_view, 2> kModules{kScriptExtension, "/init.luau"};
+    constexpr std::array<std::string_view, 1> kAsIs{""};
+    const std::span<const std::string_view> endings =
+        script ? std::span<const std::string_view>{kModules} : std::span<const std::string_view>{kAsIs};
+    for (const std::string_view ending : endings) {
+        const auto moved = [&](const std::string& whole) -> std::optional<std::string> {
+            std::string now = nowAt(whole + std::string{ending});
+            if (whole.starts_with("..") || !exists(now)) {
+                return std::nullopt;
+            }
+            now.resize(now.size() - ending.size());
+            return now;
+        };
+        if (auto followed = renameRelative(name, file.before, file.after, moved)) {
+            return followed;
+        }
+    }
+    return std::nullopt;
+}
+
+/// @return How many times @p word is in @p text.
+std::size_t countOf(std::string_view text, std::string_view word) {
+    std::size_t count = 0;
+    for (std::size_t at = text.find(word); at != std::string_view::npos; at = text.find(word, at + word.size())) {
+        ++count;
+    }
+    return count;
 }
 
 /// @return Whether @p letter opens and closes a string in one of the files of a game.
@@ -182,6 +226,74 @@ RenamedText applyRename(std::string_view text, const GameFile& file, const Asset
     return result;
 }
 
+RenamedText followMove(std::string_view text, const GameFile& file, const AssetRename& rename,
+                       const std::function<bool(const std::string&)>& exists) {
+    RenamedText result;
+    std::size_t copied = 0;
+    for (std::size_t at = 0; at < text.size(); ++at) {
+        if (!isQuote(text.at(at))) {
+            continue;
+        }
+        const std::size_t end = text.find_first_of(std::array{text.at(at), '\n', '\0'}.data(), at + 1);
+        if (end == std::string_view::npos || text.at(end) != text.at(at)) {
+            continue;  // an apostrophe
+        }
+        const std::string_view whole = text.substr(at + 1, end - at - 1);
+        const std::string_view name = whole.substr(0, whole.find('#'));
+        if (const std::optional<std::string> followed = followName(name, file, rename, exists)) {
+            result.text.append(text.substr(copied, at + 1 - copied)).append(*followed);
+            result.text.append(whole.substr(name.size()));
+            copied = end;
+            ++result.count;
+            at = end;
+        }
+    }
+    result.text.append(text.substr(copied));
+    return result;
+}
+
+namespace {
+/// @brief What a rename changes in the text of a file, and how many names of it only follow its move.
+struct Updated {
+    RenamedText renamed;
+    std::size_t followed{0};
+};
+
+/// @return The text @p text of the file @p file of the game @p game after @p rename. One moved to another folder first
+/// goes on naming the files it named from the old one.
+Updated renameIn(const std::string& text, const std::filesystem::path& game, const GameFile& file,
+                 const AssetRename& rename) {
+    if (file.project || folderOf(file.before) == folderOf(file.after)) {
+        return Updated{.renamed = applyRename(text, file, rename)};
+    }
+    const std::filesystem::path root = game / (file.where == GameFolder::kAssets ? "assets" : "scripts");
+    const RenamedText own = followMove(text, file, rename, [&root](const std::string& name) {
+        std::error_code error;
+        return std::filesystem::is_regular_file(root / name, error);
+    });
+    const GameFile moved{.where = file.where, .before = file.after, .after = file.after};
+    return Updated{.renamed = applyRename(own.text, moved, rename), .followed = own.count};
+}
+
+/// @return The files under @p root, sorted; none of a folder whose name starts with a dot.
+std::vector<std::filesystem::path> filesUnder(const std::filesystem::path& root) {
+    std::error_code error;
+    std::vector<std::filesystem::path> files;
+    for (std::filesystem::recursive_directory_iterator entry{root, error}, end; !error && entry != end;
+         entry.increment(error)) {
+        if (entry->path().filename().string().starts_with('.')) {
+            if (entry->is_directory()) {
+                entry.disable_recursion_pending();
+            }
+        } else if (entry->is_regular_file()) {
+            files.push_back(entry->path());
+        }
+    }
+    std::ranges::sort(files);
+    return files;
+}
+}  // namespace
+
 RenameReport updateReferences(const std::filesystem::path& game, const AssetRename& rename) {
     RenameReport report;
     const std::string oldName = std::filesystem::path{rename.from}.filename().string();
@@ -190,7 +302,8 @@ RenameReport updateReferences(const std::filesystem::path& game, const AssetRena
         if (!text) {
             return;
         }
-        const RenamedText renamed = applyRename(*text, file, rename);
+        auto [renamed, followed] = renameIn(*text, game, file, rename);
+        const std::size_t named = std::exchange(renamed.count, renamed.count + followed);
         if (renamed.count > 0) {
             std::ofstream out{path, std::ios::binary | std::ios::trunc};
             out << renamed.text;
@@ -201,7 +314,9 @@ RenameReport updateReferences(const std::filesystem::path& game, const AssetRena
             }
             report.changed.push_back({.path = shown, .count = renamed.count});
         }
-        if (!rename.folder && renamed.text.contains(oldName)) {
+        // Moved to another folder, it keeps its name, which those just changed have too.
+        const std::size_t known = std::filesystem::path{rename.to}.filename() == oldName ? named : 0;
+        if (!rename.folder && countOf(renamed.text, oldName) > known) {
             report.mentions.push_back(shown);
         }
     };
@@ -209,20 +324,7 @@ RenameReport updateReferences(const std::filesystem::path& game, const AssetRena
         {{GameFolder::kAssets, "assets"}, {GameFolder::kScripts, "scripts"}}};
     for (const auto& [where, name] : kFolders) {
         const std::filesystem::path root = game / name;
-        std::error_code error;
-        std::vector<std::filesystem::path> files;
-        for (std::filesystem::recursive_directory_iterator entry{root, error}, end; !error && entry != end;
-             entry.increment(error)) {
-            if (entry->path().filename().string().starts_with('.')) {
-                if (entry->is_directory()) {
-                    entry.disable_recursion_pending();
-                }
-            } else if (entry->is_regular_file()) {
-                files.push_back(entry->path());
-            }
-        }
-        std::ranges::sort(files);
-        for (const std::filesystem::path& path : files) {
+        for (const std::filesystem::path& path : filesUnder(root)) {
             const std::string after = path.lexically_relative(root).generic_string();
             update(path, GameFile{.where = where, .before = pathBefore(rename, where, after), .after = after},
                    std::format("{}/{}", name, after));
