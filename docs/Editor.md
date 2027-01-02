@@ -520,10 +520,9 @@ The Animator and the Animation panels open the character selected, in the scene 
 `followedPreview`): what the user opens or closes after that stays. The Animator does not leave a graph that only Save
 keeps (Auto-save off), and the preview runs the character's graph.
 
-While the game plays, `liveOf()` gives the
-animator whose run is drawn: that entity's while playing (shown only: parameters through `parameterValue()`, layer
-weights through `layerWeight()`, nothing written), the preview's otherwise (driven by hand). `anim::cursorOf()` takes
-any animator, so the node and arrow lit are computed the same way for both.
+`liveOf()` gives the animator whose run is drawn: that character's while playing (shown only: parameters through
+`parameterValue()`, layer weights through `layerWeight()`, nothing written), the preview's otherwise (driven by hand).
+`anim::cursorOf()` takes any animator, so the node and arrow lit are computed the same way for both.
 
 ## The events timeline
 

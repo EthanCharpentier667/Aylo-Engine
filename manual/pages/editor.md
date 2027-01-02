@@ -665,7 +665,9 @@ Every change is checked as the game would read the file: one the game would refu
 transition with no condition and no exit) is not made, and the panel says why in red. A change applies at once to the
 graph the game runs, so the animators of your scene follow it while you edit. Ctrl+Z takes it back.
 
-To see the graph move a model, drop the model on the [Animation panel](#animation) and tick **Preview** in the
+To see the graph move a model, select a character of the scene, in the Hierarchy or the Scene panel: the Animator opens
+its graph and the [Animation panel](#animation) shows it alone, running that graph. What you open by hand after that stays
+until you select another one. Without a character, drop a model on the Animation panel and tick **Preview** in the
 Animator: the model runs the graph from its entry state, the state playing is lit with a bar for how far its clip is,
 and the arrow of a crossfade under way is drawn thick. The parameters column then shows their live values: drag a
 number, tick a bool, press **Fire** for a trigger, and watch the transitions pass. A clip clicked in the Animation
