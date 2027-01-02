@@ -21,7 +21,7 @@
 namespace aylo::contract::renderer {
 
 /// @brief How many pictures of the frame's world a tool may ask for (IRenderer::setScenePreview()).
-inline constexpr std::size_t kMaxScenePreviews = 4;
+inline constexpr std::size_t kMaxScenePreviews = 5;
 
 /// @brief What lights the 3D world of a preview instead of the world's own lights: a tool's light, for a world that has
 /// none yet.

@@ -53,7 +53,7 @@ A program of its own, not a feature of a game and not a mode of the runtime. Gam
 | `project/` | `ProjectText`: a `project.luau` read and changed in its text; `ProjectDraft`: its changes until they are applied; `SettingsCatalog`: what the window shows. See [Project settings](#project-settings) |
 | `shell/` | `TextEditor`: a file opened in an external text editor; `WindowFile`: where the window was |
 | `graph/` | `NodeGraph`: a node graph's view, selection and gestures, and its geometry (arrows between node borders, hit tests), for the Animator panel |
-| `anim/` | `AnimationPreview`: a model or a capsule shown alone at `kPreviewOrigin` and its clips played, for the Animation panel |
+| `anim/` | `AnimationPreview`: a model or a capsule shown alone at `kPreviewOrigin` and its clips played, for the Animation panel; `PartPreview`: one part of a graph played alone, for the Animator panel |
 | `preview/` | What an asset looks like: `ModelFile` (a model read by any thread, its images shrunk), `Subject` (what a picture shows of a material, a capsule or a model, and the `Picture` framed on it), `Thumbnails` (the Assets panel's) and `AssetPreview` (the Inspector's). See [Pictures of the assets](#pictures-of-the-assets) |
 | `panels/` | The panels, `FieldEditor` (the widgets of a reflected value, the drag-and-drop of assets), `AssetChoices` (the files an asset field can hold), `SceneActions` (what the menus, keys and drops do to the scene), `Notice` (a message over a picture), `Dialogs` and `WorldView` |
 
@@ -108,7 +108,7 @@ The editor starts **editing**: `Schedules::setPaused(true)` (`ecs`). A paused fr
 and Render, but neither FixedUpdate nor Update: the events come in, the global transforms and the
 particles still run, the gameplay does not move. The animators are held (`anim::addHoldAnimatorsSystems()`, through the
 animation plugin's `AnimatorHold`): while editing, a model shows its rest pose where the scene puts it, its animator
-untouched, and in a paused game it keeps its pose; only the one the Animation panel previews plays. A system that says it waits while paused
+untouched, and in a paused game it keeps its pose; only those the Animation and the Animator panels preview play. A system that says it waits while paused
 (`System::setRunsWhilePaused(false)`, a script's `whilePaused = false`) is left out of those phases too: the hooks of
 a Behaviour wait by default, so an actor opened in the editor does not start. The clock still measures the frames, so `Time::delta` keeps its value
 (an effect previews at its speed) and the fixed ticks of a paused frame are dropped, never caught up.
@@ -282,7 +282,7 @@ The panel asks for the renderer's preview (`ScenePreview`) with the camera's `vi
 `lines` (3D, `world2D` false), or its `view2D` (2D). A drag changes the entity's `Transform3D`/`Transform2D` as it goes
 (`EditorState::sceneDrag`); when it ends, while editing, the value is written to the node and the scene respawns
 (`scene::respawn()`), marked unsaved. Each panel has a preview of its own (`panels::PreviewSlot`: the Scene panel, the
-Actor tab, the Animation panel, the selected camera), asked for with `showPreview()`; `endPreviews()` stops those no
+Actor tab, the Animation panel, the selected camera, what the Animator plays alone), asked for with `showPreview()`; `endPreviews()` stops those no
 panel asked for this frame. Clicking the Scene panel while an actor is edited alone edits the scene again
 (`editScene()`), and the actor keeps its tab.
 
@@ -501,6 +501,13 @@ steps stay, and one changed since (`setUnsaved()`).
   node per motion whose id is its index, and the end. The inspector shows the motion selected
   (`drawMotionInspector()`), else the state. `enteredBlend()` gives the layer back when the state is gone, blends no
   more, or is in another layer.
+- **What is entered plays alone** (`anim/PartPreview.cpp`, no ImGui; `panels/PartView.cpp`), under the graph of the
+  blend. `anim::stateAlone()` makes a graph of that one state, in the base layer and in place, with the same parameters,
+  so their indices hold. It runs on a model of its own (`EditorState::partPreview`), spawned at `kPartOrigin` from the
+  file the Animation panel shows, whose preview goes on beside it. The graph is an entry of `AnimGraphAssets` with no
+  file, replaced at each edit, so the model goes on with its time and its parameters. The sliders go from the first
+  motion to the last (`anim::rangeOf()`), and the nodes show `anim::weightsOf()`. It is despawned in the first frame no
+  panel plays it (`endUnusedPart()`).
 - **A text field** (`graphTextField()`) gives what was typed at Enter or a click elsewhere. A click that selects another
   node leaves the field in the same frame, so the inspector shows what it did for that frame
   (`EditorState::graphTyping`): the name goes to the state it was typed for. The field of a mask's bone also takes what

@@ -37,6 +37,7 @@ enum class PreviewSlot : std::uint8_t {
     kActor,      ///< The Actor tab in front.
     kAnimation,  ///< The Animation panel.
     kCamera,     ///< What the selected camera shows, over the first two.
+    kPart,       ///< What the Animator panel plays alone.
 };
 
 /// @brief Asks the renderer for @p preview in @p slot this frame.

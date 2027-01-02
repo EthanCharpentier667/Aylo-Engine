@@ -22,11 +22,12 @@
 
 #include "ClipFields.hpp"
 #include "GraphEditor.hpp"
-#include "aylo/ecs/world/World.hpp"
+#include "PartView.hpp"
 #include "editor/EditorState.hpp"
 #include "editor/anim/AnimGraphEdit.hpp"
 #include "editor/anim/AnimationPreview.hpp"
 #include "editor/anim/BlendTree.hpp"
+#include "editor/anim/PartPreview.hpp"
 #include "editor/graph/NodeGraph.hpp"
 #include "editor/gui/NodeGraphWidget.hpp"
 #include "editor/gui/Text.hpp"
@@ -40,6 +41,7 @@ using animation::AnimGraph;
 using animation::ParameterType;
 
 constexpr float kDragSpeed = 0.01F;  ///< How much a place changes per pixel of a drag.
+constexpr float kTreeShare = 0.5F;   ///< The share of the height the graph of a blend takes, over its preview.
 
 /// @brief A combo of the number parameters of the graph, for a blend's axis; @p none adds "none" first.
 /// @return The parameter chosen, when the user chose one: none for "none".
@@ -116,7 +118,9 @@ void drawWayBack(const GraphEditor& editor, std::size_t blend) {
     if (ImGui::Button(std::format("< {}", editor.current->layers.at(shown.layer).name).c_str())) {
         state.animatorBlend.reset();
     }
-    ImGui::SetItemTooltip("%s", "Back to the states of the layer");
+    if (ImGui::IsItemHovered()) {
+        gui::tooltip("Back to the states of the layer");
+    }
     ImGui::SameLine();
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted(std::format("/ {} (blend)", shown.name).c_str());
@@ -148,6 +152,54 @@ void drawMenus(const GraphEditor& editor, std::size_t blend) {
         ImGui::EndPopup();
     }
 }
+
+/// @return How each node of @p nodes, the blend @p blend, looks: a motion with the weight the preview gives it.
+std::vector<gui::NodeLook> looksOf(const GraphEditor& editor, std::size_t blend,
+                                   const std::vector<graph::GraphNode>& nodes) {
+    const EditorState& state = *editor.state;
+    const bool plays =
+        state.partPreview && state.partPreview->of == editor.current && state.partPreview->state == blend;
+    const std::vector<float> weights = plays ? anim::weightsOf(*state.world, *state.partPreview) : std::vector<float>{};
+    std::vector<gui::NodeLook> looks;
+    looks.reserve(nodes.size());
+    for (const graph::GraphNode& node : nodes) {
+        const auto motion = anim::motionOfNode(editor.current->states.at(blend), node.id);
+        if (!motion) {
+            looks.push_back({.tone = node.id == anim::kBlendStart ? gui::Tone::kSuccess : gui::Tone::kDanger});
+        } else if (*motion < weights.size()) {
+            const float weight = weights.at(*motion);
+            looks.push_back({.highlighted = weight > 0.0F, .progress = weight > 0.0F ? weight : -1.0F});
+        } else {
+            looks.push_back({});
+        }
+    }
+    return looks;
+}
+
+/// @brief The graph of the blend @p blend, and what its gestures ask.
+void drawMotionGraph(const GraphEditor& editor, std::size_t blend) {
+    EditorState& state = *editor.state;
+    anim::BlendNodes shown = anim::blendNodesOf(*editor.current, blend);
+    const std::vector<gui::NodeLook> looks = looksOf(editor, blend, shown.nodes);
+    if (std::exchange(state.blendFrame, false)) {
+        const ImVec2 room = ImGui::GetContentRegionAvail();
+        state.blendGraph.frame(shown.nodes, glm::vec2{room.x, room.y});
+    }
+    const graph::GraphEvents events =
+        gui::drawNodeGraph("##blendGraph", state.blendGraph, shown.nodes, shown.links, looks);
+    if (const auto file = droppedModel()) {
+        addFile(editor, blend, *file);
+    }
+    if (!events.deletedNodes.empty()) {
+        removeNodes(editor, blend, events.deletedNodes);
+    }
+    if (events.contextNode && anim::motionOfNode(editor.current->states.at(blend), *events.contextNode)) {
+        ImGui::OpenPopup("##motionMenu");
+    } else if (events.contextNode || events.contextLink || events.contextCanvas) {
+        ImGui::OpenPopup("##blendMenu");
+    }
+    drawMenus(editor, blend);
+}
 }  // namespace
 
 void enterBlend(EditorState& state, const AnimGraph& graph, std::size_t blend, std::optional<std::size_t> motion) {
@@ -176,35 +228,17 @@ std::optional<std::size_t> selectedMotion(const GraphEditor& editor, std::size_t
     return node ? anim::motionOfNode(editor.current->states.at(blend), *node) : std::nullopt;
 }
 
-void drawBlendTree(const GraphEditor& editor, std::size_t blend) {
-    EditorState& state = *editor.state;
+void drawBlendTree(const GraphEditor& editor, contract::renderer::IRenderer& renderer, std::size_t blend) {
     drawWayBack(editor, blend);
-    anim::BlendNodes shown = anim::blendNodesOf(*editor.current, blend);
-    std::vector<gui::NodeLook> looks;
-    looks.reserve(shown.nodes.size());
-    for (const graph::GraphNode& node : shown.nodes) {
-        const gui::Tone ends = node.id == anim::kBlendStart ? gui::Tone::kSuccess : gui::Tone::kDanger;
-        looks.push_back(
-            {.tone = anim::motionOfNode(editor.current->states.at(blend), node.id) ? gui::Tone::kInfo : ends});
+    const float height = ImGui::GetContentRegionAvail().y;
+    if (ImGui::BeginChild("##motions", ImVec2{0.0F, height * kTreeShare}, ImGuiChildFlags_ResizeY)) {
+        drawMotionGraph(editor, blend);
     }
-    if (std::exchange(state.blendFrame, false)) {
-        const ImVec2 room = ImGui::GetContentRegionAvail();
-        state.blendGraph.frame(shown.nodes, glm::vec2{room.x, room.y});
+    ImGui::EndChild();
+    if (ImGui::BeginChild("##blendPreview", ImVec2{0.0F, 0.0F})) {
+        drawBlendPreview(editor, renderer, blend);
     }
-    const graph::GraphEvents events =
-        gui::drawNodeGraph("##blendGraph", state.blendGraph, shown.nodes, shown.links, looks);
-    if (const auto file = droppedModel()) {
-        addFile(editor, blend, *file);
-    }
-    if (!events.deletedNodes.empty()) {
-        removeNodes(editor, blend, events.deletedNodes);
-    }
-    if (events.contextNode && anim::motionOfNode(editor.current->states.at(blend), *events.contextNode)) {
-        ImGui::OpenPopup("##motionMenu");
-    } else if (events.contextNode || events.contextLink || events.contextCanvas) {
-        ImGui::OpenPopup("##blendMenu");
-    }
-    drawMenus(editor, blend);
+    ImGui::EndChild();
 }
 
 void drawBlendInspector(const GraphEditor& editor, std::size_t blend) {
@@ -246,8 +280,11 @@ void drawMotionInspector(const GraphEditor& editor, std::size_t blend, std::size
         return graph.states.at(blend).motions.at(motion);
     });
     glm::vec2 at{shown.x, shown.y};
-    const std::string& first = editor.current->parameters.at(*read.x).name;
-    bool moved = ImGui::DragFloat(std::format("at {}###x", first).c_str(), &at.x, kDragSpeed);
+    bool moved = false;
+    if (read.x) {
+        const std::string& first = editor.current->parameters.at(*read.x).name;
+        moved = ImGui::DragFloat(std::format("at {}###x", first).c_str(), &at.x, kDragSpeed);
+    }
     if (read.y) {
         const std::string& second = editor.current->parameters.at(*read.y).name;
         moved = ImGui::DragFloat(std::format("at {}###y", second).c_str(), &at.y, kDragSpeed) || moved;

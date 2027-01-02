@@ -7,9 +7,11 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "aylo/contract/platform/IPlatform.hpp"
 #include "aylo/contract/renderer/IRenderer.hpp"
@@ -144,7 +146,7 @@ AYLO_EDITOR_API void openEffect(EditorState& state, const std::string& path);
 /// on the left, the state or transition selected in an inspector on the right. Each edit is checked by writing the
 /// graph and reading it back, applied in place (the animators running it follow at once) and undone with Ctrl+Z; Save
 /// writes the file. "Preview" runs the graph on the Animation panel's model, its parameters set by hand.
-AYLO_EDITOR_API void drawAnimatorPanel(EditorState& state);
+AYLO_EDITOR_API void drawAnimatorPanel(EditorState& state, contract::renderer::IRenderer& renderer);
 
 /// @brief Reads the graph file @p path (in the assets) if it is not known yet, and shows it in the Animator panel.
 AYLO_EDITOR_API void openAnimGraph(EditorState& state, const std::string& path);

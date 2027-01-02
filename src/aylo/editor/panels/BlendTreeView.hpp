@@ -14,6 +14,10 @@
 #include "editor/EditorState.hpp"
 #include "plugins/animation/AnimGraph.hpp"
 
+namespace aylo::contract::renderer {
+class IRenderer;
+}  // namespace aylo::contract::renderer
+
 /// @brief A blend state entered in the Animator panel: its motions as a graph of their own, between its start and its
 /// end. Private to the panels.
 namespace aylo::editor::panels {
@@ -29,7 +33,8 @@ void enterBlend(EditorState& state, const plugins::animation::AnimGraph& graph, 
 [[nodiscard]] std::optional<std::size_t> selectedMotion(const GraphEditor& editor, std::size_t blend);
 
 /// @brief The way back to the layer, and the graph of the blend @p blend: its motions are selected, added, removed.
-void drawBlendTree(const GraphEditor& editor, std::size_t blend);
+/// Under it, the blend plays alone (drawBlendPreview()), and the graph says the weight of each motion.
+void drawBlendTree(const GraphEditor& editor, contract::renderer::IRenderer& renderer, std::size_t blend);
 
 /// @brief What the blend @p blend follows, and its motions, each a click away from its settings.
 void drawBlendInspector(const GraphEditor& editor, std::size_t blend);
