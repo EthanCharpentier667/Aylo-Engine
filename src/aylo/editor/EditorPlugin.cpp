@@ -23,6 +23,7 @@
 #include <span>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "EditorState.hpp"
 #include "aylo/contract/platform/IPlatform.hpp"
@@ -291,8 +292,9 @@ void runFrame(EditorState& state, contract::platform::IPlatform& platform, contr
     }
     panels::keepEditor(state);
     state.session->online.update(*state.supervisor);
-    anim::holdAnimators(*state.world, state.play.isPlaying(),
-                        state.animationPreview ? state.animationPreview->animated : ecs::Entity{});
+    anim::holdAnimators(
+        *state.world, state.play.isPlaying(),
+        state.animationPreview ? std::vector{state.animationPreview->animated} : std::vector<ecs::Entity>{});
     ImGui::Render();
     ImDrawData& drawData = *ImGui::GetDrawData();
     gui::updateTextures(drawData, renderer);
@@ -352,7 +354,7 @@ void EditorPlugin::build(ecs::App& app) {
     state->scriptEntries = _options.scriptEntries;
     scene::addHoldActorSystem(app);
     anim::addHoldAnimatorsSystems(app);
-    anim::holdAnimators(app.getWorld(), state->play.isPlaying(), ecs::Entity{});
+    anim::holdAnimators(app.getWorld(), state->play.isPlaying(), {});
     ecs::Resources& resources = app.getWorld().getResources();
     // The graphics plugin, which this one requires, inserted both hooks; they live and die with this App.
     resources.getMut<plugins::graphics::PlatformEventFilter>()->filter =

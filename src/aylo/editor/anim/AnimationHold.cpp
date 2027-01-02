@@ -7,6 +7,11 @@
 
 #include "AnimationHold.hpp"
 
+#include <utility>
+#include <vector>
+
+#include "aylo/ecs/app/App.hpp"
+#include "aylo/ecs/entity/Entity.hpp"
 #include "aylo/ecs/resource/ResourceTraits.hpp"
 #include "aylo/ecs/resource/Resources.hpp"
 #include "aylo/ecs/schedule/Phase.hpp"
@@ -19,16 +24,14 @@ namespace aylo::editor::anim {
 namespace {
 using plugins::animation::AnimatorHold;
 using plugins::animation::HoldMode;
-}  // namespace
 
 /// @brief What holdAnimators() said last.
 struct HeldAnimators {
-    bool playing{false};    ///< Whether the game is played.
-    ecs::Entity previewed;  ///< The entity previewed; null: none.
+    bool playing{false};                 ///< Whether the game is played.
+    std::vector<ecs::Entity> previewed;  ///< The entities previewed.
 };
 AYLO_ECS_RESOURCE(HeldAnimators, "aylo.editor.HeldAnimators");
 
-namespace {
 /// @brief PreUpdate: holds the animators for the frame.
 void hold(ecs::Res<HeldAnimators> held, ecs::ResMut<AnimatorHold> animators) {
     animators->mode = held->playing ? HoldMode::kStill : HoldMode::kRest;
@@ -47,10 +50,10 @@ void addHoldAnimatorsSystems(ecs::App& app) {
     app.addSystem(ecs::Phase::kUpdate, "aylo.editor.ReleaseAnimators", &release).setSide(ecs::Side::kBoth);
 }
 
-void holdAnimators(ecs::World& world, bool playing, ecs::Entity previewed) {
+void holdAnimators(ecs::World& world, bool playing, std::vector<ecs::Entity> previewed) {
     if (auto held = world.getResources().getMut<HeldAnimators>()) {
         held->playing = playing;
-        held->previewed = previewed;
+        held->previewed = std::move(previewed);
     }
 }
 

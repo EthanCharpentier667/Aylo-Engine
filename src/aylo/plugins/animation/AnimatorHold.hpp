@@ -8,6 +8,7 @@
 #pragma once
 
 #include <cstdint>
+#include <vector>
 
 #include "aylo/ecs/entity/Entity.hpp"
 #include "aylo/ecs/resource/ResourceTraits.hpp"
@@ -22,10 +23,10 @@ enum class HoldMode : std::uint8_t {
 };
 
 /// @brief Whether the animators play ("aylo.AnimatorHold"): a game's always do. The editor holds them while the scene
-/// is edited or the game is paused, all but the one it previews.
+/// is edited or the game is paused, all but those it previews.
 struct AnimatorHold {
-    HoldMode mode{HoldMode::kNone};  ///< What every animator does...
-    ecs::Entity except;              ///< ...but this entity's, which plays; null: none.
+    HoldMode mode{HoldMode::kNone};   ///< What every animator does...
+    std::vector<ecs::Entity> except;  ///< ...but these entities', which play.
 };
 AYLO_ECS_RESOURCE(AnimatorHold, "aylo.AnimatorHold");
 
