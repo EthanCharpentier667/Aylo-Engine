@@ -170,6 +170,21 @@ TEST(NodeGraphInteraction, MenusConnectionsAndDeletionAreReported) {
               (std::vector<std::size_t>{0}));
 }
 
+TEST(NodeGraphInteraction, ADoubleClickOpensANode) {
+    NodeGraph graph;
+    std::vector<GraphNode> nodes = threeNodes();
+    GraphInput twice = clickAt({310.0F, 10.0F});
+    EXPECT_FALSE(graph.update(nodes, {}, twice).opened);
+    static_cast<void>(graph.update(nodes, {}, GraphInput{.hovered = true, .leftReleased = true}));
+    twice.doubleClicked = true;
+    EXPECT_EQ(graph.update(nodes, {}, twice).opened, std::optional<std::uint32_t>{2});
+    EXPECT_EQ(graph.focusedNode(), std::optional<std::uint32_t>{2});
+    EXPECT_EQ(graph.gesture(), NodeGraph::Gesture::kNone) << "it is not dragged";
+
+    twice.mouse = {200.0F, 150.0F};  // on nothing
+    EXPECT_FALSE(graph.update(nodes, {}, twice).opened);
+}
+
 TEST(NodeGraphInteraction, TheMiddleButtonPansAndTheWheelZooms) {
     std::vector<GraphNode> nodes = threeNodes();
     NodeGraph graph;

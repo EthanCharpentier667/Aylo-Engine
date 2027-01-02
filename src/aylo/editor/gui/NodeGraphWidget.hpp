@@ -31,7 +31,8 @@ struct LinkLook {
 
 /// @brief Draws the node graph @p graph over the rest of the current window's content and reads the mouse and keys
 /// over it: pan with the middle button, zoom with the wheel, click to select (Shift or Ctrl to add), drag a box, drag
-/// the selected nodes, Delete; a right click reports a menu to open; a link being made follows the mouse.
+/// the selected nodes, Delete; a double click opens a node; a right click reports a menu to open; a link being made
+/// follows the mouse.
 /// @param looks One per node, in the order of @p nodes; missing ones look plain.
 /// @param linkLooks One per link, in the order of @p links.
 /// @return What the user asked: the caller changes its data and opens the menus.

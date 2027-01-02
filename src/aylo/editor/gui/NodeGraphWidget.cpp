@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cfloat>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -31,6 +32,7 @@ constexpr float kGridStep = 32.0F;       ///< The background grid, in graph unit
 constexpr float kRounding = 6.0F;        ///< The corners of a node, in pixels.
 constexpr float kArrowHead = 10.0F;      ///< The size of an arrow's head, in pixels.
 constexpr float kLinkWidth = 2.0F;       ///< An arrow's thickness, in pixels.
+constexpr float kSmallestText = 0.75F;   ///< How small the text of a node gets when zooming out, of the font's size.
 constexpr float kProgressHeight = 4.0F;  ///< The bar of a node's progress, in pixels.
 
 ImVec2 toImGui(glm::vec2 point) { return ImVec2{point.x, point.y}; }
@@ -98,11 +100,13 @@ void drawNodes(ImDrawList& draw, const graph::NodeGraph& graph, const std::vecto
             draw.AddRectFilled(ImVec2{low.x, high.y - kProgressHeight}, ImVec2{right, high.y},
                                toneColor(Tone::kSuccess), kRounding, ImDrawFlags_RoundCornersBottom);
         }
-        const ImVec2 text = ImGui::CalcTextSize(node.label.c_str());
+        // Smaller with the node, so a name that fits close up fits from afar, until it could not be read.
+        const float font = ImGui::GetFontSize() * std::clamp(view.zoom, kSmallestText, 1.0F);
+        const ImVec2 text = ImGui::GetFont()->CalcTextSizeA(font, FLT_MAX, 0.0F, node.label.c_str());
         const ImVec2 at{low.x + std::max(4.0F, ((high.x - low.x) - text.x) * 0.5F),
                         low.y + (((high.y - low.y) - text.y) * 0.5F)};
         draw.PushClipRect(low, high, true);
-        draw.AddText(at, toneColor(Tone::kText), node.label.c_str());
+        draw.AddText(ImGui::GetFont(), font, at, toneColor(Tone::kText), node.label.c_str());
         draw.PopClipRect();
     }
 }
@@ -125,6 +129,7 @@ graph::GraphEvents drawNodeGraph(const char* id, graph::NodeGraph& graph, std::v
         .mouse = glm::vec2{io.MousePos.x, io.MousePos.y},
         .hovered = hovered,
         .leftClicked = hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left),
+        .doubleClicked = hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left),
         .leftDown = ImGui::IsMouseDown(ImGuiMouseButton_Left),
         .leftReleased = ImGui::IsMouseReleased(ImGuiMouseButton_Left),
         .rightClicked = hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right),

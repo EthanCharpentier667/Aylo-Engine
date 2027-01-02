@@ -286,6 +286,11 @@ void NodeGraph::press(std::vector<GraphNode>& nodes, const std::vector<GraphLink
         node ? std::nullopt : linkAt(arrowsOf(nodes, links), at, kLinkTolerance / _view.zoom);
     if (input.rightClicked) {
         pressRight(node, link, at, events);
+    } else if (node && input.doubleClicked && !input.additive) {
+        select(node);
+        events.selectionChanged = true;
+        events.opened = node;
+        _gesture = Gesture::kNone;
     } else if (node) {
         pressNode(*node, input.additive, events);
     } else if (link) {

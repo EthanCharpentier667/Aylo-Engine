@@ -33,7 +33,9 @@
 
 #include "AssetChoices.hpp"
 #include "AssetKind.hpp"
+#include "BlendTreeView.hpp"
 #include "BoneField.hpp"
+#include "ClipFields.hpp"
 #include "FieldEditor.hpp"
 #include "GraphEditor.hpp"
 #include "MissingPlugins.hpp"
@@ -71,12 +73,6 @@ constexpr std::array<ParameterType, 4> kTypes{ParameterType::kFloat, ParameterTy
 
 /// @return The index of @p type in kTypes.
 int typeIndex(ParameterType type) { return static_cast<int>(std::ranges::find(kTypes, type) - kTypes.begin()); }
-
-/// @return The preview the Animation panel shows, while its model is there; null otherwise.
-const anim::AnimationPreview* previewOf(const EditorState& state) {
-    return state.animationPreview && anim::isAlive(*state.world, *state.animationPreview) ? &*state.animationPreview
-                                                                                          : nullptr;
-}
 
 /// @brief The animator whose run of the graph the panel shows: a game entity's while playing, or the preview's.
 struct Live {
@@ -343,6 +339,7 @@ void drawLayerTabs(const GraphEditor& editor) {
             if (state.animatorLayer != index) {
                 state.animatorLayer = index;
                 state.animatorGraph.select(std::nullopt);
+                state.animatorBlend.reset();
                 state.animatorFrame = true;
             }
             ImGui::EndTabItem();
@@ -475,6 +472,9 @@ void drawStateMenu(const GraphEditor& editor) {
         if (ImGui::MenuItem("Make transition") && node) {
             state.animatorGraph.beginConnect(*node);
         }
+        if (index && editor.current->states.at(*index).isBlend() && ImGui::MenuItem("Open blend tree")) {
+            enterBlend(state, *editor.current, *index);
+        }
         if (index && ImGui::MenuItem("Set as entry state")) {
             editGraph(editor, "Set the entry state", [&](AnimGraph& graph) {
                 anim::setEntryState(graph, *index);
@@ -521,12 +521,6 @@ void drawContextMenus(const GraphEditor& editor, const LayerView& view) {
         }
         ImGui::EndPopup();
     }
-}
-
-/// @return The model file dropped from the Assets panel on the last item, when one is: its path in the assets.
-std::optional<std::string> droppedModel() {
-    const std::optional<std::string> held = draggedAsset();
-    return held && kindOf(*held, false) == AssetKind::kModel ? droppedAsset() : std::nullopt;
 }
 
 /// @brief Adds the clips of the file @p file to the layer shown, a state each, from @p place.
@@ -604,6 +598,11 @@ void drawLayerGraph(const GraphEditor& editor) {
     if (!events.deletedNodes.empty() || !events.deletedLinks.empty()) {
         deleteSelected(editor, view, events);
     }
+    const std::optional<std::size_t> opened =
+        events.opened ? anim::stateOfNode(*editor.current, *events.opened) : std::nullopt;
+    if (opened && editor.current->states.at(*opened).isBlend()) {
+        enterBlend(state, *editor.current, *opened);
+    }
     if (events.contextNode) {
         ImGui::OpenPopup("##stateMenu");
     } else if (events.contextLink) {
@@ -613,166 +612,6 @@ void drawLayerGraph(const GraphEditor& editor) {
         ImGui::OpenPopup("##canvasMenu");
     }
     drawContextMenus(editor, view);
-}
-
-/// @brief A combo of the number parameters of the graph, for a blend's axis; @p none adds "none" first.
-/// @return The parameter chosen, when the user chose one: none for "none".
-std::optional<std::optional<std::size_t>> axisCombo(const AnimGraph& graph, const char* label,
-                                                    std::optional<std::size_t> axis, bool none) {
-    std::optional<std::optional<std::size_t>> chosen;
-    const std::string shown = axis ? graph.parameters.at(*axis).name : std::string{"none"};
-    if (!ImGui::BeginCombo(label, shown.c_str())) {
-        return chosen;
-    }
-    if (none && ImGui::Selectable("none", !axis)) {
-        chosen = std::optional<std::size_t>{};
-    }
-    for (std::size_t index = 0; index < graph.parameters.size(); ++index) {
-        const animation::GraphParameter& parameter = graph.parameters.at(index);
-        if ((parameter.type == ParameterType::kFloat || parameter.type == ParameterType::kInt) &&
-            ImGui::Selectable(parameter.name.c_str(), axis == std::optional{index})) {
-            chosen = std::optional{index};
-        }
-    }
-    ImGui::EndCombo();
-    return chosen;
-}
-
-/// @return The clips to choose from for a state or a motion of the file @p file: the file's, or for one that names
-/// none, the preview's; empty when they are not known.
-std::vector<std::string> clipChoices(EditorState& state, const std::string& file) {
-    if (!file.empty()) {
-        return anim::clipsOf(*state.world, file).names;
-    }
-    const anim::AnimationPreview* preview = previewOf(state);
-    return preview != nullptr ? preview->clips : std::vector<std::string>{};
-}
-
-/// @brief The clip field of a state or a motion: a combo of the clips of its file, or a text field when they are not
-/// known.
-std::optional<std::string> clipField(EditorState& state, const std::string& clip, const std::string& file) {
-    const std::vector<std::string> clips = clipChoices(state, file);
-    if (clips.empty()) {
-        return graphTextField(state, "clip", clip);
-    }
-    std::optional<std::string> chosen;
-    if (ImGui::BeginCombo("clip", clip.empty() ? "(rest pose)" : clip.c_str())) {
-        for (const std::string& name : clips) {
-            if (ImGui::Selectable(name.c_str(), name == clip)) {
-                chosen = name;
-            }
-        }
-        ImGui::EndCombo();
-    }
-    return chosen;
-}
-
-/// @brief The file of the clip of a state or a motion: picked in the list of the models, or dropped from the Assets.
-/// @return The one the user chose, empty for the model's own file.
-std::optional<std::string> clipFileField(const EditorState& state, const std::string& file) {
-    std::optional<std::string> chosen;
-    if (ImGui::BeginCombo("file", file.empty() ? "(the model's own)" : file.c_str())) {
-        if (ImGui::Selectable("(the model's own)", file.empty())) {
-            chosen.emplace();
-        }
-        for (const std::string& choice : findAssetChoices(state.assets, "animations")) {
-            if (ImGui::Selectable(choice.c_str(), choice == file)) {
-                chosen = choice;
-            }
-        }
-        ImGui::EndCombo();
-    }
-    if (std::optional<std::string> dropped = droppedModel()) {
-        chosen = std::move(dropped);
-    }
-    return chosen;
-}
-
-/// @brief The clip and the file of @p shown, a state or a motion, which @p pick finds again in the graph to edit.
-template <typename Played, typename Pick>
-void drawClipFields(const GraphEditor& editor, const Played& shown, const Pick& pick) {
-    EditorState& state = *editor.state;
-    if (const auto clip = clipField(state, shown.clip, shown.animationsPath)) {
-        editGraph(editor, "Change a clip", [&](AnimGraph& graph) {
-            pick(graph).clip = *clip;
-            return true;
-        });
-    }
-    if (const auto file = clipFileField(state, shown.animationsPath)) {
-        const std::vector<std::string> clips = clipChoices(state, *file);
-        editGraph(editor, "Change a clip's file", [&](AnimGraph& graph) {
-            Played& played = pick(graph);
-            played.animationsPath = *file;
-            played.clip = anim::clipAmong(clips, played.clip);
-            return true;
-        });
-    }
-}
-
-/// @brief The motions of the blend state @p index: their clips and places on the axes.
-void drawMotions(const GraphEditor& editor, std::size_t index) {
-    const animation::GraphState& read = editor.current->states.at(index);
-    ImGui::SeparatorText("Motions");
-    for (std::size_t motion = 0; motion < read.motions.size(); ++motion) {
-        const animation::GraphMotion& shown = read.motions.at(motion);
-        ImGui::PushID(static_cast<int>(motion));
-        drawClipFields(editor, shown, [index, motion](AnimGraph& graph) -> animation::GraphMotion& {
-            return graph.states.at(index).motions.at(motion);
-        });
-        glm::vec2 at{shown.x, shown.y};
-        const bool moved =
-            read.y ? ImGui::DragFloat2("at", &at.x, kDragSpeed) : ImGui::DragFloat("at", &at.x, kDragSpeed);
-        if (moved) {
-            editGraph(editor, "Move a motion", [&](AnimGraph& graph) {
-                graph.states.at(index).motions.at(motion).x = at.x;
-                graph.states.at(index).motions.at(motion).y = at.y;
-                return true;
-            });
-        }
-        if (read.motions.size() > 1 && ImGui::SmallButton("Remove motion")) {
-            editGraph(editor, "Remove a motion", [&](AnimGraph& graph) {
-                auto& motions = graph.states.at(index).motions;
-                motions.erase(std::next(motions.begin(), static_cast<std::ptrdiff_t>(motion)));
-                return true;
-            });
-        }
-        ImGui::PopID();
-    }
-    if (ImGui::Button("+ Motion")) {
-        editGraph(editor, "Add a motion", [&](AnimGraph& graph) {
-            animation::GraphState& blend = graph.states.at(index);
-            float right = 0.0F;
-            for (const animation::GraphMotion& motion : blend.motions) {
-                right = std::max(right, motion.x);
-            }
-            blend.motions.push_back(animation::GraphMotion{.clip = blend.motions.front().clip,
-                                                           .animationsPath = blend.motions.front().animationsPath,
-                                                           .x = right + 1.0F});
-            return true;
-        });
-    }
-}
-
-/// @brief What a blend state follows and blends.
-void drawBlend(const GraphEditor& editor, std::size_t index) {
-    const animation::GraphState& read = editor.current->states.at(index);
-    if (const auto x = axisCombo(*editor.current, "x", read.x, false); x && *x) {
-        editGraph(editor, "Change a blend's axis", [&](AnimGraph& graph) {
-            graph.states.at(index).x = *x;
-            return true;
-        });
-    }
-    if (const auto y = axisCombo(*editor.current, "y", read.y, true)) {
-        editGraph(editor, "Change a blend's axis", [&](AnimGraph& graph) {
-            animation::GraphState& blend = graph.states.at(index);
-            blend.y = *y;
-            for (std::size_t motion = 0; motion < blend.motions.size(); ++motion) {  // apart on the new axis
-                blend.motions.at(motion).y = *y ? static_cast<float>(motion % 2) : 0.0F;
-            }
-            return true;
-        });
-    }
-    drawMotions(editor, index);
 }
 
 /// @brief The settings of the state @p index.
@@ -828,7 +667,7 @@ void drawStateInspector(const GraphEditor& editor, std::size_t index) {
         });
     }
     if (read.isBlend()) {
-        drawBlend(editor, index);
+        drawBlendInspector(editor, index);
     }
 }
 
@@ -1090,6 +929,14 @@ void drawLayerInspector(const GraphEditor& editor) {
 
 /// @brief The inspector: the state or transition selected, else the layer and the graph.
 void drawInspector(const GraphEditor& editor) {
+    if (const auto blend = enteredBlend(editor)) {
+        if (const auto motion = selectedMotion(editor, *blend)) {
+            drawMotionInspector(editor, *blend, *motion);
+        } else {
+            drawStateInspector(editor, *blend);
+        }
+        return;
+    }
     const graph::NodeGraph& selection = editor.state->animatorGraph;
     if (const auto node = selection.focusedNode()) {
         if (const auto state = anim::stateOfNode(*editor.current, *node)) {
@@ -1109,12 +956,35 @@ void drawInspector(const GraphEditor& editor) {
     drawLayerInspector(editor);
 }
 
+/// @brief What the panel shows and has selected, which its inspector follows.
+struct Shown {
+    graph::NodeGraph layerGraph;         ///< The selection in the layer.
+    std::size_t layer{0};                ///< The layer.
+    graph::NodeGraph blendGraph;         ///< The selection in the blend entered.
+    std::optional<std::uint32_t> blend;  ///< The blend entered.
+};
+
+/// @return What it shows now.
+Shown shownIn(const EditorState& state) {
+    return Shown{.layerGraph = state.animatorGraph,
+                 .layer = state.animatorLayer,
+                 .blendGraph = state.blendGraph,
+                 .blend = state.animatorBlend};
+}
+
+/// @brief Shows @p other, and puts what was shown in it.
+void swapShown(EditorState& state, Shown& other) {
+    std::swap(state.animatorGraph, other.layerGraph);
+    std::swap(state.animatorLayer, other.layer);
+    std::swap(state.blendGraph, other.blendGraph);
+    std::swap(state.animatorBlend, other.blend);
+}
+
 /// @brief The graph @p id, read: its parameters, its layers' graphs and the inspector side by side.
 void drawGraph(const GraphEditor& editor, const std::string& path) {
     EditorState& state = *editor.state;
     const bool typing = std::exchange(state.graphTyping, false);
-    graph::NodeGraph selection = state.animatorGraph;
-    std::size_t layer = state.animatorLayer;
+    Shown before = shownIn(state);
     drawHeader(editor, path);
     const float width = ImGui::GetContentRegionAvail().x;
     if (ImGui::BeginChild("##parameters", ImVec2{width * kListShare, 0.0F},
@@ -1126,7 +996,11 @@ void drawGraph(const GraphEditor& editor, const std::string& path) {
     const float rest = ImGui::GetContentRegionAvail().x;
     if (ImGui::BeginChild("##layer", ImVec2{rest * (1.0F - kInspectorShare), 0.0F}, ImGuiChildFlags_Borders)) {
         drawLayerTabs(editor);
-        drawLayerGraph(editor);
+        if (const auto blend = enteredBlend(editor)) {
+            drawBlendTree(editor, *blend);
+        } else {
+            drawLayerGraph(editor);
+        }
     }
     ImGui::EndChild();
     ImGui::SameLine();
@@ -1136,11 +1010,9 @@ void drawGraph(const GraphEditor& editor, const std::string& path) {
         } else {
             // A click that selects another node also leaves the field typed in, which is given what was typed in this
             // frame: the inspector shows what it did once more, or the other node would get it.
-            std::swap(state.animatorGraph, selection);
-            std::swap(state.animatorLayer, layer);
+            swapShown(state, before);
             drawInspector(editor);
-            std::swap(state.animatorGraph, selection);
-            std::swap(state.animatorLayer, layer);
+            swapShown(state, before);
             if (const auto edited = editor.graphs->get(editor.id); edited != nullptr && edited->graph != nullptr) {
                 keepNodeSelected(state, *editor.current, *edited->graph);
                 state.animatorLayer = std::min(state.animatorLayer, edited->graph->layers.size() - 1);
@@ -1157,6 +1029,7 @@ void showGraph(EditorState& state, core::asset::AssetId id) {
     }
     state.selectedGraph = id;
     state.animatorGraph = graph::NodeGraph{};
+    state.animatorBlend.reset();
     state.animatorLayer = 0;
     state.animatorFrame = true;
     state.animatorMessage.clear();
@@ -1191,6 +1064,9 @@ void saveGraph(const GraphEditor& editor, const std::string& path) {
 }
 
 void keepNodeSelected(EditorState& state, const AnimGraph& before, const AnimGraph& after) {
+    if (state.animatorBlend) {
+        state.animatorBlend = anim::nodeAfter(before, after, *state.animatorBlend);
+    }
     const std::optional<std::uint32_t> node = state.animatorGraph.focusedNode();
     if (!node) {
         return;

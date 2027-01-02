@@ -89,6 +89,7 @@ struct GraphInput {
     glm::vec2 mouse{0.0F};       ///< Where the mouse is.
     bool hovered = false;        ///< Whether the mouse is over the graph's area (and no other window).
     bool leftClicked = false;    ///< The left button went down.
+    bool doubleClicked = false;  ///< It went down a second time at once, with leftClicked.
     bool leftDown = false;       ///< The left button is down.
     bool leftReleased = false;   ///< The left button went up.
     bool rightClicked = false;   ///< The right button went down.
@@ -105,6 +106,7 @@ struct GraphEvents {
     std::vector<std::uint32_t> moved;          ///< Nodes dragged: their new positions are in the nodes given.
     bool moveEnded = false;                    ///< A drag that moved nodes ended (an undo step).
     std::optional<GraphLink> connected;        ///< A new link asked for, from the node connecting to the one clicked.
+    std::optional<std::uint32_t> opened;       ///< A double click on this node: show what it holds.
     std::vector<std::uint32_t> deletedNodes;   ///< Nodes to delete (Delete on the selection).
     std::vector<std::size_t> deletedLinks;     ///< Links to delete, by index.
     std::optional<std::uint32_t> contextNode;  ///< A right click on this node: open its menu.
