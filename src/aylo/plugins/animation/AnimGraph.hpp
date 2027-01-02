@@ -116,7 +116,8 @@ struct GraphLayer {
     float weight = 1.0F;                   ///< Its weight while no script set it, 0 to 1.
     std::vector<std::string> subtrees;     ///< The mask: these bones and every bone under them.
     std::vector<std::string> bones;        ///< The mask: these bones alone. Both empty: every bone.
-    std::vector<std::size_t> states;  ///< Its states, indices in AnimGraph::states, in the file's order; never empty.
+    std::vector<std::size_t> states;    ///< Its states, indices in AnimGraph::states, in the file's order; never empty.
+    std::optional<glm::vec2> anyPlace;  ///< Where the editor's Animator panel draws its "Any state"; none: there.
 };
 
 /// @brief Which sides of the network hear a marker.

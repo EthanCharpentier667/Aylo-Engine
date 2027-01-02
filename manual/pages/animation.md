@@ -1095,6 +1095,7 @@ animator starts.
 | `format` | number | `1` | The version of the format; this engine reads `1` |
 | `fade` | seconds | `0.2` | The crossfade of a transition that gives none, and of `resume` |
 | `root` | string | the first bone a clip moves | The bone whose motion moves the entity, in the states with `rootMotion=true` |
+| `editorX`, `editorY` | number | none | Where the editor's [Animator panel](editor.md#animator) draws the **Any state** of the base layer. The game ignores them |
 
 `[parameter]`:
 
@@ -1135,6 +1136,7 @@ has at least one:
 | `name` | string | required | Its name, once in the file; `base` is the name of the states before the first `[layer]` |
 | `mode` | `override` or `additive` | `override` | Replace the pose below on its bones, or add what its clips do on top of their first key |
 | `weight` | `0` to `1` | `1` | Its weight until a script sets one |
+| `editorX`, `editorY` | number | none | Where the editor's [Animator panel](editor.md#animator) draws the layer's **Any state**. The game ignores them |
 
 | Mask line | Meaning |
 |---|---|

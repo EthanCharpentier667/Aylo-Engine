@@ -86,6 +86,33 @@ TEST(AnimGraphEdit, ARenamedStateKeepsItsNodeSelected) {
     EXPECT_EQ(anim::nodeAfter(before, read(fewer), walked), std::nullopt);
 }
 
+TEST(AnimGraphEdit, AnyStateStaysWhereItIsWhileAStateIsDragged) {
+    AnimGraph graph = walk();
+    const glm::vec2 before = anim::anyStatePlaceOf(graph, 0);
+    const std::vector<anim::NodePlace> dragged{
+        {.node = anim::nodeIdOf(graph.states.at(0)), .place = glm::vec2{-900.0F, -400.0F}}};  // the leftmost, topmost
+
+    anim::placeNodes(graph, 0, dragged);
+    const AnimGraph again = read(graph);
+
+    EXPECT_EQ(anim::placeOf(again, 0), glm::vec2(-900.0F, -400.0F));
+    EXPECT_EQ(anim::anyStatePlaceOf(again, 0), before);
+    EXPECT_FALSE(again.layers.at(1).anyPlace);
+}
+
+TEST(AnimGraphEdit, AnyStateIsMovedAndItsPlaceIsWrittenInItsLayer) {
+    AnimGraph graph = walk();
+    const std::vector<anim::NodePlace> dragged{{.node = anim::kAnyStateNode, .place = glm::vec2{30.0F, -50.0F}}};
+    anim::placeNodes(graph, 0, dragged);
+    anim::placeNodes(graph, 1, dragged);
+
+    const AnimGraph again = read(graph);
+
+    EXPECT_EQ(anim::anyStatePlaceOf(again, 0), glm::vec2(30.0F, -50.0F));
+    EXPECT_EQ(anim::anyStatePlaceOf(again, 1), glm::vec2(30.0F, -50.0F));
+    EXPECT_FALSE(again.states.at(0).place);
+}
+
 TEST(AnimGraphEdit, RemovingAStateTakesItsTransitionsAndKeepsTheOthersRight) {
     AnimGraph graph = walk();
     ASSERT_TRUE(anim::removeState(graph, 0));

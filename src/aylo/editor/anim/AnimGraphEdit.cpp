@@ -15,8 +15,10 @@
 #include <filesystem>
 #include <format>
 #include <functional>
+#include <glm/common.hpp>
 #include <glm/ext/vector_float2.hpp>
 #include <iterator>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -177,6 +179,29 @@ glm::vec2 placeOf(const AnimGraph& graph, std::size_t state) {
     const std::size_t column = slot % kLayoutColumns;
     const std::size_t row = slot / kLayoutColumns;
     return glm::vec2{static_cast<float>(column), static_cast<float>(row)} * kLayoutStep;
+}
+
+glm::vec2 anyStatePlaceOf(const AnimGraph& graph, std::size_t layer) {
+    const animation::GraphLayer& read = graph.layers.at(layer);
+    if (read.anyPlace) {
+        return *read.anyPlace;
+    }
+    glm::vec2 corner{std::numeric_limits<float>::max()};
+    for (const std::size_t state : read.states) {
+        corner = glm::min(corner, placeOf(graph, state));
+    }
+    return corner - glm::vec2{kAnyStateGap, 0.0F};
+}
+
+void placeNodes(AnimGraph& graph, std::size_t layer, std::span<const NodePlace> places) {
+    graph.layers.at(layer).anyPlace = anyStatePlaceOf(graph, layer);  // before the states it is measured from move
+    for (const NodePlace& moved : places) {
+        if (moved.node == kAnyStateNode) {
+            graph.layers.at(layer).anyPlace = moved.place;
+        } else if (const std::optional<std::size_t> state = stateOfNode(graph, moved.node)) {
+            graph.states.at(*state).place = moved.place;
+        }
+    }
 }
 
 std::string uniqueName(const AnimGraph& graph, std::string_view base) {

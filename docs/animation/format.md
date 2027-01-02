@@ -65,6 +65,7 @@ Optional. If written, it comes first, once.
 | `format` | number | `1` | The version of the format; this engine reads 1 |
 | `fade` | number, 0 or more | `0.2` | Seconds of crossfade of a transition that gives none, and of going back to the state's clip after `resume` |
 | `root` | string | none | The bone whose motion moves the entity in a `rootMotion` state; none: the lowest bone the clip moves |
+| `editorX`, `editorY` | number | none | Where the editor's Animator panel draws the "Any state" of the base layer (`GraphLayer::anyPlace`), as for a state |
 
 ### `[parameter]`
 
@@ -127,6 +128,7 @@ graph's parameters, and puts its pose over the layers before it, on the bones of
 | `name` | string | required | Unique in the file; `base` is taken |
 | `mode` | `override`, `additive` | `override` | Its pose replaces the one below, or what its clips do over their first key is added to it |
 | `weight` | number, 0 to 1 | `1` | Its weight while no script set one (`Animator::layerNames`, `layerWeights`) |
+| `editorX`, `editorY` | number | none | Where the editor's Animator panel draws the layer's "Any state" (`GraphLayer::anyPlace`) |
 
 Its entries are its mask, any number; with none, every bone:
 
