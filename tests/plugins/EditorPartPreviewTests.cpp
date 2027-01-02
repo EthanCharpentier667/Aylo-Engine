@@ -119,15 +119,100 @@ TEST_F(PartPreviewTest, AStateThatDoesNotLoopStartsAgainAndPauseHoldsIt) {
     anim::scrub(world(), part.model, 1000.0F);
     app.runFrame();
     EXPECT_FALSE(anim::isPlaying(world(), part.model));
-    anim::updatePart(world(), part);
+    anim::updatePart(world(), part, 0.1F);
     EXPECT_TRUE(anim::isPlaying(world(), part.model));
     EXPECT_FLOAT_EQ(anim::timeOf(world(), part.model), 0.0F);
 
     part.playing = false;
     anim::scrub(world(), part.model, 0.25F);
-    anim::updatePart(world(), part);
+    anim::updatePart(world(), part, 0.1F);
     app.runFrame();
     EXPECT_FLOAT_EQ(anim::timeOf(world(), part.model), 0.25F);
+}
+
+TEST_F(PartPreviewTest, ATransitionIsPosedFromItsTimeAlone) {
+    const auto graph = graphOf(R"([state name="walk" clip="Walk"]
+[state name="turn" clip="Turn" speed=2]
+[transition from="walk" to="turn" fade=0.4 exit=0.5]
+)");
+    part.playing = false;
+    anim::playTransition(world(), part, graph, 0);
+    anim::updatePart(world(), part, 0.1F);
+    const anim::TransitionTimes times = anim::timesOf(world(), part);
+    const float length = anim::clipLength(world(), animator(), {}, "Walk");
+    ASSERT_GT(length, 0.0F);
+    EXPECT_FLOAT_EQ(times.leaves, length * 0.5F);  // the clip starts less than a picture's start before
+    EXPECT_FLOAT_EQ(times.fade, 0.4F);
+    EXPECT_GT(times.length, times.leaves + times.fade);
+    EXPECT_EQ(animator().state, graph->states.at(0).id);
+    EXPECT_NEAR(animator().time, 0.0F, 1e-4F);
+
+    part.time = times.leaves + 0.1F;
+    anim::updatePart(world(), part, 0.1F);
+    app.runFrame();  // it holds the animator there
+    EXPECT_EQ(animator().state, graph->states.at(1).id);
+    EXPECT_NEAR(animator().time, 0.2F, 1e-4F);  // twice as fast
+    EXPECT_EQ(animator().fromState, graph->states.at(0).id);
+    EXPECT_NEAR(animator().fromTime, (length * 0.5F) + 0.1F, 1e-4F);
+    EXPECT_NEAR(animator().fade, 0.1F, 1e-4F);
+    EXPECT_FLOAT_EQ(animator().fadeDuration, 0.4F);
+
+    part.time = times.leaves + 0.5F;
+    anim::updatePart(world(), part, 0.1F);
+    app.runFrame();
+    EXPECT_EQ(animator().state, graph->states.at(1).id);
+    EXPECT_FLOAT_EQ(animator().fadeDuration, 0.0F);
+
+    part.time = 0.0F;  // back before it
+    anim::updatePart(world(), part, 0.1F);
+    app.runFrame();
+    EXPECT_EQ(animator().state, graph->states.at(0).id);
+
+    part.playing = true;
+    part.time = times.length - 0.05F;
+    anim::updatePart(world(), part, 0.1F);
+    EXPECT_NEAR(part.time, 0.05F, 1e-4F);  // around again
+
+    anim::playState(world(), part, graph, 1);  // and a state plays by itself after it
+    anim::updatePart(world(), part, 0.1F);
+    app.runFrame();
+    EXPECT_EQ(animator().state, graph->states.at(1).id);
+    EXPECT_TRUE(animator().playing);
+    EXPECT_FLOAT_EQ(animator().timeScale, 1.0F);
+}
+
+TEST_F(PartPreviewTest, AnEditedTransitionGoesOnWhereItWas) {
+    const auto graph = graphOf(kGraph);
+    AnimGraph edited = *graph;
+    edited.transitions.push_back({.from = 1, .to = 1, .fade = 0.2F, .conditions = {}});
+    anim::playTransition(world(), part, std::make_shared<const AnimGraph>(edited), 0);
+    part.time = 0.5F;
+    edited.transitions.at(0).fade = 1.0F;
+    anim::playTransition(world(), part, std::make_shared<const AnimGraph>(edited), 0);
+    EXPECT_FLOAT_EQ(part.time, 0.5F);
+    EXPECT_FLOAT_EQ(anim::timesOf(world(), part).fade, 1.0F);
+    part.playing = false;
+    part.time = anim::timesOf(world(), part).leaves + 0.5F;  // a blend, into itself
+    anim::updatePart(world(), part, 0.0F);
+    app.runFrame();
+    EXPECT_EQ(animator().fromState, graph->states.at(1).id);
+    EXPECT_EQ(animator().state, graph->states.at(1).id);
+    EXPECT_LE(animator().time, 1.0F);
+}
+
+TEST(PartPreviewTransitionTest, OneFromAnyStateIsShownFromAnotherOfItsLayer) {
+    const AnimGraph graph = aylo::plugins::animation::readAnimGraph(R"([state name="idle" clip="a"]
+[state name="hit" clip="b"]
+[transition from="*" to="idle" exit=1]
+[transition from="*" to="hit" exit=1]
+[layer name="top"]
+[state name="alone" clip="c"]
+[transition from="*" to="alone" exit=1]
+)",
+                                                                    "a.animgraph");
+    EXPECT_EQ(anim::leftBy(graph, 0), 1U);
+    EXPECT_EQ(anim::leftBy(graph, 1), 0U);
+    EXPECT_EQ(anim::leftBy(graph, 2), 2U);
 }
 
 TEST(PartPreviewAxisTest, ASliderGoesFromTheFirstMotionToTheLast) {

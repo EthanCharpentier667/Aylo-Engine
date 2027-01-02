@@ -508,6 +508,12 @@ steps stay, and one changed since (`setUnsaved()`).
   file, replaced at each edit, so the model goes on with its time and its parameters. The sliders go from the first
   motion to the last (`anim::rangeOf()`), and the nodes show `anim::weightsOf()`. It is despawned in the first frame no
   panel plays it (`endUnusedPart()`).
+- **A transition selected plays alone too**, in its inspector (`drawTransitionPreview()`), on the same model:
+  `anim::playTransition()` runs a graph of the two states with no transition between them, and `updatePart()` writes each
+  value of the animator (state, time, state faded out, fade) from `PartPreview::time`, its `timeScale` 0. So the slider
+  gives the pose playing gives. `anim::timesOf()` says when the crossfade starts: at the transition's `exit`, or 0.7 s
+  into the state left, and the picture goes on 0.7 s after it. A transition from any state is shown from the first state
+  of its layer it may leave (`anim::leftBy()`).
 - **A text field** (`graphTextField()`) gives what was typed at Enter or a click elsewhere. A click that selects another
   node leaves the field in the same frame, so the inspector shows what it did for that frame
   (`EditorState::graphTyping`): the name goes to the state it was typed for. The field of a mask's bone also takes what

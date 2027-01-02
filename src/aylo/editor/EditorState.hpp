@@ -374,7 +374,7 @@ struct AYLO_EDITOR_API EditorState {
     std::optional<AnimatedSelection> followedPreview;      ///< The character the Animation panel last followed.
     std::optional<AnimatedSelection> followedGraph;        ///< The one the Animator panel last followed.
     std::string animationMessage;                          ///< Why the last model dropped on it was not shown.
-    std::optional<anim::PartPreview> partPreview;  ///< What the Animator panel plays alone: a blend; none: nothing.
+    std::optional<anim::PartPreview> partPreview;  ///< What the Animator panel plays alone: a blend or a transition.
     bool partUsed{false};                          ///< Whether the panel played it this frame.
     scene::SceneCamera partCamera{.pivot = anim::kPartOrigin + glm::vec3{0.0F, 1.0F, 0.0F},
                                   .pitch = -0.25F,
