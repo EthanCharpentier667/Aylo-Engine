@@ -8,6 +8,7 @@
 #include "plugins/animation/AnimGraph.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <charconv>
 #include <cmath>
@@ -784,7 +785,10 @@ std::size_t stateNamed(const Fields& fields, std::string_view name, const Sectio
 
 /// @return The condition of a `when` entry.
 GraphCondition conditionOf(const Entry& entry, const AnimGraph& graph) {
-    const Fields fields{entry.fields, graph.path, "a condition", {"parameter", "above", "below", "equals", "differs"}};
+    const Fields fields{entry.fields,
+                        graph.path,
+                        "a condition",
+                        {"parameter", "above", "below", "atLeast", "atMost", "equals", "differs"}};
     const std::string name = fields.requiredString("parameter", entry.name, "a condition");
     const std::optional<std::size_t> parameter = graph.findParameter(name);
     if (!parameter) {
@@ -792,11 +796,13 @@ GraphCondition conditionOf(const Entry& entry, const AnimGraph& graph) {
     }
     const ParameterType type = graph.parameters.at(*parameter).type;
     GraphCondition condition{.parameter = *parameter, .comparison = Comparison::kSet, .value = 0.0F};
-    static constexpr std::pair<std::string_view, Comparison> kComparisons[] = {// NOLINT(*-avoid-c-arrays)
-                                                                               {"above", Comparison::kAbove},
-                                                                               {"below", Comparison::kBelow},
-                                                                               {"equals", Comparison::kEquals},
-                                                                               {"differs", Comparison::kDiffers}};
+    static constexpr auto kComparisons =
+        std::to_array<std::pair<std::string_view, Comparison>>({{"above", Comparison::kAbove},
+                                                                {"below", Comparison::kBelow},
+                                                                {"atLeast", Comparison::kAtLeast},
+                                                                {"atMost", Comparison::kAtMost},
+                                                                {"equals", Comparison::kEquals},
+                                                                {"differs", Comparison::kDiffers}});
     int given = 0;
     for (const auto& [key, comparison] : kComparisons) {
         const Token* value = fields.find(key);
@@ -806,7 +812,7 @@ GraphCondition conditionOf(const Entry& entry, const AnimGraph& graph) {
         ++given;
         condition.comparison = comparison;
         if (type == ParameterType::kBool) {
-            if (comparison == Comparison::kAbove || comparison == Comparison::kBelow) {
+            if (comparison != Comparison::kEquals && comparison != Comparison::kDiffers) {
                 fail(graph.path, *value, std::format("the bool '{}' is tested with equals or differs", name));
             }
             condition.value = fields.boolean(key).value_or(false) ? 1.0F : 0.0F;
@@ -819,7 +825,8 @@ GraphCondition conditionOf(const Entry& entry, const AnimGraph& graph) {
     }
     if (type != ParameterType::kTrigger && given != 1) {
         fail(graph.path, entry.name,
-             std::format("a condition on '{}' takes one of 'above', 'below', 'equals', 'differs'", name));
+             std::format("a condition on '{}' takes one of 'above', 'below', 'atLeast', 'atMost', 'equals', 'differs'",
+                         name));
     }
     return condition;
 }
@@ -1018,6 +1025,12 @@ std::string conditionText(const AnimGraph& graph, const GraphCondition& conditio
             break;
         case Comparison::kBelow:
             key = "below";
+            break;
+        case Comparison::kAtLeast:
+            key = "atLeast";
+            break;
+        case Comparison::kAtMost:
+            key = "atMost";
             break;
         case Comparison::kEquals:
             key = "equals";

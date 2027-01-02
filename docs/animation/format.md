@@ -206,7 +206,7 @@ Its entries are `when = { parameter = "<name>", <comparison> = <value> }`, all o
 |---|---|
 | `trigger` | none: it holds while the trigger is set |
 | `bool` | `equals` or `differs`, with `true` or `false` |
-| `float`, `int` | exactly one of `above`, `below`, `equals`, `differs`, with a number |
+| `float`, `int` | exactly one of `above`, `below`, `atLeast` (the number or more), `atMost` (the number or less), `equals`, `differs`, with a number |
 
 A transition needs a `when` or an `exit`; otherwise it would pass at once. `from` and `to` are in the same layer, and a
 transition belongs to that layer wherever it is written. Transitions may come before the states and

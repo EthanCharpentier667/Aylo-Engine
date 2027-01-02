@@ -50,6 +50,10 @@ bool holds(const Animator& animator, const AnimGraph& graph, const GraphConditio
             return value > condition.value;
         case Comparison::kBelow:
             return value < condition.value;
+        case Comparison::kAtLeast:
+            return value >= condition.value;
+        case Comparison::kAtMost:
+            return value <= condition.value;
         case Comparison::kEquals:
             return value == condition.value;
         case Comparison::kDiffers:

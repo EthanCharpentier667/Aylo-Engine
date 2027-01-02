@@ -46,6 +46,8 @@ enum class Comparison : std::uint8_t {
     kSet,      ///< A trigger is set.
     kAbove,    ///< Greater than the value.
     kBelow,    ///< Less than the value.
+    kAtLeast,  ///< Greater than or equal to the value.
+    kAtMost,   ///< Less than or equal to the value.
     kEquals,   ///< Equal to the value.
     kDiffers,  ///< Not equal to the value.
 };
