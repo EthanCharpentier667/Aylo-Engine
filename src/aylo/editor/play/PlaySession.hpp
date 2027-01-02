@@ -53,12 +53,14 @@ class AYLO_EDITOR_API PlaySession {
     void step(ecs::App& app) const noexcept;
 
     /// @brief Pauses the simulation, despawns the entities spawned since play(), and respawns @p scene, the capsule
-    /// being edited, if any (shows it again if its root is gone). Does nothing unless playing.
+    /// being edited, if any (shows it again if its root is gone): what was in it at play() goes first, those the game
+    /// gave another parent, or none, included. Does nothing unless playing.
     /// @return Why the scene could not be shown again; nothing when it was, or when there is none.
     std::optional<std::string> stop(ecs::App& app, std::optional<plugins::capsule::CapsuleId> scene);
 
   private:
     std::vector<ecs::Entity> _before;  ///< The entities alive at play(), sorted by their bits.
+    std::vector<ecs::Entity> _scene;   ///< Those of them that were under the root of the scene shown.
     bool _playing{false};              ///< Between play() and stop().
 };
 

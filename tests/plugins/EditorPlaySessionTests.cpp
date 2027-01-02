@@ -7,17 +7,20 @@
 
 #include <gtest/gtest.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 
 #include "aylo/ecs/app/App.hpp"
 #include "aylo/ecs/component/ComponentTraits.hpp"
 #include "aylo/ecs/entity/Entity.hpp"
+#include "aylo/ecs/hierarchy/Children.hpp"
 #include "aylo/ecs/resource/Resources.hpp"
 #include "aylo/ecs/schedule/Phase.hpp"
 #include "aylo/ecs/schedule/Schedules.hpp"
 #include "aylo/ecs/system/ResourceParam.hpp"
 #include "aylo/ecs/world/World.hpp"
+#include "editor/panels/WorldView.hpp"
 #include "editor/play/PlaySession.hpp"
 #include "editor/scene/SceneEdit.hpp"
 #include "plugins/capsule/Capsule.hpp"
@@ -57,10 +60,18 @@ class PlaySessionTest : public ::testing::Test {
         app.finishPlugins();
         capsule::Capsule level{"scenes/level.scene"};
         level.editNode(0).values.set(app.getWorld().getComponents(), Health{.value = 10});
+        const std::uint32_t arm = level.addNode("arm", 0);
+        level.editNode(arm).values.set(app.getWorld().getComponents(), Health{.value = 5});
+        level.editNode(level.addNode("hand", arm)).values.set(app.getWorld().getComponents(), Health{.value = 2});
         app.getWorld().getResources().getMut<capsule::Capsules>()->define(std::move(level));
         ASSERT_EQ(aylo::editor::scene::open(app.getWorld(), sceneId), std::nullopt);
         root = app.getWorld().getResources().get<capsule::LoadedCapsule>()->root;
         PlaySession::edit(app);
+    }
+
+    /// @return How many entities have a Health: those of the scene, and what was left of it.
+    [[nodiscard]] std::size_t countHealths() {
+        return aylo::editor::panels::collectEntities(app.getWorld(), "test.playSession.Health").size();
     }
 
     [[nodiscard]] int updates() { return app.getWorld().getResources().get<Updates>()->count; }
@@ -132,6 +143,26 @@ TEST_F(PlaySessionTest, StopShowsTheSceneAgainIfTheGameDespawnedIt) {
     const aylo::ecs::Entity shown = app.getWorld().getResources().get<capsule::LoadedCapsule>()->root;
     ASSERT_TRUE(app.getWorld().isAlive(shown));
     EXPECT_EQ(app.getWorld().getComponents().get<Health>(shown)->value, 10);
+}
+
+TEST_F(PlaySessionTest, StopTakesTheEntitiesTheGameTookOutOfTheScene) {
+    aylo::ecs::World& world = app.getWorld();
+    const auto childrenOf = [&world](aylo::ecs::Entity entity) {
+        return world.getComponents().get<aylo::ecs::Children>(entity)->entities;
+    };
+    const std::size_t before = countHealths();
+    for (int times = 0; times < 3; ++times) {
+        session.play(app);
+        const aylo::ecs::Entity arm = childrenOf(root).front();
+        const aylo::ecs::Entity hand = childrenOf(arm).front();
+        ASSERT_TRUE(world.removeParent(arm));
+        ASSERT_TRUE(world.removeParent(hand));
+        ASSERT_EQ(session.stop(app, sceneId), std::nullopt);
+        app.runFrame();
+        EXPECT_FALSE(world.isAlive(arm));
+        EXPECT_FALSE(world.isAlive(hand));
+        EXPECT_EQ(countHealths(), before);
+    }
 }
 
 TEST_F(PlaySessionTest, StopKeepsWhatWasThereBeforePlay) {

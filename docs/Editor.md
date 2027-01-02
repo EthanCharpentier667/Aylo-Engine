@@ -116,7 +116,7 @@ a Behaviour wait by default, so an actor opened in the editor does not start. Th
 | Play | `play()` | Remembers the entities alive, runs the simulation |
 | Pause / Resume | `togglePause()` | While playing |
 | Step | `step()` | While playing and paused: the next frame runs whole, with one fixed tick (`Schedules::step()`) |
-| Stop | `stop()` | Pauses, despawns every entity spawned since Play, and respawns the open scene from its capsule (shows it again if its root is gone) |
+| Stop | `stop()` | Pauses, despawns every entity spawned since Play and every one that was in the scene then, wherever the game moved it (`removeParent()`), and respawns the open scene from its capsule (shows it again if its root is gone) |
 
 Stop does not put back what is not the scene: the entities that were there before Play keep what the game did to them,
 and the resources and the scripts' state stay as they are.
