@@ -650,7 +650,7 @@ The panel has three parts:
 |---|---|
 | Add a state per clip of a file | Drop the file on the graph; the states go to the layer shown. A clip named `mixamo.com` gives a state named after its file |
 | Add a state | Right-click on nothing: **New state** or **New blend state** |
-| Choose what a state plays | Select it: **clip** lists the clips of its **file**. Pick the file in its list, or drop one on it; `(the model's own)` is the file of the animator's `skeleton`. Each motion of a blend state has both fields |
+| Choose what a state plays | Select it: **clip** lists the clips of its **file**. Pick the file in its list, or drop one on it; `(the model's own)` is the file of the animator's `skeleton`. |
 | Add a transition | Right-click a state, **Make transition**, then click the state it goes to. It passes at the end of the clip (`exit=1`) until you give it conditions |
 | Choose the first state | Right-click a state, **Set as entry state** |
 | Test a parameter | Select the arrow, **+ Condition**, then pick the parameter and how it compares |
@@ -673,6 +673,21 @@ and the arrow of a crossfade under way is drawn thick. The parameters column the
 number, tick a bool, press **Fire** for a trigger, and watch the transitions pass. A clip clicked in the Animation
 panel stops the preview. With the preview's model there, the **clip** of a state that plays the model's own file is
 picked in the list of its clips; without it, type the clip's name.
+
+### Blend trees
+
+A [blend state](animation.md#blend-clips-by-a-parameter) holds several clips, its motions. Double-click it, or press
+**Open blend tree** in the inspector, and the graph area shows what is inside: **Start**, with the parameters the blend
+follows, a box per motion with its clip and where it plays alone, and **End**, the pose they give together. The button
+with the layer's name, at the top, goes back to the states.
+
+| To | Do |
+|---|---|
+| Make a blend state | Right-click on nothing, **New blend state**; or tick **blend clips** on a state, whose clip becomes the first motion. The graph needs a `float` or `int` parameter |
+| Choose the parameters it follows | With no motion selected: **x**, and **y** for a blend along two |
+| Add a motion | **+ Motion**, or drop a file with animations on the blend: a motion per clip, each 1 further than the last |
+| Change a motion | Click it: its **clip**, its **file**, and where it is on each parameter (**at**) |
+| Remove a motion | Select it, then Delete; a blend keeps one at least |
 
 ### While the game plays
 
