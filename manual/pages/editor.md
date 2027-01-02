@@ -674,6 +674,11 @@ number, tick a bool, press **Fire** for a trigger, and watch the transitions pas
 panel stops the preview. With the preview's model there, the **clip** of a state that plays the model's own file is
 picked in the list of its clips; without it, type the clip's name.
 
+Select an arrow, and **Preview**, in its settings, plays that transition on the character, over and over: the end of the
+state it leaves, the crossfade, then the state it enters. The bar under the slider shows the three, the crossfade in the
+middle. Drag the slider to hold a pose, change **fade** or **exit time** and see the result at once. The conditions do
+not count there, and an arrow from **Any state** is shown from one of the states it may leave.
+
 ### Blend trees
 
 A [blend state](animation.md#blend-clips-by-a-parameter) holds several clips, its motions. Double-click it, or press
