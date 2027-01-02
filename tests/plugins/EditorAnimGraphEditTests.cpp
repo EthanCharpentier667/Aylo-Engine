@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <glm/ext/vector_float2.hpp>
 #include <optional>
 #include <string>
@@ -65,6 +66,24 @@ TEST(AnimGraphEdit, AStateIsAddedWithAFreeNameWhereItWasAskedFor) {
     EXPECT_EQ(again.states.at(*added).layer, 0U);
     EXPECT_EQ(again.states.at(*added).place, std::optional{glm::vec2(10.0F, 20.0F)});
     EXPECT_EQ(again.states.at(*again.findState("state 2")).layer, 1U);
+}
+
+TEST(AnimGraphEdit, ARenamedStateKeepsItsNodeSelected) {
+    const AnimGraph before = walk();
+    AnimGraph renamed = before;
+    renamed.states.at(1).name = "march";
+    const AnimGraph after = read(renamed);
+    const std::uint32_t idle = anim::nodeIdOf(before.states.at(0));
+    const std::uint32_t walked = anim::nodeIdOf(before.states.at(1));
+
+    EXPECT_EQ(anim::nodeAfter(before, after, walked), std::optional{anim::nodeIdOf(after.states.at(1))});
+    EXPECT_EQ(anim::nodeAfter(after, before, anim::nodeIdOf(after.states.at(1))), std::optional{walked});  // undone
+    EXPECT_EQ(anim::nodeAfter(before, after, idle), std::optional{idle});
+    EXPECT_EQ(anim::nodeAfter(before, after, anim::kAnyStateNode), std::optional{anim::kAnyStateNode});
+
+    AnimGraph fewer = before;
+    ASSERT_TRUE(anim::removeState(fewer, 1));
+    EXPECT_EQ(anim::nodeAfter(before, read(fewer), walked), std::nullopt);
 }
 
 TEST(AnimGraphEdit, RemovingAStateTakesItsTransitionsAndKeepsTheOthersRight) {

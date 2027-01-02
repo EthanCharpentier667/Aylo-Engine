@@ -1115,12 +1115,23 @@ void saveGraph(const GraphEditor& editor, const std::string& path) {
     state.status = std::format("Saved {}", path);
 }
 
+void keepNodeSelected(EditorState& state, const AnimGraph& before, const AnimGraph& after) {
+    const std::optional<std::uint32_t> node = state.animatorGraph.focusedNode();
+    if (!node) {
+        return;
+    }
+    if (const std::optional<std::uint32_t> now = anim::nodeAfter(before, after, *node); now != node) {
+        state.animatorGraph.select(now);
+    }
+}
+
 bool applyGraph(const GraphEditor& editor, const AnimGraph& edited, std::string_view label) {
     anim::GraphCheck check = anim::checked(edited);
     if (!check.graph) {
         editor.state->animatorMessage = std::move(check.error);
         return false;
     }
+    keepNodeSelected(*editor.state, *editor.current, *check.graph);
     static_cast<void>(editor.graphs->replace(editor.id, std::move(*check.graph)));
     editor.state->markGraphChanged(editor.id, label);
     editor.state->animatorMessage.clear();

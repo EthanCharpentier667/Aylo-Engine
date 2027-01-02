@@ -19,6 +19,7 @@
 #include "aylo/ecs/world/World.hpp"
 #include "core/asset/AssetId.hpp"
 #include "editor/EditorState.hpp"
+#include "editor/panels/GraphEditor.hpp"
 #include "editor/panels/Panels.hpp"
 #include "editor/scene/SceneEdit.hpp"
 #include "editor/scene/Timeline.hpp"
@@ -211,6 +212,7 @@ void travelGraph(EditorState& state, bool redo, const std::string& done) {
     if (!restored) {
         return;
     }
+    keepNodeSelected(state, *current, *restored);
     static_cast<void>(graphs->replace(id, std::move(*restored)));
     if (state.graphHistory.isAtSaved(id)) {
         std::erase(state.unsavedGraphs, id);

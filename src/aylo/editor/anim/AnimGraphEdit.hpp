@@ -48,6 +48,13 @@ struct GraphCheck {
 [[nodiscard]] AYLO_EDITOR_API std::optional<std::size_t> stateOfNode(const plugins::animation::AnimGraph& graph,
                                                                      std::uint32_t node);
 
+/// @return The node that stands for @p node of @p before once the graph became @p after: itself while its state is
+/// there; else, when the graph has as many states, the one in its place, which was given another name. None: it is
+/// gone.
+[[nodiscard]] AYLO_EDITOR_API std::optional<std::uint32_t> nodeAfter(const plugins::animation::AnimGraph& before,
+                                                                     const plugins::animation::AnimGraph& after,
+                                                                     std::uint32_t node);
+
 /// @return Where the state @p state is drawn: its place, or its slot in the layout of its layer.
 [[nodiscard]] AYLO_EDITOR_API glm::vec2 placeOf(const plugins::animation::AnimGraph& graph, std::size_t state);
 
