@@ -230,7 +230,7 @@ void drawControls(EditorState& state, const anim::AnimationPreview& preview) {
     ImGui::SameLine();
     const float length = anim::lengthOf(world, preview);
     float time = std::fmod(std::max(anim::timeOf(world, preview), 0.0F), std::max(length, 1e-3F));
-    ImGui::SetNextItemWidth(std::max(80.0F, ImGui::GetContentRegionAvail().x - 260.0F));
+    ImGui::SetNextItemWidth(std::max(80.0F, ImGui::GetContentRegionAvail().x - 330.0F));
     if (ImGui::SliderFloat("##time", &time, 0.0F, length, "%.2f s")) {
         anim::setPlaying(world, preview, false);  // scrubbing holds the pose where the slider is
         anim::scrub(world, preview, time);
@@ -240,6 +240,8 @@ void drawControls(EditorState& state, const anim::AnimationPreview& preview) {
     bool paced = ImGui::SliderFloat("speed", &state.animationSpeed, 0.0F, kMaxSpeed, "x%.2f");
     ImGui::SameLine();
     paced = ImGui::Checkbox("loop", &state.animationLoop) || paced;
+    ImGui::SameLine();
+    ImGui::Checkbox("bones", &state.showBones);
     if (paced) {
         anim::setPace(world, preview, state.animationSpeed, state.animationLoop);
     }
@@ -296,12 +298,18 @@ void drawPicture(EditorState& state, contract::renderer::IRenderer& renderer) {
         ImGui::Dummy(available);
         return;
     }
+    const ImVec2 corner = ImGui::GetCursorScreenPos();
     ImGui::Image(ImTextureRef{gui::toImGuiTexture(texture)}, available);
     const bool hovered = ImGui::IsItemHovered();
     if (const auto file = droppedAsset()) {
         dropOnPicture(state, *file);
     }
     drawDropMenu(state);
+    if (state.showBones && state.animationPreview) {
+        Picture picture{.corner = corner, .size = available, .scale = scale.x};
+        picture.view3D.emplace(state.animationCamera.view3D(), glm::vec2{0.0F}, size);
+        drawBones(state, picture, std::span{&state.animationPreview->animated, 1});
+    }
     moveCamera(state, hovered, available.y);
 }
 }  // namespace

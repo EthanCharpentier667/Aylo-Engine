@@ -320,6 +320,8 @@ struct AYLO_EDITOR_API EditorState {
     bool showCameraInset{true};    ///< Whether they show what the selected camera does, in a corner.
     bool showColliders{true};      ///< Whether they outline the colliders of what is selected.
     bool showAllColliders{false};  ///< Whether they outline every collider.
+    bool showBones{true};          ///< Whether they, and the Animation panel, draw the bones of what is selected.
+    std::string selectedBone;      ///< The bone clicked in the Hierarchy: the pictures name it; "": none.
     /// The renderer's previews a panel asked for this frame, by panels::PreviewSlot.
     std::array<bool, contract::renderer::kMaxScenePreviews> previewsUsed{};
 

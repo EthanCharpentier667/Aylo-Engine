@@ -113,6 +113,7 @@ TEST_F(EditorKeptFile, ReadsBackWhatItWrote) {
     kept.view.light.shadows = !kept.view.light.shadows;
     kept.view.showGrid = false;
     kept.view.showAllColliders = true;
+    kept.view.showBones = false;
     kept.view.inScripts = true;
     kept.view.folder = "my enemies/bosses";
 
@@ -138,6 +139,14 @@ TEST_F(EditorKeptFile, ReadsNothingOnceTheSettingsNameAnotherScene) {
     EXPECT_TRUE(scene::readKeptEditor(text, "").has_value());
     EXPECT_FALSE(scene::readKeptEditor(text, "scenes/first.scene").has_value());
     EXPECT_FALSE(scene::readKeptEditor("", "").has_value());
+}
+
+TEST_F(EditorKeptFile, WhatAnOlderEditorDidNotShowKeepsItsDefault) {
+    const auto read = scene::readKeptEditor("start \nshows 0 1 1 1\n", "");
+    ASSERT_TRUE(read.has_value());
+    EXPECT_FALSE(read->view.showGrid);
+    EXPECT_TRUE(read->view.showAllColliders);
+    EXPECT_TRUE(read->view.showBones);
 }
 
 TEST_F(EditorKeptFile, ALineThatMakesNoSenseIsLeftOut) {

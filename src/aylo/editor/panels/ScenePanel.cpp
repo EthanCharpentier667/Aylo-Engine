@@ -44,7 +44,6 @@
 #include "aylo/ecs/world/World.hpp"
 #include "core/asset/AssetFiles.hpp"
 #include "editor/EditorState.hpp"
-#include "editor/anim/AnimationDebug.hpp"
 #include "editor/gui/GuiMesh.hpp"
 #include "editor/gui/HeldMouse.hpp"
 #include "editor/gui/Text.hpp"
@@ -664,8 +663,7 @@ void drawToolRow(EditorState& state, scene::SceneCamera& camera) {
                           : "middle mouse or Alt + left: pan, wheel: zoom, F: frame");
 }
 
-/// @return The lines drawn over the 3D world: the grid, the gizmos of the lights, what the selected cameras see, and
-/// while playing the skeleton of the selected entity, as its animator poses it.
+/// @return The lines drawn over the 3D world: the grid, the gizmos of the lights and what the selected cameras see.
 std::vector<contract::renderer::Lines3D> linesOf(const EditorState& state,
                                                  const contract::renderer::IRenderer& renderer,
                                                  const scene::SceneCamera& camera, bool alone) {
@@ -675,9 +673,6 @@ std::vector<contract::renderer::Lines3D> linesOf(const EditorState& state,
     }
     std::ranges::move(scene::lightGizmos(*state.world), std::back_inserter(lines));
     std::ranges::move(cameraLines(state, renderer), std::back_inserter(lines));
-    if (state.play.isPlaying()) {
-        std::ranges::move(anim::boneLines(*state.world, state.selected), std::back_inserter(lines));
-    }
     return lines;
 }
 }  // namespace
@@ -731,6 +726,7 @@ void drawSceneView(EditorState& state, contract::renderer::IRenderer& renderer, 
         useEditKeys(state);
     }
     drawColliders(state, picture);
+    drawBones(state, picture);
     drawCameraFrames(state, renderer, picture);
     useGizmo(state, camera, picture, hovered);
     if (inset) {

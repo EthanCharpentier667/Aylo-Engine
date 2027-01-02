@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "aylo/ecs/component/ComponentInfo.hpp"
+#include "aylo/ecs/entity/Entity.hpp"
 #include "editor/Export.hpp"
 #include "editor/scene/ObjectTemplates.hpp"
 #include "editor/scene/SceneEdit.hpp"
@@ -72,6 +73,10 @@ AYLO_EDITOR_API void createObject(EditorState& state, const scene::ObjectTemplat
 AYLO_EDITOR_API void placeAsset(EditorState& state, const std::string& path, const TreePlace& place,
                                 const scene::Placement& where = {},
                                 scene::ObjectWorld world = scene::ObjectWorld::kNone);
+
+/// @brief Adds the bone @p bone to the `exposedBones` of the animator of node @p node, or takes it out (@p exposed
+/// false).
+AYLO_EDITOR_API void exposeBone(EditorState& state, std::uint32_t node, const std::string& bone, bool exposed);
 
 /// @brief Starts renaming the node selected in the Hierarchy; not the root, whose name is the file's.
 AYLO_EDITOR_API void startRename(EditorState& state);

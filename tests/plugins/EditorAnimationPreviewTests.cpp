@@ -9,6 +9,8 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
+#include <glm/geometric.hpp>
 #include <memory>
 #include <optional>
 #include <string>
@@ -24,6 +26,7 @@
 #include "aylo/ecs/resource/Resources.hpp"
 #include "aylo/ecs/schedule/Schedules.hpp"
 #include "aylo/ecs/world/World.hpp"
+#include "aylo/model/Skeleton.hpp"
 #include "core/asset/AssetId.hpp"
 #include "editor/anim/AnimGraphEdit.hpp"
 #include "editor/anim/AnimationDebug.hpp"
@@ -285,20 +288,26 @@ TEST_F(AnimationPreviewTest, ADebuggedAnimatorShowsItsBonesAndWhereItsGraphIs) {
     std::string error;
     std::optional<anim::AnimationPreview> preview = anim::previewModel(world(), "models/walker.glb", error);
     ASSERT_TRUE(preview) << error;
-    EXPECT_TRUE(anim::boneLines(world(), preview->animated).empty());  // no pose before its first frame
+    EXPECT_TRUE(anim::bonesOf(world(), preview->animated).empty());  // no pose before its first frame
     EXPECT_EQ(anim::graphAnimatorOf(world(), preview->animated), nullptr);
 
     anim::runGraph(world(), *preview, id);
     app.runFrame();
 
-    const std::vector<aylo::contract::renderer::Lines3D> bones = anim::boneLines(world(), preview->animated);
-    ASSERT_EQ(bones.size(), 1U);
-    EXPECT_FALSE(bones.front().points.empty());
-    EXPECT_EQ(bones.front().points.size() % 2, 0U);
+    const std::vector<anim::BoneSegment> bones = anim::bonesOf(world(), preview->animated);
+    const auto* skeleton = anim::skeletonOf(world(), aylo::core::asset::AssetId::fromPath("models/walker.glb"));
+    ASSERT_NE(skeleton, nullptr);
+    ASSERT_EQ(bones.size(), skeleton->bones.size());
+    for (std::size_t bone = 0; bone < bones.size(); ++bone) {
+        EXPECT_EQ(bones.at(bone).name, skeleton->bones.at(bone).name);
+        const std::int32_t parent = skeleton->bones.at(bone).parent;
+        EXPECT_EQ(bones.at(bone).from, parent < 0 ? bones.at(bone).to : bones.at(static_cast<std::size_t>(parent)).to);
+    }
+    EXPECT_LT(glm::distance(bones.front().to, anim::kPreviewOrigin), 10.0F);  // in the world, where the model is
     const Animator* animator = anim::graphAnimatorOf(world(), preview->animated);
     ASSERT_NE(animator, nullptr);
     EXPECT_EQ(anim::cursorOf(world(), *animator, *read, 0).state, std::optional<std::size_t>{0});
-    EXPECT_TRUE(anim::boneLines(world(), aylo::ecs::Entity{}).empty());
+    EXPECT_TRUE(anim::bonesOf(world(), aylo::ecs::Entity{}).empty());
 }
 
 TEST_F(AnimationPreviewTest, TheClipsOfAnotherFilePlayOnTheModel) {

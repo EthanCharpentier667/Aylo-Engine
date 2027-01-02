@@ -86,6 +86,7 @@ std::vector<std::uint32_t> EditorState::getSelectedNodes() const {
 void EditorState::selectNodes(std::span<const std::uint32_t> nodes) {
     alsoSelected.reset();
     selectedInner.reset();
+    selectedBone.clear();
     activeChange.reset();
     if (nodes.empty()) {
         selectedNode.reset();

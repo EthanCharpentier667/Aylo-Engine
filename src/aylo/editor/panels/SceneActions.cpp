@@ -8,6 +8,7 @@
 #include "SceneActions.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -33,13 +34,16 @@
 #include "aylo/ecs/system/Side.hpp"
 #include "aylo/ecs/type/TypeTraits.hpp"
 #include "aylo/ecs/world/World.hpp"
+#include "core/asset/AssetId.hpp"
 #include "editor/EditorState.hpp"
+#include "editor/anim/Bones.hpp"
 #include "editor/scene/Instance.hpp"
 #include "editor/scene/NodeCopy.hpp"
 #include "editor/scene/ObjectTemplates.hpp"
 #include "editor/scene/Picking.hpp"
 #include "editor/scene/SceneCamera.hpp"
 #include "editor/scene/SceneEdit.hpp"
+#include "plugins/animation/Animator.hpp"
 #include "plugins/capsule/Capsule.hpp"
 #include "plugins/capsule/Capsules.hpp"
 #include "plugins/capsule/ComponentValues.hpp"
@@ -385,6 +389,27 @@ void placeAsset(EditorState& state, const std::string& path, const TreePlace& pl
         return std::vector{takePlace(copy, components, added, place)};
     });
     loadAssets(state);
+}
+
+void exposeBone(EditorState& state, const std::uint32_t node, const std::string& bone, const bool exposed) {
+    const core::asset::AssetId id = anim::chooseBone(*state.world, bone);
+    ecs::Components& components = state.world->getComponents();
+    const auto* capsules = std::as_const(*state.world).getResources().get<capsule::Capsules>();
+    changeScene(state, std::format("{} '{}'", exposed ? "Expose" : "Stop exposing", bone),
+                [&](capsule::Capsule& copy) -> Selected {
+                    const auto* animator =
+                        scene::valueOf<plugins::animation::Animator>(*capsules, nodeAt(copy, node), components);
+                    if (animator == nullptr) {
+                        return std::nullopt;
+                    }
+                    plugins::animation::Animator changed = *animator;
+                    std::erase(changed.exposedBones, id);
+                    if (exposed) {
+                        changed.exposedBones.push_back(id);
+                    }
+                    copy.editNode(node).values.set(components, changed);
+                    return std::vector{node};
+                });
 }
 
 void startRename(EditorState& state) {

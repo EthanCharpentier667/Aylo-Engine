@@ -52,6 +52,8 @@
 #include "editor/scene/SceneEdit.hpp"
 #include "plugins/AssetDirectory.hpp"
 #include "plugins/animation/AnimationPlugin.hpp"
+#include "plugins/animation/Animator.hpp"
+#include "plugins/animation/Bone.hpp"
 #include "plugins/audio/AudioPlugin.hpp"
 #include "plugins/capsule/Capsule.hpp"
 #include "plugins/capsule/CapsulePlugin.hpp"
@@ -541,6 +543,25 @@ TEST_F(EditorInstanceTest, FindsTheNodesInsideAnInstance) {
     EXPECT_FALSE(scene::findInner(all, node("crate"), std::array{7U}));
     EXPECT_FALSE(scene::findInner(all, node("crate"), std::array{1U, 1U}));  // the lid instances nothing
     EXPECT_FALSE(scene::findInner(all, node("crate"), {}));
+}
+
+TEST_F(EditorInstanceTest, ABoneIsExposedOnTheNodeThatAnimatesIt) {
+    using aylo::plugins::animation::Animator;
+    const aylo::core::asset::AssetId hand = aylo::plugins::animation::boneId("hand_r");
+    capsules()->edit(crateId).editNode(0).values.set(components(), Animator{.speed = 2.0F});
+    const std::uint32_t crate = *level().findNode("crate");
+
+    panels::exposeBone(*editor, crate, "hand_r", true);
+    const Animator* animator = node("crate").values.get<Animator>(components());
+    ASSERT_NE(animator, nullptr);
+    EXPECT_EQ(animator->exposedBones, std::vector{hand});
+    EXPECT_EQ(animator->speed, 2.0F);  // what its capsule gives it stays
+    EXPECT_TRUE(editor->isEditedUnsaved());
+
+    panels::exposeBone(*editor, crate, "hand_r", false);
+    EXPECT_TRUE(node("crate").values.get<Animator>(components())->exposedBones.empty());
+    panels::exposeBone(*editor, 0, "hand_r", true);  // nothing is animated there
+    EXPECT_EQ(level().getNodes()[0].values.get<Animator>(components()), nullptr);
 }
 
 TEST_F(EditorInstanceTest, AClickSelectsTheInstanceThenWhatIsInsideIt) {

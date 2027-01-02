@@ -16,24 +16,27 @@
 
 #include "aylo/ecs/resource/Resources.hpp"
 #include "aylo/ecs/world/World.hpp"
+#include "aylo/model/Clip.hpp"  // IWYU pragma: keep (Animations whole)
+#include "aylo/model/Skeleton.hpp"
 #include "core/asset/AssetId.hpp"
-#include "model/Clip.hpp"
-#include "model/Skeleton.hpp"
 #include "plugins/animation/AnimationAssets.hpp"
 #include "plugins/animation/Bone.hpp"
 #include "plugins/capsule/Capsules.hpp"
 
 namespace aylo::editor::anim {
 
-std::vector<std::string> boneNamesOf(ecs::World& world, core::asset::AssetId skeleton) {
-    std::vector<std::string> names;
+const model::Skeleton* skeletonOf(ecs::World& world, core::asset::AssetId skeleton) {
     auto assets = world.getResources().getMut<plugins::animation::AnimationAssets>();
     const auto* entry = assets && skeleton.value != 0 ? assets->read(skeleton) : nullptr;
-    if (entry == nullptr || entry->animations == nullptr) {
-        return names;
-    }
-    for (const model::Bone& bone : entry->animations->skeleton.bones) {
-        names.push_back(bone.name);
+    return entry != nullptr && entry->animations != nullptr ? &entry->animations->skeleton : nullptr;
+}
+
+std::vector<std::string> boneNamesOf(ecs::World& world, core::asset::AssetId skeleton) {
+    std::vector<std::string> names;
+    if (const model::Skeleton* read = skeletonOf(world, skeleton)) {
+        for (const model::Bone& bone : read->bones) {
+            names.push_back(bone.name);
+        }
     }
     return names;
 }

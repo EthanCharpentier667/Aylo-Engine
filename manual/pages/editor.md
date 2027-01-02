@@ -105,6 +105,7 @@ The **View** button chooses what the picture shows besides the scene:
 |---|---|
 | **Grid** | The grid on the ground |
 | **What the selected camera shows** | Select a `Camera3D` or a `Camera2D`: its picture is in the bottom right corner, with the lights of the game. "The scene has no light" there means that the game would be dark too |
+| **Bones of the selection** | The bones of the model of what you select, and of what is inside an instance, over the model. Put the mouse on a joint to read its name. The Animation panel has the same choice: **bones** |
 | **Colliders of the selection** | The outline of the `Collider3D` or `Collider` of what you select, and of what is inside an instance: green, or yellow for a sensor. The same choice is in the Inspector, under the collider: **Show in the Scene** |
 | **Every collider** | All of them. An outline does not follow the scale of the node: the body has none, so set the size of the collider |
 | **Editor light** | A sun and an ambient light that only the editor has. **Auto** uses them while the scene has no light of its own, so you see your models before you light them; **Always** uses them instead of your lights; **Never** shows the light of the game. Set where the sun is, its colour, its intensity and the ambient light |
@@ -155,14 +156,15 @@ disk.
 
 Double-click a `.scene`, `.actor` or `.capsule` file in the Assets panel to open it. Its nodes show in the Hierarchy and
 in the Game panel. The gameplay waits: your systems in `FixedUpdate` and `Update` do not run while you edit, but your
-`Startup` systems ran, and what follows the gameplay (positions of children, animations, particles) keeps running, so the
-scene looks as it will.
+`Startup` systems ran, and what follows the gameplay (positions of children, particles) keeps running. Characters stand in their
+rest pose until you press Play.
 
 | To | Do |
 |---|---|
 | Select a node | Click it in the Hierarchy or in the **Scene** view: the Hierarchy unfolds and scrolls to it |
 | Select what is inside an instance | Unfold the instance in the Hierarchy; or click it in the **Scene** view, then click the part you want. The Inspector shows it, and F frames it. To change it, double-click its row: its capsule opens |
 | Select several nodes | Ctrl+click adds a node to the selection or takes it out; Shift+click selects every row between the last node you clicked and this one |
+| See the bones of a character | Unfold **Bones** under the node that has the [`aylo.Animator`](animation.md). Click a bone: its name shows in the **Scene** view. Right-click it: **Copy its name**, or **Expose it** to [attach things to it](animation.md#attach-things-to-bones) (on a node of the capsule you edit, not inside an instance) |
 | Create an object | Right-click where there is no node, or a node to put the object below it; or the **Create** menu (see [Create objects](#create-objects)) |
 | Create an empty node | **Create empty** in the same menus |
 | Rename a node | F2, or right-click, **Rename**; Enter keeps the name, Escape gives it up. Two nodes of one parent cannot have the same name |
