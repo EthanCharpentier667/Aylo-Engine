@@ -20,7 +20,6 @@
 #include <glm/ext/quaternion_geometric.hpp>
 #include <glm/ext/quaternion_trigonometric.hpp>
 #include <glm/ext/scalar_constants.hpp>
-#include <glm/ext/vector_float2.hpp>
 #include <glm/ext/vector_float3.hpp>
 #include <glm/matrix.hpp>
 #include <memory>
@@ -36,7 +35,6 @@
 #include "core/asset/AssetId.hpp"
 #include "plugins/animation/AnimGraph.hpp"
 #include "plugins/animation/AnimationAssets.hpp"
-#include "plugins/animation/BlendSpace.hpp"
 #include "plugins/animation/Bone.hpp"
 #include "plugins/animation/Markers.hpp"
 #include "plugins/animation/Pose.hpp"
@@ -145,28 +143,6 @@ const GraphState* blendOf(const AnimGraph* graph, AssetId state, AssetId clip) {
     return found && graph->states.at(*found).isBlend() ? &graph->states.at(*found) : nullptr;
 }
 
-/// @return The weight of each motion of the blend state @p state at the values of @p animator's parameters.
-std::vector<float> weightsOf(const Animator& animator, const AnimGraph& graph, const GraphState& state) {
-    if (!state.x) {
-        return {};
-    }
-    const float x = parameterValue(animator, graph.parameters.at(*state.x));
-    if (!state.y) {
-        std::vector<float> positions;
-        positions.reserve(state.motions.size());
-        for (const GraphMotion& motion : state.motions) {
-            positions.push_back(motion.x);
-        }
-        return blendWeights1D(positions, x);
-    }
-    std::vector<glm::vec2> points;
-    points.reserve(state.motions.size());
-    for (const GraphMotion& motion : state.motions) {
-        points.emplace_back(motion.x, motion.y);
-    }
-    return blendWeights2D(points, state.triangulation, {x, parameterValue(animator, graph.parameters.at(*state.y))});
-}
-
 /// @return How fast the base layer of @p animator plays a clip of speed @p speed: times what a script set for that
 /// layer.
 float baseSpeed(const Animator& animator, const AnimGraph* graph, float speed) {
@@ -273,7 +249,7 @@ Playing bindPlaying(AnimatorPose& pose, AnimationAssets& assets, const Animator&
     if (blend == nullptr) {
         bind(file, clip, 1.0F);
     } else {
-        const std::vector<float> weights = weightsOf(animator, *graph, *blend);
+        const std::vector<float> weights = motionWeights(animator, *graph, *blend);
         for (std::size_t index = 0; index < blend->motions.size(); ++index) {
             const GraphMotion& motion = blend->motions.at(index);
             if (weights.at(index) > 0.0F) {

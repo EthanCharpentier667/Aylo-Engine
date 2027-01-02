@@ -9,6 +9,7 @@
 
 #include <cstddef>
 #include <optional>
+#include <vector>
 
 #include "core/asset/AssetId.hpp"
 #include "plugins/animation/AnimGraph.hpp"
@@ -22,6 +23,12 @@ namespace aylo::plugins::animation {
 
 /// @return The value of @p parameter in @p animator: what a script set, or the graph's default.
 [[nodiscard]] AYLO_PLUGIN_ANIMATION_API float parameterValue(const Animator& animator, const GraphParameter& parameter);
+
+/// @return The weight of each motion of @p blend, a blend state of @p graph, at the values of @p animator's parameters:
+/// they sum to 1; empty for a state that blends nothing.
+[[nodiscard]] AYLO_PLUGIN_ANIMATION_API std::vector<float> motionWeights(const Animator& animator,
+                                                                         const AnimGraph& graph,
+                                                                         const GraphState& blend);
 
 /// @brief Sets the parameter whose name has the id @p name to @p value in @p animator.
 AYLO_PLUGIN_ANIMATION_API void setParameter(Animator& animator, core::asset::AssetId name, float value);

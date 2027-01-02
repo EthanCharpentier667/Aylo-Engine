@@ -9,12 +9,14 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <glm/ext/vector_float2.hpp>
 #include <optional>
 #include <vector>
 
 #include "core/asset/AssetId.hpp"
 #include "plugins/animation/AnimGraph.hpp"
 #include "plugins/animation/Animator.hpp"
+#include "plugins/animation/BlendSpace.hpp"
 
 namespace aylo::plugins::animation {
 namespace {
@@ -121,6 +123,27 @@ void storeSlot(std::vector<T>& values, std::size_t size, std::size_t slot, T val
 
 float parameterValue(const Animator& animator, const GraphParameter& parameter) {
     return namedValue(animator.parameterNames, animator.parameterValues, parameter.id, parameter.defaultValue);
+}
+
+std::vector<float> motionWeights(const Animator& animator, const AnimGraph& graph, const GraphState& blend) {
+    if (!blend.x) {
+        return {};
+    }
+    const float x = parameterValue(animator, graph.parameters.at(*blend.x));
+    if (!blend.y) {
+        std::vector<float> positions;
+        positions.reserve(blend.motions.size());
+        for (const GraphMotion& motion : blend.motions) {
+            positions.push_back(motion.x);
+        }
+        return blendWeights1D(positions, x);
+    }
+    std::vector<glm::vec2> points;
+    points.reserve(blend.motions.size());
+    for (const GraphMotion& motion : blend.motions) {
+        points.emplace_back(motion.x, motion.y);
+    }
+    return blendWeights2D(points, blend.triangulation, {x, parameterValue(animator, graph.parameters.at(*blend.y))});
 }
 
 void setParameter(Animator& animator, core::asset::AssetId name, float value) {
