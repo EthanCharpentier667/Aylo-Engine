@@ -7,6 +7,7 @@
 
 #include "plugins/animation/AnimGraphAssets.hpp"
 
+#include <algorithm>
 #include <exception>
 #include <filesystem>
 #include <format>
@@ -87,11 +88,18 @@ bool AnimGraphAssets::reload(const std::filesystem::path& path) {
     if (found == _entries.end()) {
         return false;
     }
+    if (std::ranges::find(_unsaved, found->first) != _unsaved.end()) {
+        return false;
+    }
     Entry& entry = found->second;
     if (!_source) {
         _source = std::make_shared<core::vfs::DirectorySource>(std::filesystem::path{});
     }
-    entry.graph = readGraph(entry.path, *_source);  // throws, leaving the last graph, when the file is broken
+    std::shared_ptr<const AnimGraph> read = readGraph(entry.path, *_source);  // throws when the file is broken
+    if (entry.graph && writeAnimGraph(*read) == writeAnimGraph(*entry.graph)) {
+        return false;
+    }
+    entry.graph = std::move(read);
     entry.state = AnimationState::kLoaded;
     entry.error.clear();
     ++entry.version;
@@ -111,5 +119,7 @@ bool AnimGraphAssets::replace(core::asset::AssetId id, AnimGraph graph) {
     ++entry.version;
     return true;
 }
+
+void AnimGraphAssets::setUnsaved(std::vector<core::asset::AssetId> graphs) { _unsaved = std::move(graphs); }
 
 }  // namespace aylo::plugins::animation
