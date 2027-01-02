@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -51,6 +52,8 @@
 #include "editor/scene/SceneCamera.hpp"
 #include "editor/scene/SceneEdit.hpp"
 #include "plugins/AssetDirectory.hpp"
+#include "plugins/animation/AnimGraph.hpp"
+#include "plugins/animation/AnimGraphAssets.hpp"
 #include "plugins/animation/AnimationPlugin.hpp"
 #include "plugins/animation/Animator.hpp"
 #include "plugins/animation/Bone.hpp"
@@ -369,6 +372,45 @@ TEST_F(EditorObjectTest, SeveralFilesAreDeletedAndWhatTheEditorHadOpenIsClosed) 
     EXPECT_FALSE(std::filesystem::exists(assets() / "props"));
     EXPECT_TRUE(editor->actors.empty());
     EXPECT_TRUE(std::filesystem::exists(assets() / "level.scene"));
+}
+
+TEST_F(EditorObjectTest, AGraphChangedIsSavedOnceNothingChangesForAMoment) {
+    using aylo::plugins::animation::AnimGraphAssets;
+    std::ofstream{assets() / "hero.animgraph"} << "[state name=\"idle\"]\n";
+    panels::openAnimGraph(*editor, "hero.animgraph");
+    ASSERT_TRUE(editor->selectedGraph) << editor->status;
+    const auto id = *editor->selectedGraph;
+    const auto rename = [&](const char* name) {
+        auto graphs = app->getWorld().getResources().getMut<AnimGraphAssets>();
+        aylo::plugins::animation::AnimGraph edited = *graphs->read(id)->graph;
+        edited.states.front().name = name;
+        graphs->replace(id, std::move(edited));
+        editor->markGraphChanged(id, "Rename a state");
+    };
+    const auto fileHas = [&](std::string_view text) {
+        std::ifstream file{assets() / "hero.animgraph"};
+        return std::string{std::istreambuf_iterator<char>{file}, {}}.contains(text);
+    };
+    rename("rest");
+    panels::autoSaveGraphs(*editor);
+    EXPECT_FALSE(fileHas("rest")) << "it may still be changing";
+    *editor->graphChangedAt -= std::chrono::seconds{1};
+    panels::autoSaveGraphs(*editor);
+    EXPECT_TRUE(fileHas("rest"));
+    EXPECT_TRUE(editor->unsavedGraphs.empty());
+    EXPECT_FALSE(editor->graphChangedAt);
+
+    rename("wait");
+    EXPECT_TRUE(panels::saveChangedGraphs(*editor)) << "before Play: at once";
+    EXPECT_TRUE(fileHas("wait"));
+
+    editor->autoSaveGraphs = false;
+    rename("walk");
+    *editor->graphChangedAt -= std::chrono::seconds{1};
+    panels::autoSaveGraphs(*editor);
+    EXPECT_FALSE(panels::saveChangedGraphs(*editor));
+    EXPECT_FALSE(fileHas("walk"));
+    EXPECT_EQ(editor->unsavedGraphs.size(), 1U);
 }
 
 TEST_F(EditorObjectTest, ARenameNeverReplacesAnotherFile) {

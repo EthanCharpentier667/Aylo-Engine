@@ -114,6 +114,7 @@ TEST_F(EditorKeptFile, ReadsBackWhatItWrote) {
     kept.view.showGrid = false;
     kept.view.showAllColliders = true;
     kept.view.showBones = false;
+    kept.view.autoSaveGraphs = false;
     kept.view.inScripts = true;
     kept.view.folder = "my enemies/bosses";
 
@@ -147,6 +148,7 @@ TEST_F(EditorKeptFile, WhatAnOlderEditorDidNotShowKeepsItsDefault) {
     EXPECT_FALSE(read->view.showGrid);
     EXPECT_TRUE(read->view.showAllColliders);
     EXPECT_TRUE(read->view.showBones);
+    EXPECT_TRUE(read->view.autoSaveGraphs);
 }
 
 TEST_F(EditorKeptFile, ALineThatMakesNoSenseIsLeftOut) {

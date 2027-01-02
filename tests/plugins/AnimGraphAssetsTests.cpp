@@ -93,10 +93,8 @@ TEST(AnimGraphAssets, ReplacesAGraphWithoutTouchingItsFile) {
     files.folder.write("hero.animgraph", kTwoStates);
     const AssetId id = files.graphs.load("hero.animgraph");
     static_cast<void>(files.graphs.read(id));
-    aylo::plugins::animation::AnimGraph edited = *files.graphs.get(id)->graph;
-    edited.states.pop_back();
-    edited.transitions.clear();
-    edited.path = "elsewhere";
+    aylo::plugins::animation::AnimGraph edited =
+        aylo::plugins::animation::readAnimGraph("[state name=\"rest\"]\n", "elsewhere");
 
     EXPECT_TRUE(files.graphs.replace(id, std::move(edited)));
     const AnimGraphAssets::Entry* entry = files.graphs.get(id);
@@ -107,6 +105,26 @@ TEST(AnimGraphAssets, ReplacesAGraphWithoutTouchingItsFile) {
     EXPECT_TRUE(files.graphs.reload("hero.animgraph"));
     EXPECT_EQ(files.graphs.get(id)->graph->states.size(), 2U);
     EXPECT_EQ(files.graphs.get(id)->version, 2U);
+}
+
+TEST(AnimGraphAssets, AFileTheEditorWroteOrIsAheadOfIsNotReadOverItsGraph) {
+    Graphs files;
+    files.folder.write("hero.animgraph", kTwoStates);
+    const AssetId id = files.graphs.load("hero.animgraph");
+    static_cast<void>(files.graphs.read(id));
+    const aylo::plugins::animation::AnimGraph edited =
+        aylo::plugins::animation::readAnimGraph("[state name=\"rest\"]\n", "hero.animgraph");
+    EXPECT_TRUE(files.graphs.replace(id, edited));
+
+    files.graphs.setUnsaved({id});
+    EXPECT_FALSE(files.graphs.reload("hero.animgraph"));
+    EXPECT_EQ(files.graphs.get(id)->graph->states.size(), 1U);
+
+    // Saved: the file says what the graph is, which keeps its version, and so its history.
+    files.folder.write("hero.animgraph", aylo::plugins::animation::writeAnimGraph(edited));
+    files.graphs.setUnsaved({});
+    EXPECT_FALSE(files.graphs.reload("hero.animgraph"));
+    EXPECT_EQ(files.graphs.get(id)->version, 1U);
 }
 
 TEST(AnimGraphReloadable, ReadsAGraphAgainAndKeepsTheLastOneWhenTheFileIsBroken) {
