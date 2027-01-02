@@ -32,6 +32,11 @@ namespace aylo::editor::panels {
 /// @return The capsule being edited, while editing; null: none is open, or the game is playing.
 [[nodiscard]] AYLO_EDITOR_API const plugins::capsule::Capsule* editedCapsule(const EditorState& state);
 
+/// @brief Selects what was clicked in a picture of the world: @p entity while playing; its node while editing, and for
+/// something inside an instance, the instance first, then, when it is the one selected already, the node inside it.
+/// @param entity Nothing: nothing is selected.
+AYLO_EDITOR_API void selectEntity(EditorState& state, std::optional<ecs::Entity> entity);
+
 /// @return The point @p world of the world the editor shows, in the axes of the root of the capsule edited: where a
 /// node placed under that root is put. An actor shown alone is far from the origin (scene::Isolation).
 [[nodiscard]] AYLO_EDITOR_API scene::Placement placeInRoot(const EditorState& state, const scene::Placement& world);

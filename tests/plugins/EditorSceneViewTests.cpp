@@ -266,6 +266,19 @@ TEST_F(ScenePickingTest, PicksThe3DEntityUnderTheMouse) {
     EXPECT_FALSE(scene::pick3D(app.getWorld(), view, {5.0F, 5.0F}));
 }
 
+TEST_F(ScenePickingTest, PicksAPartOfWhatIsInFrontOfIt) {
+    const aylo::ecs::World& world = app.getWorld();
+    const aylo::ecs::Entity crate = *scene::entityOfNode(world, level(), 1);
+    const aylo::ecs::Entity lid = *scene::entityOfNode(world, level(), 2);
+    const auto* place = world.getComponents().get<aylo::plugins::transform::GlobalTransform3D>(lid);
+    const aylo::contract::renderer::CameraView3D view{
+        aylo::contract::renderer::View3D{.position = place->position + glm::vec3{0.0F, 0.0F, 10.0F}}, glm::vec2{0.0F},
+        glm::uvec2{800, 600}};
+    EXPECT_EQ(scene::pickUnder3D(world, view, {400.0F, 300.0F}, crate), lid);
+    EXPECT_FALSE(scene::pickUnder3D(world, view, {400.0F, 300.0F}, lid));  // itself is not under it
+    EXPECT_FALSE(scene::pickUnder3D(world, view, {5.0F, 5.0F}, crate));
+}
+
 TEST_F(ScenePickingTest, PicksThe2DEntityNearTheMouse) {
     const auto* sign = app.getWorld().getComponents().get<aylo::plugins::transform::GlobalTransform2D>(
         *scene::entityOfNode(app.getWorld(), level(), 3));

@@ -60,6 +60,8 @@ struct TreeFrame {
     const capsule::Capsule* capsule;      ///< The capsule drawn.
     const capsule::Capsules* capsules;    ///< All of them: what its instances show.
     std::vector<std::uint32_t> selected;  ///< EditorState::getSelectedNodes() when the frame began.
+    std::vector<std::uint32_t> unfolded;  ///< The nodes above the one to show, when the selection just changed.
+    bool reveals{false};                  ///< Whether it just did: its row is scrolled to.
     std::vector<std::uint32_t> order;     ///< The nodes drawn so far, top to bottom.
     std::function<void()> asked;          ///< What the user asked for; empty: nothing.
 };
@@ -285,6 +287,13 @@ struct Unfolding {
     std::vector<std::uint32_t> path;  ///< The nodes entered so far (scene::findInner()).
 };
 
+/// @brief Scrolls to the row drawn last, if it is out of view.
+void scrollToRow() {
+    if (!ImGui::IsItemVisible()) {
+        ImGui::SetScrollHereY();
+    }
+}
+
 /// @brief Draws the row of node @p child of @p inner, greyed: a click shows it in the Inspector, a double-click opens
 /// the capsule that has it.
 /// @return Whether it is unfolded.
@@ -303,10 +312,18 @@ bool drawInnerRow(EditorState& state, TreeFrame& frame, const capsule::Capsule& 
         flags |= ImGuiTreeNodeFlags_Selected;
     }
     const std::string label = node.instance ? std::format("{}  [{}]", node.name, node.instance->path) : node.name;
+    if (frame.reveals && shown && shown->instance == unfolding.instance &&
+        scene::isAbove(*frame.capsules, *std::next(frame.capsule->getNodes().begin(), unfolding.instance),
+                       unfolding.path, shown->path)) {
+        ImGui::SetNextItemOpen(true);
+    }
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(selected ? ImGuiCol_Text : ImGuiCol_TextDisabled));
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg): a constant format.
     const bool open = ImGui::TreeNodeEx("##inner", flags, "%s", label.c_str());
     ImGui::PopStyleColor();
+    if (frame.reveals && selected) {
+        scrollToRow();
+    }
     if (ImGui::IsItemHovered()) {
         gui::tooltip(std::format("In {}: double-click to open it and change this node", inner.getPath()));
         if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !ImGui::IsItemToggledOpen()) {
@@ -391,8 +408,14 @@ void drawNode(EditorState& state, TreeFrame& frame, std::uint32_t index) {
         index == 0 ? std::filesystem::path{std::string{capsule.getPath()}}.stem().string() : node.name;
     const std::string label = node.instance ? std::format("{}  [{}]", name, node.instance->path) : name;
     ImGui::PushID(static_cast<int>(index));
+    if (std::ranges::find(frame.unfolded, index) != frame.unfolded.end()) {
+        ImGui::SetNextItemOpen(true);
+    }
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg): a constant format.
     const bool open = ImGui::TreeNodeEx("##node", flags, "%s", rename != nullptr ? "" : label.c_str());
+    if (frame.reveals && state.selectedNode == index && !state.getSelectedInner()) {
+        scrollToRow();
+    }
     if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) {
         clickNode(state, frame, index);
         state.inspectNoAsset();
@@ -505,8 +528,28 @@ void drawSceneTree(EditorState& state, capsule::CapsuleId id) {
         }
     }
     ImGui::Separator();
-    TreeFrame frame{
-        .capsule = edited, .capsules = capsules, .selected = state.getSelectedNodes(), .order = {}, .asked = {}};
+    TreeFrame frame{.capsule = edited,
+                    .capsules = capsules,
+                    .selected = state.getSelectedNodes(),
+                    .unfolded = {},
+                    .order = {},
+                    .asked = {}};
+    const std::optional<scene::PickedNode> inner = state.getSelectedInner();
+    RevealedSelection now{.capsule = id,
+                          .node = state.selectedNode,
+                          .path = inner ? inner->path : std::vector<std::uint32_t>{},
+                          .entity = {}};
+    frame.reveals = now != state.revealed;
+    if (frame.reveals && now.node && *now.node < edited->getNodes().size()) {
+        if (inner) {
+            frame.unfolded.push_back(*now.node);
+        }
+        for (std::uint32_t node = *now.node; node != 0;) {
+            node = std::next(edited->getNodes().begin(), node)->parent;
+            frame.unfolded.push_back(node);
+        }
+    }
+    state.revealed = std::move(now);
     if (ImGui::BeginChild("##tree")) {
         gui::pushTreeMetrics();
         drawNode(state, frame, 0);
@@ -547,8 +590,10 @@ std::string labelOf(const ecs::World& world, ecs::Entity entity) {
 }
 
 /// @brief Draws @p entity and its children, by their Children.
+/// @param unfolded The entities above the one selected, when it was selected since the last frame; its row is then
+/// scrolled to (@p reveals).
 // NOLINTNEXTLINE(misc-no-recursion): the depth is the depth of the world's hierarchy.
-void drawEntityTree(EditorState& state, ecs::Entity entity) {
+void drawEntityTree(EditorState& state, ecs::Entity entity, const std::vector<ecs::Entity>& unfolded, bool reveals) {
     const ecs::World& world = *state.world;
     const auto* children = world.getComponents().get<ecs::Children>(entity);
     ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth;
@@ -560,8 +605,14 @@ void drawEntityTree(EditorState& state, ecs::Entity entity) {
     }
     const std::string label = labelOf(world, entity);
     ImGui::PushID(static_cast<int>(entity.getIndex()));
+    if (std::ranges::find(unfolded, entity) != unfolded.end()) {
+        ImGui::SetNextItemOpen(true);
+    }
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg): a constant format.
     const bool open = ImGui::TreeNodeEx("##entity", flags, "%s", label.c_str());
+    if (reveals && entity == state.selected) {
+        scrollToRow();
+    }
     if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) {
         state.selected = entity;
         state.inspectNoAsset();
@@ -570,7 +621,7 @@ void drawEntityTree(EditorState& state, ecs::Entity entity) {
         if (children != nullptr) {
             const std::vector<ecs::Entity> below = children->entities;  // drawing may not change it, but stay safe
             for (const ecs::Entity child : below) {
-                drawEntityTree(state, child);
+                drawEntityTree(state, child, unfolded, reveals);
             }
         }
         ImGui::TreePop();
@@ -599,10 +650,18 @@ void drawWorldTree(EditorState& state) {
             ImGui::PopID();
         }
     } else {
+        RevealedSelection now{.capsule = {}, .node = {}, .path = {}, .entity = state.selected};
+        const bool reveals = now != state.revealed && state.world->isAlive(state.selected);
+        state.revealed = std::move(now);
+        std::vector<ecs::Entity> unfolded;
+        for (const auto* above = reveals ? state.world->getComponents().get<ecs::Parent>(state.selected) : nullptr;
+             above != nullptr; above = state.world->getComponents().get<ecs::Parent>(above->entity)) {
+            unfolded.push_back(above->entity);
+        }
         gui::pushTreeMetrics();
         for (const ecs::Entity entity : entities) {
             if (state.world->getComponents().get<ecs::Parent>(entity) == nullptr) {
-                drawEntityTree(state, entity);
+                drawEntityTree(state, entity, unfolded, reveals);
             }
         }
         gui::popTreeMetrics();

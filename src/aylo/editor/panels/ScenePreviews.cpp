@@ -66,6 +66,9 @@ std::vector<ecs::Entity> selectedEntities(const EditorState& state) {
     if (state.play.isPlaying()) {
         return state.world->isAlive(state.selected) ? std::vector{state.selected} : std::vector<ecs::Entity>{};
     }
+    if (const std::optional<ecs::Entity> inner = state.getSelectedInnerEntity()) {
+        return {*inner};
+    }
     std::vector<ecs::Entity> entities;
     const auto id = state.getEdited();
     const auto* capsules = std::as_const(*state.world).getResources().get<plugins::capsule::Capsules>();

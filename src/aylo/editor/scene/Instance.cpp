@@ -150,6 +150,27 @@ std::optional<InnerNode> findInner(const capsule::Capsules& capsules, const caps
     return found;
 }
 
+bool isAbove(const capsule::Capsules& capsules, const capsule::CapsuleNode& instance,
+             const std::span<const std::uint32_t> path, const std::span<const std::uint32_t> target) {
+    if (path.empty() || path.size() > target.size() ||
+        !std::ranges::equal(path.first(path.size() - 1), target.first(path.size() - 1))) {
+        return false;
+    }
+    const std::uint32_t node = path.back();
+    std::uint32_t below = target.subspan(path.size() - 1).front();
+    if (node == below) {
+        return path.size() < target.size();  // the same node: what is inside it is under it
+    }
+    const std::optional<InnerNode> found = findInner(capsules, instance, target.first(path.size()));
+    while (found && below != 0) {
+        below = std::next(found->capsule->getNodes().begin(), below)->parent;
+        if (below == node) {
+            return true;
+        }
+    }
+    return false;
+}
+
 std::optional<InnerNode> findDisabled(const capsule::Capsules& capsules, InnerNode node,
                                       const ecs::ComponentId disabled) {
     while (node.capsule != nullptr && node.node < node.capsule->getNodes().size()) {
